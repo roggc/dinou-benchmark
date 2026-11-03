@@ -114,6 +114,8 @@ Load test: 200 connections, 30 s per round, 5 rounds, median across rounds. auto
 | Idle RSS (MB, median) | 275.1 | 275.4 | 246.5 |
 | Peak RSS under load (MB) | 492.5 | 498.7 | 1019.3 |
 
+---
+
 As can be seen from the results, Dinou outperforms or improves upon Next.js across every category except idle memory, where Next.js is slightly lower. It is also worth clarifying that Dinou was executed in two modes: the default or vendorized mode, and the unvendorized (`-u`) mode (the difference between the two is that the default mode uses pre-compiled code for most of Dinou's internal dependencies, whereas the second one does not and resolves them from `node_modules`). The differences between vendorized and unvendorized Dinou fall within a **`0.95×–1.05×` ratio (less than `5%` variation: from `0%` to `4.9%` in `req/s` throughput across all 12 routes, and from `0%` to `3.3%` in build time, dev cold start, HMR, bundle size, and RAM usage)**.
 
 Furthermore, the verification test results demonstrate what could be a landmark achievement for Dinou: it may currently be the only pure 3D framework (Temporal Segmentation × Horizontal Segmentation × Vertical Segmentation) in the world, passing all 36 out of 36 checks in green every single time, whereas Next.js failed 5 checks every time and passed 1 check 80% of the time in Run 1 (flaky). For this reason, Next.js — which would be the only other framework in the world aspiring to a 3D architecture — remains at 2.5D rather than 3D.
