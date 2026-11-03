@@ -118,12 +118,12 @@ Como se puede ver por los resultados, Dinou saca ventaja o mejora los resultados
 
 Los resultados del test de verificación demuestran además lo que podría significar un hecho trascendente para Dinou, y es que éste podría ser en la actualidad el único framework 3D puro (Temporal Segmentation x Horizontal Segmentation x Vertical Segmentation) del mundo, al pasar los 36 tests de 36 en verde todas las veces, mientras que Next.js ha fallado en 5 todas las veces y en 1 ha pasado el 80% de las veces en run1 (flaky). Por este último motivo Next.js, que sería el otro framework en el mundo con aspiraciones a 3D, se quedaría en 2.5D y no 3D.
 
-Respecto a lo de Temporal Segmentation, comentar que sería el PPR. La segmentación horizontal sería la distinción y separación a la hora de renderizar de layouts y pages, y la segmentación vertical es el cacheado independiente dentro de una misma page de componentes individuales.
+Respecto a lo de temporal segmentation, comentar que sería el PPR (Partial Pre-Rendering). La segmentación horizontal sería la distinción y separación a la hora de renderizar de layouts y pages, y la segmentación vertical es el cacheado independiente dentro de una misma page de componentes individuales.
 
-Comentar también que se hicieron dos corridas de los tests o prueba benchmark, siendo la varianza de resultados entre las mismas de [varianza].
+Comentar también que se hicieron dos corridas de los tests o prueba benchmark, siendo la varianza de resultados entre las mismas de **`0.0%` a `4.8%` (`1.00×–1.05×`) en throughput `req/s` para Dinou (`+4.5%` a `+10.4%` [`1.04×–1.10×`] para Next.js), y de entre un `0.0%` y un `4.1%` (`0.96×–1.01×`) en build, arranque en dev, HMR, tamaño de bundle y memoria RAM para Dinou (hasta un `7.6%` en HMR para Next.js)**. Cabe destacar que la única diferencia de condiciones entre los dos runs fue que en el primero autocannon tenía un timeout de 30s, igual a la duracion del test, y en el segundo autocannon tenía timeout de 60s. Esto se hizo así para evitar un porcentaje mínimo de timeouts que daban los tests en el primer run. Explicacion detallada en [`report-timeouts-diagnosis.md`](https://github.com/roggc/dinou-benchmark/blob/master/report-timeouts-diagnosis.md).
 
 Para más información acerca del repo del benchmark y de Dinou se pueden consultar los siguientes enlaces:
-[enlace al repo del benchmark]
-[enlace a la web de Dinou]
+- **Repositorio del benchmark**: [`https://github.com/roggc/dinou-benchmark`](https://github.com/roggc/dinou-benchmark)
+- **Web y documentación de Dinou**: [`https://dinou.dev`](https://dinou.dev) (y repositorio en [`https://github.com/roggc/dinou`](https://github.com/roggc/dinou))
 
 Gracias! Cualquier feedback o comentario al respecto será bienvenido.
