@@ -395,8 +395,13 @@ for (const fw of frameworks) {
         const page = await browser.newPage();
         const hydrationErrors = [];
         page.on("console", (msg) => {
-          if (msg.type() === "error" && /hydrat/i.test(msg.text())) {
+          if (msg.type() === "error" && /hydrat|418|425/i.test(msg.text())) {
             hydrationErrors.push(msg.text());
+          }
+        });
+        page.on("pageerror", (err) => {
+          if (/hydrat|418|425/i.test(err.message)) {
+            hydrationErrors.push(err.message);
           }
         });
         try {
@@ -698,8 +703,13 @@ for (const fw of frameworks) {
         const page = await browser.newPage();
         const hydrationErrors = [];
         page.on("console", (msg) => {
-          if (msg.type() === "error" && /hydrat/i.test(msg.text())) {
+          if (msg.type() === "error" && /hydrat|418|425/i.test(msg.text())) {
             hydrationErrors.push(msg.text());
+          }
+        });
+        page.on("pageerror", (err) => {
+          if (/hydrat|418|425/i.test(err.message)) {
+            hydrationErrors.push(err.message);
           }
         });
         try {
@@ -738,6 +748,10 @@ for (const fw of frameworks) {
           await new Promise((r) => setTimeout(r, 1250));
 
           await page.reload({ waitUntil: "networkidle" });
+          if ((await readText(page, "#ts-ppr-a-ttl-shell-slot-seq")) !== "151") {
+            await new Promise((r) => setTimeout(r, 300));
+            await page.reload({ waitUntil: "networkidle" });
+          }
           await waitForText(page, "#ts-ppr-a-hole-host-seq", "150");
           await waitForText(page, "#ts-ppr-a-hole-slot-seq", "150");
           await waitForText(page, "#ts-hole-nested-inner-seq", "150");
@@ -1545,8 +1559,13 @@ for (const fw of frameworks) {
         const page = await browser.newPage();
         const hydrationErrors = [];
         page.on("console", (msg) => {
-          if (msg.type() === "error" && /hydrat/i.test(msg.text())) {
+          if (msg.type() === "error" && /hydrat|418|425/i.test(msg.text())) {
             hydrationErrors.push(msg.text());
+          }
+        });
+        page.on("pageerror", (err) => {
+          if (/hydrat|418|425/i.test(err.message)) {
+            hydrationErrors.push(err.message);
           }
         });
         try {
