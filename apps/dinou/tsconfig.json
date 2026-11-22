@@ -15,11 +15,12 @@
     "incremental": true,
     "types": ["node", "react", "react-dom"],
     "baseUrl": ".",
+    "rootDirs": ["src", ".dinou/routes"],
     "paths": {
       "@/*": ["src/*"]
     }
   },
-  "include": ["src", "dinou-env.d.ts"],
-  "exclude": ["node_modules", ".dinou"]
+  "include": ["src", "dinou-env.d.ts", ".dinou/types/**/*.d.ts"],
+  "exclude": ["node_modules"]
 }
 
