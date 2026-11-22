@@ -1,6 +1,6 @@
 # dinou-benchmark
 
-Reproducible benchmark suite comparing **Dinou 10.0.2** (`dinou`, vendorized default build) and **Next.js 16.4.6** (`next`) running **the exact same application** (identical local data, identical React 19 components, and identical CSS) across **12 production routes and 36 E2E verification tests** covering both the **5 baseline rendering modes** (`SSG`, `ISR`, `Dynamic SSR`, `PPR`, `SSR + Disk I/O`) and the full **3D Caching & Streaming Cube** (`2³ - 1 = 7` combinations of Horizontal Segmentation, Vertical Cache-Slots, and Partial Prerendering).
+Reproducible benchmark suite comparing **Dinou 10.0.2** (`dinou`, vendorized default build) and **Next.js 16.4.6** (`next`) running **the exact same application** (identical local data, identical React 19 components, and identical CSS) across **12 production routes and 46 E2E verification tests** covering both the **5 baseline rendering modes** (`SSG`, `ISR`, `Dynamic SSR`, `PPR`, `SSR + Disk I/O`) and the full **3D Caching & Streaming Cube** (`2³ - 1 = 7` combinations of Horizontal Segmentation, Vertical Cache-Slots, and Partial Prerendering).
 
 ---
 
@@ -43,9 +43,9 @@ All official benchmark results, architectural analyses, E2E verification audits,
 
 | Route | Dimension / Synergy | What Is Verified & Benchmarked |
 | --- | --- | --- |
-| `/rigorous/hs` | **1. Horizontal Segmentation (HS)** | Independent `layout.rsc` vs `page.rsc`, sibling soft navigation with 0 layout remounts/fetches, nested `L2` layouts + `@badge` parallel slot, dynamic `[deptId]` (`validateParams`), static-locked `[code]` (`allowISG = false`), `reset_layout` & `no_layout` escape hatches, surgical `revalidatePage` vs `revalidateLayout` with lazy `index.html` re-composition, and independent 1s clock-based TTL expiration |
-| `/rigorous/cache-slot` | **2. Vertical Segmentation (`<DinouCacheSlot>` / `"use cache"`)** | Subtree Micro-ISR inside dynamic (`revalidate = 0`) and static (`3600s`) hosts, `revalidate={0}` slot cache bypass, surgical `refreshSlot`, shared multi-slot tag invalidation, nested slots (`Outer -> Inner`), `"use server"` action prop serialization inside cached slots, and 1s slot TTL expiration |
-| `/rigorous/ppr` | **3. Partial Prerendering (PPR)** | Static `shell.html` + build-time collapsed static `<Suspense>` + concurrent dynamic holes (`cookies`, `query`, `headers`), client widget inside streamed hole, nested `<Suspense>` (outer static + inner dynamic & outer dynamic + deep inner dynamic), `React.memo` hole, inherited PPR & child `ppr = false` opt-out, `</template><script>` XSS guard, and 1s shell TTL |
+| `/rigorous/hs` | **1. Horizontal Segmentation (HS)** | Independent `layout.rsc` vs `page.rsc`, asymmetric dynamic layout (`revalidate = 0`) + static page (`3600s`), sibling soft navigation with 0 layout remounts/fetches, nested `L2` layouts + `@badge` parallel slot, dynamic `[deptId]` (`validateParams`), static-locked `[code]` (`allowISG = false`), `reset_layout` & `no_layout` escape hatches, surgical `revalidatePage` / `revalidateLayout` / `revalidatePath` with lazy `index.html` re-composition, and independent 1s clock-based TTL expiration |
+| `/rigorous/cache-slot` | **2. Vertical Segmentation (`<DinouCacheSlot>` / `"use cache"`)** | Subtree Micro-ISR inside dynamic (`revalidate = 0`) and static (`3600s`) hosts, `revalidate={0}` slot cache bypass, surgical `refreshSlot` (single, tag, wildcard `"*"`), shared multi-slot tag invalidation, bidirectional nested slots (`Outer <-> Inner`), `"use server"` action prop serialization inside cached slots, stampede protection, and 1s slot TTL expiration |
+| `/rigorous/ppr` | **3. Partial Prerendering (PPR)** | Static `shell.html` + build-time collapsed static `<Suspense>` (`noDynamic()` / `"use cache"`) + concurrent dynamic holes (`cookies`, `query`, `headers`), interactive client widget inside streamed hole, nested `<Suspense>` (outer static + inner dynamic & outer dynamic + deep inner dynamic), `React.memo` hole, per-segment mixed-PPR chains (`false → true → false`, `false → true → true`, `true → false`), `</template><script>` XSS guard, and 1s shell TTL |
 | `/rigorous/ppr-cache-slot` | **4. Pairwise Synergy #1: PPR + Cache-Slot** | Cached slots inside the PPR static shell (`inStaticShell: true`), inside collapsed static `<Suspense>`, and inside streamed dynamic `<Suspense>` holes (`inStaticShell: false`), nested hole slots, and slot before sibling cookie reader |
 | `/rigorous/hs-cache-slot` | **5. Pairwise Synergy #2: HS + Cache-Slot** | Slots across `L1` layout, `@sidebar` parallel route, sibling pages (`Page A` / `Page B`), and `L2` nested layout; cross-axis shared tag invalidation; round-trip `Page A -> Page B -> Page A` slot persistence; and Last-Write-Wins (LWW) out-of-order refresh race protection |
 | `/rigorous/hs-ppr` | **6. Pairwise Synergy #3: HS + PPR** | `L1` PPR layout + `@sidebar` dynamic hole + sibling PPR pages + `ppr = false` static child opt-out + `L2` nested PPR layout; surgical `revalidatePage` vs `revalidateLayout` with lazy `shell.html` re-composition; and 1s layout/page PPR TTL |
@@ -83,7 +83,7 @@ dinou-benchmark/
 ├── scripts/
 │   ├── sync-shared.mjs         # Copies shared/ to each app & mirrors rigorous suites
 │   ├── build.mjs               # Measures production build time + output size
-│   ├── verify.mjs              # 36 functional & 3D caching E2E checks per framework
+│   ├── verify.mjs              # 46 functional & 3D caching E2E checks per framework
 │   ├── dev-start.mjs           # Dev server cold-start time
 │   ├── hmr.mjs                 # Real Chromium HMR edit-to-DOM measurement
 │   ├── bundle.mjs              # Client JS gzip & brotli bundle analysis
@@ -114,7 +114,7 @@ Individual phases:
 
 ```bash
 pnpm bench:build     # Build time and output size
-pnpm bench:verify    # 36 functional & rigorous E2E checks per framework
+pnpm bench:verify    # 46 functional & rigorous E2E checks per framework
 pnpm bench:dev       # Dev cold start time
 pnpm bench:hmr       # HMR in real browser
 pnpm bench:bundle    # Client bundle size (raw, gzip, brotli)

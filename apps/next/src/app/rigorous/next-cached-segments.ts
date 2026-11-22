@@ -436,6 +436,62 @@ export async function getTsNestedStaticSlotState() {
   return getRigorousState();
 }
 
+export async function getHsAsymStaticPageState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag(
+    "hs-asym-static-page-tag",
+    "page:/rigorous/hs/dyn-layout-static-page",
+    "subtree:/rigorous/hs/dyn-layout-static-page"
+  );
+  return getRigorousState();
+}
+
+export async function getPprMixedL1State() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag(
+    "ppr-mixed-l1-tag",
+    "layout:/rigorous/ppr/mixed",
+    "subtree:/rigorous/ppr/mixed"
+  );
+  return getRigorousState();
+}
+
+export async function getPprMixedL2ShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag(
+    "ppr-mixed-l2-tag",
+    "layout:/rigorous/ppr/mixed/l2-ppr",
+    "subtree:/rigorous/ppr/mixed/l2-ppr",
+    "subtree:/rigorous/ppr/mixed"
+  );
+  return getRigorousState();
+}
+
+export async function getPprMixedStaticPageState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag(
+    "ppr-mixed-static-page-tag",
+    "page:/rigorous/ppr/mixed/l2-ppr",
+    "subtree:/rigorous/ppr/mixed/l2-ppr"
+  );
+  return getRigorousState();
+}
+
+export async function getPprMixedLeafShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag(
+    "ppr-mixed-ppr-leaf-tag",
+    "page:/rigorous/ppr/mixed/l2-ppr/ppr-leaf",
+    "subtree:/rigorous/ppr/mixed/l2-ppr/ppr-leaf"
+  );
+  return getRigorousState();
+}
+
 export async function warmNextUseCacheBaseline() {
   await Promise.all([
     getHsL1LayoutState(),
@@ -446,6 +502,7 @@ export async function warmNextUseCacheBaseline() {
     getHsSiblingAState(),
     getHsSiblingBState(),
     getHsTtlChildPageState(),
+    getHsAsymStaticPageState(),
     getCsStaticHostPageState(),
     getCsStaticHostSlotState(),
     getCsBannerSlotState(),
@@ -474,6 +531,10 @@ export async function warmNextUseCacheBaseline() {
     getHsPprPageAShellState(),
     getHsPprPageAStaticSuspenseState(),
     getHsPprTtlChildShellState(),
+    getPprMixedL1State(),
+    getPprMixedL2ShellState(),
+    getPprMixedStaticPageState(),
+    getPprMixedLeafShellState(),
     getTsL1ShellState(),
     getTsLayoutShellSlotState(),
     getTsPprAShellState(),

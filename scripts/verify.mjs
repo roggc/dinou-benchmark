@@ -43,7 +43,6 @@ function getBuildCachePaths(fw, cwd) {
 }
 
 async function createCleanSnapshot(fw, cwd) {
-  if (totalRuns <= 1) return;
   const { live, snapshot } = getBuildCachePaths(fw, cwd);
   await rm(snapshot, { recursive: true, force: true });
   if (existsSync(live)) {
@@ -52,7 +51,6 @@ async function createCleanSnapshot(fw, cwd) {
 }
 
 async function restoreCleanSnapshot(fw, cwd) {
-  if (totalRuns <= 1) return;
   const { live, snapshot, extraClean } = getBuildCachePaths(fw, cwd);
   for (const extra of extraClean) {
     await rm(extra, { recursive: true, force: true });
@@ -64,7 +62,6 @@ async function restoreCleanSnapshot(fw, cwd) {
 }
 
 async function removeCleanSnapshot(fw, cwd) {
-  if (totalRuns <= 1) return;
   const { snapshot } = getBuildCachePaths(fw, cwd);
   await rm(snapshot, { recursive: true, force: true });
 }
@@ -140,6 +137,7 @@ for (const fw of frameworks) {
   let lastPprFirst = 0;
   let lastPprTotal = 0;
 
+  try {
   for (let runIdx = 1; runIdx <= totalRuns; runIdx += 1) {
     if (totalRuns > 1) {
       console.log(`\n--- ${fw.name} · Run ${runIdx}/${totalRuns} ---`);
@@ -1721,6 +1719,927 @@ for (const fw of frameworks) {
         }
       })
     );
+
+    const attachHydrationErrors = (page) => {
+      const errs = [];
+      page.on("console", (msg) => {
+        const text = msg.text();
+        if (
+          (msg.type() === "error" || msg.type() === "warning") &&
+          /hydrat|did not match|server rendered html|react\.dev\/errors\/(418|425)/i.test(text)
+        ) {
+          errs.push(text);
+        }
+      });
+      page.on("pageerror", (err) => {
+        if (/hydrat|418|425/i.test(err.message)) errs.push(err.message);
+      });
+      return errs;
+    };
+
+    // Check 37: Pure HS (Axis X) — Asymmetric Dynamic Layout (revalidate=0) + Static Page (3600s) & revalidatePath
+    checks.push(
+      await check("rigorous-hs-asymmetric: dynamic layout (revalidate=0) + static page (3600s) isolation & revalidatePath", async () => {
+        const page = await browser.newPage();
+        const hydrationErrors = attachHydrationErrors(page);
+        try {
+          await page.goto(`${base}/rigorous/hs/dyn-layout-static-page`, { waitUntil: "networkidle" });
+          await page.waitForFunction(() => Boolean(window.__BENCH_RIGOROUS__));
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.resetState();
+            if (window.__BENCH_RIGOROUS__.framework === "dinou") {
+              await window.__BENCH_RIGOROUS__.revalidatePage("/rigorous/hs/dyn-layout-static-page");
+            }
+          });
+          await page.reload({ waitUntil: "networkidle" });
+
+          await waitForText(page, "#hs-l1-seq", "100");
+          await waitForText(page, "#hs-asym-dyn-layout-seq", "100");
+          await waitForText(page, "#hs-asym-static-page-seq", "100");
+
+          // 1. Mutate dynamic layout to 510 while poisoning L1 (999) and static child page (999)
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              hsL1LayoutSeq: 999,
+              hsAsymDynLayoutSeq: 510,
+              hsAsymStaticPageSeq: 999,
+            });
+          });
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#hs-asym-dyn-layout-seq", "510");
+          assert((await readText(page, "#hs-l1-seq")) === "100", "L1 static layout must stay 100");
+          assert(
+            (await readText(page, "#hs-asym-static-page-seq")) === "100",
+            "static child page (3600s) must stay cached at 100 under dynamic layout"
+          );
+
+          // 2. Surgically revalidatePage on the static child page -> updates to 511 while dynamic layout stays fresh (512)
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              hsL1LayoutSeq: 999,
+              hsAsymDynLayoutSeq: 512,
+              hsAsymStaticPageSeq: 511,
+            });
+            await window.__BENCH_RIGOROUS__.revalidatePage("/rigorous/hs/dyn-layout-static-page");
+          });
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#hs-asym-dyn-layout-seq", "512");
+          await waitForText(page, "#hs-asym-static-page-seq", "511");
+          assert((await readText(page, "#hs-l1-seq")) === "100", "L1 layout must stay 100 on child revalidatePage");
+
+          // 3. revalidatePath("/rigorous/hs") invalidates BOTH L1 layout and co-located index page together
+          await page.goto(`${base}/rigorous/hs`, { waitUntil: "networkidle" });
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              hsL1LayoutSeq: 513,
+              hsIndexPageSeq: 514,
+            });
+            await window.__BENCH_RIGOROUS__.revalidatePath("/rigorous/hs");
+          });
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#hs-l1-seq", "513");
+          await waitForText(page, "#hs-index-seq", "514");
+          assert(hydrationErrors.length === 0, `hydration errors: ${hydrationErrors.join("; ")}`);
+
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.resetState();
+            if (window.__BENCH_RIGOROUS__.framework === "dinou") {
+              await window.__BENCH_RIGOROUS__.revalidatePath("/rigorous/hs");
+              await window.__BENCH_RIGOROUS__.revalidatePage("/rigorous/hs/dyn-layout-static-page");
+            }
+          });
+          return "dynLayout=510/512 + staticPage=100->511 · revalidatePath(513/514) · 0 hydration errors";
+        } finally {
+          await page.close();
+        }
+      })
+    );
+
+    // Check 38: Pure Vertical (Axis Y) — Bidirectional Nested Slots (Invalidate Outer -> Inner stays 100) + Dynamic-Host 1s Slot TTL
+    checks.push(
+      await check("rigorous-cache-slot-bidirectional: outer slot invalidation preserves inner slot + dynamic-host 1s slot TTL", async () => {
+        const page = await browser.newPage();
+        try {
+          await page.goto(`${base}/rigorous/cache-slot`, { waitUntil: "networkidle" });
+          await page.waitForFunction(() => Boolean(window.__BENCH_RIGOROUS__));
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.resetState();
+            if (window.__BENCH_RIGOROUS__.framework === "dinou") {
+              await window.__BENCH_RIGOROUS__.revalidateTag("cs-tag-nested-outer");
+              await window.__BENCH_RIGOROUS__.revalidateTag("cs-tag-nested-inner");
+              await window.__BENCH_RIGOROUS__.revalidateTag("cs-tag-alpha");
+              await window.__BENCH_RIGOROUS__.revalidateTag("cs-tag-fast");
+            }
+          });
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cs-nested-outer-seq", "100");
+          await waitForText(page, "#cs-nested-inner-seq", "100");
+          await waitForText(page, "#cs-fast-seq", "100");
+
+          // Part A: Invalidate ONLY outer nested slot while poisoning inner nested slot (999)
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              csNestedOuterSeq: 520,
+              csNestedInnerSeq: 999,
+            });
+            await window.__BENCH_RIGOROUS__.revalidateTag("cs-tag-nested-outer");
+          });
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cs-nested-outer-seq", "520");
+          assert(
+            (await readText(page, "#cs-nested-inner-seq")) === "100",
+            "inner nested slot must remain cached at 100 when only outer nested slot is invalidated"
+          );
+
+          // Part B: Dynamic-host 1s slot TTL (#cs-fast-seq) expires naturally while 3600s sibling (#cs-alpha-seq) stays 100
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              csAlphaSeq: 999,
+              csFastSeq: 521,
+            });
+          });
+          await new Promise((r) => setTimeout(r, 1300));
+          await page.reload({ waitUntil: "networkidle" });
+          if ((await readText(page, "#cs-fast-seq")) !== "521") {
+            await new Promise((r) => setTimeout(r, 250));
+            await page.reload({ waitUntil: "networkidle" });
+          }
+          await waitForText(page, "#cs-fast-seq", "521");
+          assert((await readText(page, "#cs-alpha-seq")) === "100", "3600s alpha slot must stay 100 when 1s fast slot expires");
+
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.resetState();
+            if (window.__BENCH_RIGOROUS__.framework === "dinou") {
+              await window.__BENCH_RIGOROUS__.revalidateTag("cs-tag-nested-outer");
+              await window.__BENCH_RIGOROUS__.revalidateTag("cs-tag-nested-inner");
+              await window.__BENCH_RIGOROUS__.revalidateTag("cs-tag-fast");
+            }
+          });
+          return "outer=520 preserved inner=100 · dynamic-host 1s slot=521 (alpha=100)";
+        } finally {
+          await page.close();
+        }
+      })
+    );
+
+    // Check 39: Pure PPR (Axis Z) — Shell + Collapsed Static Suspense Freeze vs Mutated Dynamic Holes (cookie/query/nested/memo/client widget) + 1s PPR Shell TTL
+    checks.push(
+      await check("rigorous-ppr-deep: shell & noDynamic() collapsed Suspense freeze vs dynamic holes (cookie/query/widget) + 1s shell TTL", async () => {
+        const ctx = await browser.newContext();
+        const page = await ctx.newPage();
+        const hydrationErrors = attachHydrationErrors(page);
+        try {
+          await page.goto(`${base}/rigorous/ppr`, { waitUntil: "networkidle" });
+          await page.waitForFunction(() => Boolean(window.__BENCH_RIGOROUS__));
+          await page.evaluate(() => window.__BENCH_RIGOROUS__.resetState());
+          await page.reload({ waitUntil: "networkidle" });
+
+          await waitForText(page, "#ppr-rig-shell-seq", "100");
+          await waitForText(page, "#ppr-rig-static-suspense-seq", "100");
+          await waitForText(page, "#ppr-outer-static-val", "100");
+
+          // Poison static shell + both collapsed static Suspense boundaries; bump all dynamic holes
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              pprShellSeq: 999,
+              pprStaticSuspenseSeq: 999,
+              pprOuterStaticSeq: 999,
+              pprHoleCookieSeq: 530,
+              pprHoleQuerySeq: 531,
+              pprHoleClientSeq: 532,
+              pprInnerDynamicSeq: 533,
+              pprOuterDynamicSeq: 534,
+              pprDeepInnerSeq: 535,
+              pprMemoHoleSeq: 536,
+            });
+          });
+          await ctx.addCookies([{ name: "rig_user", value: "alice", url: base }]);
+          await page.goto(`${base}/rigorous/ppr?theme=neon`, { waitUntil: "networkidle" });
+
+          // Static shell and collapsed static Suspense boundaries MUST stay frozen at 100
+          assert((await readText(page, "#ppr-rig-shell-seq")) === "100", "PPR static shell must stay frozen at 100");
+          assert(
+            (await readText(page, "#ppr-rig-static-suspense-seq")) === "100",
+            "collapsed static Suspense (noDynamic / use cache) must stay frozen at 100"
+          );
+          assert(
+            (await readText(page, "#ppr-outer-static-val")) === "100",
+            "outer collapsed static Suspense must stay frozen at 100"
+          );
+
+          // All dynamic holes MUST stream fresh request-time values
+          await waitForText(page, "#ppr-hole-cookie-user", "alice");
+          await waitForText(page, "#ppr-hole-cookie-seq", "530");
+          await waitForText(page, "#ppr-hole-query-theme", "neon");
+          await waitForText(page, "#ppr-hole-query-seq", "531");
+          await waitForText(page, "#ppr-hole-client-widget-token", "ppr-client-532");
+          await waitForText(page, "#ppr-inner-dynamic-val", "533");
+          await waitForText(page, "#ppr-outer-dynamic-val", "534");
+          await waitForText(page, "#ppr-deep-inner-val", "535");
+          await waitForText(page, "#ppr-hole-memo-val", "536");
+
+          // Client widget inside streamed dynamic hole must hydrate and remain interactive
+          await page.click("#ppr-hole-client-widget-btn");
+          await waitForText(page, "#ppr-hole-client-widget-count", "1");
+
+          // Part B: 1s PPR Shell TTL (/rigorous/ppr/ttl-shell)
+          const ttlPage = await ctx.newPage();
+          const ttlHydrationErrors = attachHydrationErrors(ttlPage);
+          try {
+            await ttlPage.goto(`${base}/rigorous/ppr/ttl-shell`, { waitUntil: "networkidle" });
+            await waitForText(ttlPage, "#ppr-ttl-shell-seq", "100");
+            await page.evaluate(async () => {
+              await window.__BENCH_RIGOROUS__.mutateState({
+                pprTtlShellSeq: 538,
+                pprTtlHoleSeq: 539,
+              });
+            });
+            await new Promise((r) => setTimeout(r, 1300));
+            await ttlPage.reload({ waitUntil: "networkidle" });
+            if ((await readText(ttlPage, "#ppr-ttl-shell-seq")) !== "538") {
+              await new Promise((r) => setTimeout(r, 250));
+              await ttlPage.reload({ waitUntil: "networkidle" });
+            }
+            await waitForText(ttlPage, "#ppr-ttl-shell-seq", "538");
+            await waitForText(ttlPage, "#ppr-ttl-hole-seq", "539");
+            assert(ttlHydrationErrors.length === 0, `ttl hydration errors: ${ttlHydrationErrors.join("; ")}`);
+          } finally {
+            await ttlPage.close();
+          }
+          assert(hydrationErrors.length === 0, `hydration errors: ${hydrationErrors.join("; ")}`);
+
+          await page.evaluate(() => window.__BENCH_RIGOROUS__.resetState());
+          return "shell & 2 static-Suspense frozen=100 · 7 dynamic holes + cookie=alice + widget interactive + 1s TTL shell=538";
+        } finally {
+          await ctx.close();
+        }
+      })
+    );
+
+    // Check 40: Per-Segment Mixed-PPR Chain (Axis Z × Axis X) — L1(ppr=false) -> L2(ppr=true) -> Static Page(ppr=false) & PPR Leaf(ppr=true)
+    checks.push(
+      await check("rigorous-ppr-mixed-segments: per-segment PPR chains (false->true->false & false->true->true) + surgical L1 reval", async () => {
+        const ctx = await browser.newContext();
+        const page = await ctx.newPage();
+        const hydrationErrors = attachHydrationErrors(page);
+        try {
+          await ctx.addCookies([{ name: "mixed_user", value: "neo", url: base }]);
+          await page.goto(`${base}/rigorous/ppr/mixed/l2-ppr`, { waitUntil: "networkidle" });
+          await page.waitForFunction(() => Boolean(window.__BENCH_RIGOROUS__));
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.resetState();
+            if (window.__BENCH_RIGOROUS__.framework === "dinou") {
+              await window.__BENCH_RIGOROUS__.revalidateLayout("/rigorous/ppr/mixed");
+              await window.__BENCH_RIGOROUS__.revalidateLayout("/rigorous/ppr/mixed/l2-ppr");
+              await window.__BENCH_RIGOROUS__.revalidatePage("/rigorous/ppr/mixed/l2-ppr");
+              await window.__BENCH_RIGOROUS__.revalidatePage("/rigorous/ppr/mixed/l2-ppr/ppr-leaf");
+            }
+          });
+          await page.reload({ waitUntil: "networkidle" });
+
+          await waitForText(page, "#ppr-mixed-l1-seq", "100");
+          await waitForText(page, "#ppr-mixed-l2-shell-seq", "100");
+          await waitForText(page, "#ppr-mixed-l2-hole-seq", "100");
+          await waitForText(page, "#ppr-mixed-l2-hole-user", "neo");
+          await waitForText(page, "#ppr-mixed-static-page-seq", "100");
+
+          // 1. Chain false -> true -> false: poison L1, L2 shell, Static leaf (999); bump L2 dynamic hole to 540 + cookie trinity
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              pprMixedL1Seq: 999,
+              pprMixedL2ShellSeq: 999,
+              pprMixedStaticPageSeq: 999,
+              pprMixedL2HoleSeq: 540,
+            });
+          });
+          await ctx.addCookies([{ name: "mixed_user", value: "trinity", url: base }]);
+          await page.reload({ waitUntil: "networkidle" });
+
+          await waitForText(page, "#ppr-mixed-l2-hole-seq", "540");
+          await waitForText(page, "#ppr-mixed-l2-hole-user", "trinity");
+          assert((await readText(page, "#ppr-mixed-l1-seq")) === "100", "L1 static layout (ppr=false) must stay 100");
+          assert((await readText(page, "#ppr-mixed-l2-shell-seq")) === "100", "L2 PPR shell (ppr=true) must stay 100");
+          assert((await readText(page, "#ppr-mixed-static-page-seq")) === "100", "leaf static page (ppr=false) must stay 100");
+
+          // 2. Surgically revalidate ONLY L1 static layout -> 541; L2 shell & static leaf stay 100, L2 hole still streams 540
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              pprMixedL1Seq: 541,
+              pprMixedL2ShellSeq: 999,
+              pprMixedStaticPageSeq: 999,
+            });
+            await window.__BENCH_RIGOROUS__.revalidateLayout("/rigorous/ppr/mixed");
+          });
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#ppr-mixed-l1-seq", "541");
+          await waitForText(page, "#ppr-mixed-l2-hole-seq", "540");
+          assert((await readText(page, "#ppr-mixed-l2-shell-seq")) === "100", "L2 PPR shell must stay 100 after L1 reval");
+          assert((await readText(page, "#ppr-mixed-static-page-seq")) === "100", "static leaf must stay 100 after L1 reval");
+
+          // 3. Chain false -> true -> true: /rigorous/ppr/mixed/l2-ppr/ppr-leaf?mode=hyper
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              pprMixedLeafShellSeq: 999,
+              pprMixedLeafHoleSeq: 542,
+              pprMixedL2HoleSeq: 543,
+            });
+          });
+          await page.goto(`${base}/rigorous/ppr/mixed/l2-ppr/ppr-leaf?mode=hyper`, { waitUntil: "networkidle" });
+          await waitForText(page, "#ppr-mixed-l1-seq", "541");
+          await waitForText(page, "#ppr-mixed-l2-shell-seq", "100");
+          await waitForText(page, "#ppr-mixed-l2-hole-seq", "543");
+          await waitForText(page, "#ppr-mixed-leaf-shell-seq", "100");
+          await waitForText(page, "#ppr-mixed-leaf-hole-seq", "542");
+          await waitForText(page, "#ppr-mixed-leaf-hole-mode", "hyper");
+
+          // 4. Verify explicit per-segment PPR on /rigorous/ppr/inherited (true -> true) & opt-out (true -> false) with real mutations
+          await page.goto(`${base}/rigorous/ppr/inherited/opt-out`, { waitUntil: "networkidle" });
+          await waitForText(page, "#ppr-optout-seq", "100");
+          await page.goto(`${base}/rigorous/ppr/inherited`, { waitUntil: "networkidle" });
+          await waitForText(page, "#ppr-inherited-layout-seq", "100");
+          await waitForText(page, "#ppr-inherited-shell-seq", "100");
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              pprInheritedLayoutSeq: 999,
+              pprInheritedShellSeq: 999,
+              pprOptOutSeq: 999,
+              pprInheritedHoleSeq: 544,
+            });
+          });
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#ppr-inherited-hole-seq", "544");
+          assert((await readText(page, "#ppr-inherited-layout-seq")) === "100", "inherited PPR layout must stay 100");
+          assert((await readText(page, "#ppr-inherited-shell-seq")) === "100", "inherited PPR page shell must stay 100");
+
+          await page.goto(`${base}/rigorous/ppr/inherited/opt-out`, { waitUntil: "networkidle" });
+          assert((await readText(page, "#ppr-inherited-layout-seq")) === "100", "PPR layout on opt-out must stay 100");
+          assert((await readText(page, "#ppr-optout-seq")) === "100", "opt-out static page (ppr=false) must stay 100");
+          assert(hydrationErrors.length === 0, `hydration errors: ${hydrationErrors.join("; ")}`);
+
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.resetState();
+            if (window.__BENCH_RIGOROUS__.framework === "dinou") {
+              await window.__BENCH_RIGOROUS__.revalidateLayout("/rigorous/ppr/mixed");
+            }
+          });
+          return "false->true->false (L1=541, L2hole=540/trinity, leaf=100) · false->true->true (543/542/hyper) · 0 hydration errors";
+        } finally {
+          await ctx.close();
+        }
+      })
+    );
+
+    // Check 41: Pairwise #1 Deep (PPR + Cache-Slot) — Shell Slot, Static-Suspense Slot, 1s Shell & Hole TTLs, Live refreshSlot + Cookie Sibling + F5 Hydration
+    checks.push(
+      await check("rigorous-ppr-cache-slot-deep: shell/static-susp slots, 1s shell & hole TTLs, live refreshSlot in PPR hole + F5 hydration", async () => {
+        const ctx = await browser.newContext();
+        const page = await ctx.newPage();
+        const hydrationErrors = attachHydrationErrors(page);
+        try {
+          await ctx.addCookies([
+            { name: "syn_user", value: "bob", url: base },
+            { name: "syn_session", value: "s-99", url: base },
+          ]);
+          await page.goto(`${base}/rigorous/ppr-cache-slot`, { waitUntil: "networkidle" });
+          await page.waitForFunction(() => Boolean(window.__BENCH_RIGOROUS__));
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.resetState();
+            if (window.__BENCH_RIGOROUS__.framework === "dinou") {
+              await window.__BENCH_RIGOROUS__.revalidateTag("syn-tag-shell-slot");
+              await window.__BENCH_RIGOROUS__.revalidateTag("syn-tag-static-susp-slot");
+              await window.__BENCH_RIGOROUS__.revalidateTag("syn-tag-hole-slot-a");
+              await window.__BENCH_RIGOROUS__.revalidateTag("syn-tag-client-slot");
+            }
+          });
+          await page.reload({ waitUntil: "networkidle" });
+
+          await waitForText(page, "#syn-shell-seq", "100");
+          await waitForText(page, "#syn-shell-slot-seq", "100");
+          await waitForText(page, "#syn-static-susp-seq", "100");
+          await waitForText(page, "#syn-static-susp-slot-seq", "100");
+          await waitForText(page, "#syn-hole1-user", "bob");
+          await waitForText(page, "#syn-hole3-session", "s-99");
+
+          // Part A: Surgical revalidateTag on static-shell slot & noDynamic() static-Suspense slot without touching shell or static-susp host
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              synShellSeq: 999,
+              synStaticSuspSeq: 999,
+              synShellSlotSeq: 550,
+              synStaticSuspSlotSeq: 551,
+              synHoleSlotNoCacheSeq: 552,
+            });
+            await window.__BENCH_RIGOROUS__.revalidateTag("syn-tag-shell-slot");
+            await window.__BENCH_RIGOROUS__.revalidateTag("syn-tag-static-susp-slot");
+          });
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#syn-shell-slot-seq", "550");
+          await waitForText(page, "#syn-static-susp-slot-seq", "551");
+          await waitForText(page, "#syn-hole-slot-nocache-seq", "552");
+          assert((await readText(page, "#syn-shell-seq")) === "100", "PPR static shell must stay 100 on shell-slot revalidateTag");
+          assert((await readText(page, "#syn-static-susp-seq")) === "100", "collapsed static Suspense host must stay 100");
+
+          // Part B: 1s TTL slots inside BOTH PPR Static Shell (#syn-shell-ttl-slot) & PPR Dynamic Hole (#syn-hole-ttl-slot)
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              synShellTtlSlotSeq: 553,
+              synHoleTtlSlotSeq: 554,
+              synHoleSlotASeq: 999,
+            });
+          });
+          await new Promise((r) => setTimeout(r, 1300));
+          await page.reload({ waitUntil: "networkidle" });
+          if (
+            (await readText(page, "#syn-shell-ttl-slot-seq")) !== "553" ||
+            (await readText(page, "#syn-hole-ttl-slot-seq")) !== "554"
+          ) {
+            await new Promise((r) => setTimeout(r, 300));
+            await page.reload({ waitUntil: "networkidle" });
+          }
+          await waitForText(page, "#syn-shell-ttl-slot-seq", "553");
+          await waitForText(page, "#syn-hole-ttl-slot-seq", "554");
+          assert((await readText(page, "#syn-hole-slot-a-seq")) === "100", "3600s hole slot A must stay 100");
+
+          // Part C: Live refreshSlot("syn-client-slot", true) inside PPR dynamic hole #3 preserves shell & hole client widgets + server action ping + does NOT re-execute sibling hole host
+          await page.click("#syn-shell-client-btn");
+          await page.click("#syn-hole-client-widget-btn");
+          await waitForText(page, "#syn-shell-client-count", "1");
+          await waitForText(page, "#syn-hole-client-widget-count", "1");
+          await page.click("#syn-hole-client-widget-ping");
+          await page.waitForFunction(() =>
+            (document.querySelector("#syn-hole-client-widget-pong")?.textContent ?? "").startsWith("pong:syn-hole-client-widget:")
+          );
+          const hole3HostBefore = await readText(page, "#syn-hole3-host-seq");
+
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              synHole3HostSeq: 999,
+              synClientSlotSeq: 555,
+            });
+            await window.__BENCH_RIGOROUS__.refreshSlot("syn-client-slot", true);
+          });
+          await waitForText(page, "#syn-client-slot-seq", "555");
+          const hole3HostAfter = await readText(page, "#syn-hole3-host-seq");
+          assert(
+            hole3HostAfter === hole3HostBefore,
+            `live refreshSlot inside PPR dynamic hole must NOT re-execute enclosing hole host (expected ${hole3HostBefore}, got ${hole3HostAfter})`
+          );
+          assert((await readText(page, "#syn-shell-client-count")) === "1", "PPR shell client state preserved");
+          assert((await readText(page, "#syn-hole-client-widget-count")) === "1", "PPR hole widget state preserved");
+
+          await new Promise((r) => setTimeout(r, 300));
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#syn-client-slot-seq", "555");
+          await waitForText(page, "#syn-hole3-session", "s-99");
+          assert(hydrationErrors.length === 0, `hydration errors: ${hydrationErrors.join("; ")}`);
+
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.resetState();
+            if (window.__BENCH_RIGOROUS__.framework === "dinou") {
+              await window.__BENCH_RIGOROUS__.revalidateTag("syn-tag-shell-slot");
+              await window.__BENCH_RIGOROUS__.revalidateTag("syn-tag-static-susp-slot");
+              await window.__BENCH_RIGOROUS__.revalidateTag("syn-tag-client-slot");
+            }
+          });
+          return "shellSlot=550 · staticSuspSlot=551 · 1s TTLs=553/554 · live hole refreshSlot=555 (host untouched) · 0 hydration errors";
+        } finally {
+          await ctx.close();
+        }
+      })
+    );
+
+    // Check 42: Pairwise #2 Deep (HS + Cache-Slot) — @sidebar Slot, L1 Nested Slots, L2 Layout & Nested Page Slots Live Isolation
+    checks.push(
+      await check("rigorous-hs-cache-slot-deep: @sidebar, L1 nested & L2 layout/page slots live refresh preserving L1/L2 state + F5", async () => {
+        const page = await browser.newPage();
+        const hydrationErrors = attachHydrationErrors(page);
+        try {
+          await page.goto(`${base}/rigorous/hs-cache-slot/nested`, { waitUntil: "networkidle" });
+          await page.waitForFunction(() => Boolean(window.__BENCH_RIGOROUS__));
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.resetState();
+            if (window.__BENCH_RIGOROUS__.framework === "dinou") {
+              await window.__BENCH_RIGOROUS__.revalidateTag("hscs-tag-sidebar-slot");
+              await window.__BENCH_RIGOROUS__.revalidateTag("hscs-tag-l2-slot");
+              await window.__BENCH_RIGOROUS__.revalidateTag("hscs-tag-nested-page-slot");
+              await window.__BENCH_RIGOROUS__.revalidateTag("hscs-tag-l1-inner");
+            }
+          });
+          await page.reload({ waitUntil: "networkidle" });
+
+          await waitForText(page, "#hscs-l1-host-seq", "100");
+          await waitForText(page, "#hscs-sidebar-host-seq", "100");
+          await waitForText(page, "#hscs-sidebar-slot-seq", "100");
+          await waitForText(page, "#hscs-l1-outer-seq", "100");
+          await waitForText(page, "#hscs-l1-inner-seq", "100");
+          await waitForText(page, "#hscs-l2-host-seq", "100");
+          await waitForText(page, "#hscs-l2-slot-seq", "100");
+          await waitForText(page, "#hscs-nested-page-host-seq", "100");
+          await waitForText(page, "#hscs-nested-page-slot-seq", "100");
+
+          await page.click("#hscs-l1-client-btn");
+          await page.click("#hscs-l2-client-btn");
+          await waitForText(page, "#hscs-l1-client-count", "1");
+          await waitForText(page, "#hscs-l2-client-count", "1");
+          const l1Mount = await readText(page, "#hscs-l1-client-mount");
+          const l2Mount = await readText(page, "#hscs-l2-client-mount");
+
+          // Poison ALL 4 hosts + L1 outer slot; bump 4 targeted slots across @sidebar, L1 inner, L2, and Nested Page
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              hscsL1HostSeq: 999,
+              hscsSidebarHostSeq: 999,
+              hscsL1OuterSeq: 999,
+              hscsL2HostSeq: 999,
+              hscsNestedPageHostSeq: 999,
+              hscsSidebarSlotSeq: 560,
+              hscsL2SlotSeq: 561,
+              hscsNestedPageSlotSeq: 562,
+              hscsL1InnerSeq: 563,
+            });
+            await window.__BENCH_RIGOROUS__.refreshSlot("hscs-sidebar-slot", true);
+            await window.__BENCH_RIGOROUS__.refreshSlot("hscs-l2-slot", true);
+            await window.__BENCH_RIGOROUS__.refreshSlot("hscs-nested-page-slot", true);
+            await window.__BENCH_RIGOROUS__.refreshSlot("hscs-l1-inner-slot", true);
+          });
+
+          await waitForText(page, "#hscs-sidebar-slot-seq", "560");
+          await waitForText(page, "#hscs-l2-slot-seq", "561");
+          await waitForText(page, "#hscs-nested-page-slot-seq", "562");
+          await waitForText(page, "#hscs-l1-inner-seq", "563");
+
+          assert((await readText(page, "#hscs-l1-host-seq")) === "100", "L1 host must stay 100");
+          assert((await readText(page, "#hscs-sidebar-host-seq")) === "100", "@sidebar host must stay 100");
+          assert((await readText(page, "#hscs-l1-outer-seq")) === "100", "L1 outer nested slot must stay 100");
+          assert((await readText(page, "#hscs-l2-host-seq")) === "100", "L2 host must stay 100");
+          assert((await readText(page, "#hscs-nested-page-host-seq")) === "100", "Nested page host must stay 100");
+          assert((await readText(page, "#hscs-l1-client-mount")) === l1Mount, "L1 client mount preserved");
+          assert((await readText(page, "#hscs-l2-client-mount")) === l2Mount, "L2 client mount preserved");
+          assert((await readText(page, "#hscs-l1-client-count")) === "1", "L1 client state preserved");
+          assert((await readText(page, "#hscs-l2-client-count")) === "1", "L2 client state preserved");
+
+          await new Promise((r) => setTimeout(r, 300));
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#hscs-sidebar-slot-seq", "560");
+          await waitForText(page, "#hscs-l2-slot-seq", "561");
+          await waitForText(page, "#hscs-nested-page-slot-seq", "562");
+          await waitForText(page, "#hscs-l1-inner-seq", "563");
+          assert((await readText(page, "#hscs-l1-host-seq")) === "100", "L1 host must stay 100 after F5");
+          assert(hydrationErrors.length === 0, `hydration errors: ${hydrationErrors.join("; ")}`);
+
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.resetState();
+            if (window.__BENCH_RIGOROUS__.framework === "dinou") {
+              await window.__BENCH_RIGOROUS__.revalidateTag("hscs-tag-sidebar-slot");
+              await window.__BENCH_RIGOROUS__.revalidateTag("hscs-tag-l2-slot");
+              await window.__BENCH_RIGOROUS__.revalidateTag("hscs-tag-nested-page-slot");
+              await window.__BENCH_RIGOROUS__.revalidateTag("hscs-tag-l1-inner");
+            }
+          });
+          return "@sidebar=560 · L2=561 · nestedPage=562 · L1inner=563 (all 4 hosts=100) · 0 hydration errors";
+        } finally {
+          await page.close();
+        }
+      })
+    );
+
+    // Check 43: Pairwise #3 Deep (HS + PPR) — Soft Nav PPR A -> PPR B -> Static Opt-Out -> Nested L2 PPR + L1/Sidebar Dynamic Holes + F5 Hydration
+    checks.push(
+      await check("rigorous-hs-ppr-deep: soft nav PPR A->B->static-optout->nested L2 PPR + L1/@sidebar dynamic holes + 0 hydration errors", async () => {
+        const ctx = await browser.newContext();
+        const page = await ctx.newPage();
+        const hydrationErrors = attachHydrationErrors(page);
+        try {
+          await ctx.addCookies([{ name: "hsppr_user", value: "dana", url: base }]);
+          await page.goto(`${base}/rigorous/hs-ppr`, { waitUntil: "networkidle" });
+          await page.waitForFunction(() => Boolean(window.__BENCH_RIGOROUS__));
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.resetState();
+            if (window.__BENCH_RIGOROUS__.framework === "dinou") {
+              await window.__BENCH_RIGOROUS__.revalidateLayout("/rigorous/hs-ppr/nested");
+            }
+          });
+          await page.reload({ waitUntil: "networkidle" });
+
+          await waitForText(page, "#hsppr-l1-shell-seq", "100");
+          await waitForText(page, "#hsppr-l1-hole-user", "dana");
+          await waitForText(page, "#hsppr-page-a-static-susp-seq", "100");
+
+          await page.click("#hsppr-l1-client-btn");
+          await waitForText(page, "#hsppr-l1-client-count", "1");
+          const l1Mount = await readText(page, "#hsppr-l1-client-mount");
+
+          // Poison ALL static shells + Page A static collapsed Suspense; bump ALL dynamic holes
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              hspprL1ShellSeq: 999,
+              hspprSidebarShellSeq: 999,
+              hspprPageAShellSeq: 999,
+              hspprPageAStaticSuspSeq: 999,
+              hspprPageBShellSeq: 999,
+              hspprStaticOptOutSeq: 999,
+              hspprL2ShellSeq: 999,
+              hspprNestedPageShellSeq: 999,
+              hspprL1HoleSeq: 570,
+              hspprSidebarHoleSeq: 571,
+              hspprPageBHoleSeq: 572,
+              hspprL2HoleSeq: 573,
+              hspprNestedPageHoleSeq: 574,
+            });
+          });
+
+          // 1. Soft-nav PPR Page A -> PPR Page B
+          await page.click("#nav-hsppr-page-b");
+          await waitForText(page, "#hsppr-page-b-shell-seq", "100");
+          await waitForText(page, "#hsppr-page-b-hole-seq", "572");
+          assert((await readText(page, "#hsppr-l1-client-mount")) === l1Mount, "L1 remounted on PPR A->B");
+          assert((await readText(page, "#hsppr-l1-client-count")) === "1", "L1 state lost on PPR A->B");
+
+          // 2. Soft-nav PPR Page B -> Static Opt-Out (ppr=false under PPR L1)
+          await page.click("#nav-hsppr-optout");
+          await waitForText(page, "#hsppr-static-optout-seq", "100");
+          assert((await readText(page, "#hsppr-l1-client-mount")) === l1Mount, "L1 remounted on PPR->Static opt-out");
+          assert((await readText(page, "#hsppr-l1-client-count")) === "1", "L1 state lost on PPR->Static opt-out");
+
+          // 3. Soft-nav Static Opt-Out -> Nested L2 PPR (/rigorous/hs-ppr/nested)
+          await page.click("#nav-hsppr-nested");
+          await waitForText(page, "#hsppr-l2-shell-seq", "100");
+          await waitForText(page, "#hsppr-l2-hole-seq", "573");
+          await waitForText(page, "#hsppr-nested-page-shell-seq", "100");
+          await waitForText(page, "#hsppr-nested-page-hole-seq", "574");
+          assert((await readText(page, "#hsppr-l1-client-mount")) === l1Mount, "L1 remounted on ->Nested L2 PPR");
+          assert((await readText(page, "#hsppr-l1-client-count")) === "1", "L1 state lost on ->Nested L2 PPR");
+
+          // 4. Hard reload /rigorous/hs-ppr/nested -> all 4 dynamic holes (L1, @sidebar, L2, Page) stream fresh while all 4 shells stay 100
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#hsppr-l1-hole-seq", "570");
+          await waitForText(page, "#hsppr-l1-hole-user", "dana");
+          await waitForText(page, "#hsppr-sidebar-hole-seq", "571");
+          await waitForText(page, "#hsppr-l2-hole-seq", "573");
+          await waitForText(page, "#hsppr-nested-page-hole-seq", "574");
+          assert((await readText(page, "#hsppr-l1-shell-seq")) === "100", "L1 shell must stay 100 on hard reload");
+          assert((await readText(page, "#hsppr-sidebar-shell-seq")) === "100", "@sidebar shell must stay 100");
+          assert((await readText(page, "#hsppr-l2-shell-seq")) === "100", "L2 shell must stay 100");
+          assert((await readText(page, "#hsppr-nested-page-shell-seq")) === "100", "Nested page shell must stay 100");
+          assert(hydrationErrors.length === 0, `hydration errors: ${hydrationErrors.join("; ")}`);
+
+          await page.evaluate(() => window.__BENCH_RIGOROUS__.resetState());
+          return "soft-nav A->B->optout->L2 preserved L1 · 4 PPR holes streamed (570/571/573/574) · shells=100 · 0 hydration errors";
+        } finally {
+          await ctx.close();
+        }
+      })
+    );
+
+    // Check 44: Triple Synergy Deep #1 — Real L1 PPR Dynamic Hole (cookie) + Live refreshSlot Across All 3 Layers (L1 Shell, Page Shell, Page Hole) + F5 Hydration
+    checks.push(
+      await check("rigorous-triple-live-slots: real L1 PPR hole (cookie) + live refreshSlot across L1/Page shells & hole + F5 hydration", async () => {
+        const ctx = await browser.newContext();
+        const page = await ctx.newPage();
+        const hydrationErrors = attachHydrationErrors(page);
+        try {
+          await ctx.addCookies([{ name: "ts_user", value: "vega", url: base }]);
+          await page.goto(`${base}/rigorous/triple`, { waitUntil: "networkidle" });
+          await page.waitForFunction(() => Boolean(window.__BENCH_RIGOROUS__));
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.resetState();
+            if (window.__BENCH_RIGOROUS__.framework === "dinou") {
+              await window.__BENCH_RIGOROUS__.revalidateTag("ts-tag-layout-shell-slot");
+              await window.__BENCH_RIGOROUS__.revalidateTag("ts-tag-ppr-a-shell-slot");
+              await window.__BENCH_RIGOROUS__.revalidateTag("ts-tag-ppr-a-hole-slot");
+            }
+          });
+          await page.reload({ waitUntil: "networkidle" });
+
+          await waitForText(page, "#ts-l1-shell-seq", "100");
+          await waitForText(page, "#ts-l1-hole-user", "vega");
+          await waitForText(page, "#ts-layout-shell-slot-seq", "100");
+          await waitForText(page, "#ts-ppr-a-shell-slot-seq", "100");
+          await waitForText(page, "#ts-ppr-a-hole-slot-seq", "100");
+
+          // Increment all 5 client widgets across L1 shell, L1 shell slot, Page shell, Page shell slot, and Page dynamic hole slot
+          await page.click("#ts-l1-client-btn");
+          await page.click("#ts-ppr-a-client-btn");
+          await page.click("#ts-layout-shell-widget-btn");
+          await page.click("#ts-ppr-a-shell-widget-btn");
+          await page.click("#ts-ppr-a-hole-widget-btn");
+          await page.click("#ts-ppr-a-hole-widget-ping");
+          await page.waitForFunction(() =>
+            (document.querySelector("#ts-ppr-a-hole-widget-pong")?.textContent ?? "").startsWith("pong:ts-ppr-a-hole-widget:")
+          );
+
+          // Mutate: poison L1 shell, Page A shell, and Hole host (999); bump L1 dynamic hole (580) & 3 slots (581/582/583)
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              tsL1ShellSeq: 999,
+              tsPprAShellSeq: 999,
+              tsPprAHoleHostSeq: 999,
+              tsL1HoleSeq: 580,
+              tsLayoutShellSlotSeq: 581,
+              tsPprAShellSlotSeq: 582,
+              tsPprAHoleSlotSeq: 583,
+            });
+            await window.__BENCH_RIGOROUS__.refreshSlot("ts-layout-shell-slot", true);
+            await window.__BENCH_RIGOROUS__.refreshSlot("ts-ppr-a-shell-slot", true);
+            await window.__BENCH_RIGOROUS__.refreshSlot("ts-ppr-a-hole-slot", true);
+          });
+
+          await waitForText(page, "#ts-layout-shell-slot-seq", "581");
+          await waitForText(page, "#ts-ppr-a-shell-slot-seq", "582");
+          await waitForText(page, "#ts-ppr-a-hole-slot-seq", "583");
+
+          assert((await readText(page, "#ts-l1-shell-seq")) === "100", "L1 PPR shell must stay 100");
+          assert((await readText(page, "#ts-ppr-a-shell-seq")) === "100", "Page A PPR shell must stay 100");
+          const holeHostAfterLive = await readText(page, "#ts-ppr-a-hole-host-seq");
+          assert(
+            holeHostAfterLive === "100",
+            `live refreshSlot across 3D matrix must NOT re-execute dynamic hole host (expected 100, got ${holeHostAfterLive})`
+          );
+          assert((await readText(page, "#ts-l1-client-count")) === "1", "L1 client state preserved");
+          assert((await readText(page, "#ts-ppr-a-client-count")) === "1", "Page A client state preserved");
+          assert((await readText(page, "#ts-layout-shell-widget-count")) === "1", "L1 shell slot widget state preserved");
+          assert((await readText(page, "#ts-ppr-a-shell-widget-count")) === "1", "Page shell slot widget state preserved");
+          assert((await readText(page, "#ts-ppr-a-hole-widget-count")) === "1", "Page hole slot widget state preserved");
+
+          // Hard reload (F5): L1 dynamic hole streams 580/vega, all 3 refreshed slots persist (581/582/583), shells stay 100, 0 hydration errors
+          await new Promise((r) => setTimeout(r, 350));
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#ts-l1-hole-seq", "580");
+          await waitForText(page, "#ts-l1-hole-user", "vega");
+          await waitForText(page, "#ts-layout-shell-slot-seq", "581");
+          await waitForText(page, "#ts-ppr-a-shell-slot-seq", "582");
+          await waitForText(page, "#ts-ppr-a-hole-slot-seq", "583");
+          assert((await readText(page, "#ts-l1-shell-seq")) === "100", "L1 PPR shell must stay 100 after F5");
+          assert((await readText(page, "#ts-ppr-a-shell-seq")) === "100", "Page A PPR shell must stay 100 after F5");
+          assert(hydrationErrors.length === 0, `hydration errors: ${hydrationErrors.join("; ")}`);
+
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.resetState();
+            if (window.__BENCH_RIGOROUS__.framework === "dinou") {
+              await window.__BENCH_RIGOROUS__.revalidateTag("ts-tag-layout-shell-slot");
+              await window.__BENCH_RIGOROUS__.revalidateTag("ts-tag-ppr-a-shell-slot");
+              await window.__BENCH_RIGOROUS__.revalidateTag("ts-tag-ppr-a-hole-slot");
+            }
+          });
+          return "L1 hole=580/vega · 3-layer live refreshSlot=581/582/583 (hosts=100, 5 widgets intact) · F5 0 hydration errors";
+        } finally {
+          await ctx.close();
+        }
+      })
+    );
+
+    // Check 45: Triple Synergy Deep #2 — Wildcard refreshSlot("*", { fresh: true }) Across Full 3D Matrix + PPR <-> Static Soft-Nav Round-Trip
+    checks.push(
+      await check("rigorous-triple-wildcard-nav: wildcard refreshSlot('*') across 3D layers + PPR A->B->Static A->PPR A round-trip", async () => {
+        const page = await browser.newPage();
+        const hydrationErrors = attachHydrationErrors(page);
+        try {
+          await page.goto(`${base}/rigorous/triple`, { waitUntil: "networkidle" });
+          await page.waitForFunction(() => Boolean(window.__BENCH_RIGOROUS__));
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.resetState();
+            if (window.__BENCH_RIGOROUS__.framework === "dinou") {
+              await window.__BENCH_RIGOROUS__.revalidateTag("ts-tag-layout-shell-slot");
+              await window.__BENCH_RIGOROUS__.revalidateTag("ts-tag-ppr-a-shell-slot");
+              await window.__BENCH_RIGOROUS__.revalidateTag("ts-tag-ppr-a-hole-slot");
+              await window.__BENCH_RIGOROUS__.revalidateTag("ts-tag-hole-nested-inner");
+            }
+          });
+          await page.reload({ waitUntil: "networkidle" });
+
+          await page.click("#ts-l1-client-btn");
+          await waitForText(page, "#ts-l1-client-count", "1");
+          const l1Mount = await readText(page, "#ts-l1-client-mount");
+
+          // Poison all hosts; bump 4 mounted 3D slots + wildcard refreshSlot("*")
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              tsL1ShellSeq: 999,
+              tsPprAShellSeq: 999,
+              tsPprAHoleHostSeq: 999,
+              tsLayoutShellSlotSeq: 590,
+              tsPprAShellSlotSeq: 591,
+              tsPprAHoleSlotSeq: 592,
+              tsHoleNestedInnerSeq: 593,
+            });
+          });
+          await page.click("#btn-refresh-all-slots");
+          await waitForText(page, "#ts-layout-shell-slot-seq", "590");
+          await waitForText(page, "#ts-ppr-a-shell-slot-seq", "591");
+          await waitForText(page, "#ts-ppr-a-hole-slot-seq", "592");
+          await waitForText(page, "#ts-hole-nested-inner-seq", "593");
+
+          assert((await readText(page, "#ts-l1-shell-seq")) === "100", "L1 shell must stay 100 on wildcard refreshSlot");
+          assert((await readText(page, "#ts-ppr-a-shell-seq")) === "100", "Page A shell must stay 100 on wildcard refreshSlot");
+          const holeHostAfterWildcard = await readText(page, "#ts-ppr-a-hole-host-seq");
+          assert(
+            holeHostAfterWildcard === "100",
+            `wildcard refreshSlot('*') in Triple Synergy must NOT re-execute dynamic hole host (got ${holeHostAfterWildcard})`
+          );
+
+          // Soft-nav round-trip: PPR A -> PPR B -> Static Child A -> PPR A
+          await page.click("#nav-ts-ppr-b");
+          await waitForText(page, "#ts-ppr-b-shell-seq", "100");
+          await waitForText(page, "#ts-ppr-b-hole-slot-seq", "100");
+          assert((await readText(page, "#ts-l1-client-mount")) === l1Mount, "L1 remounted on PPR A->B");
+
+          await page.click("#nav-ts-static-a");
+          await waitForText(page, "#ts-static-a-host-seq", "100");
+          await waitForText(page, "#ts-static-a-slot-seq", "100");
+          assert((await readText(page, "#ts-l1-client-mount")) === l1Mount, "L1 remounted on PPR B->Static A");
+
+          await page.click("#nav-ts-ppr-a");
+          await waitForText(page, "#ts-layout-shell-slot-seq", "590");
+          await waitForText(page, "#ts-ppr-a-shell-slot-seq", "591");
+          assert((await readText(page, "#ts-l1-client-mount")) === l1Mount, "L1 remounted on Static A->PPR A");
+          assert((await readText(page, "#ts-l1-client-count")) === "1", "L1 client state lost across PPR<->Static round-trip");
+          assert(hydrationErrors.length === 0, `hydration errors: ${hydrationErrors.join("; ")}`);
+
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.resetState();
+            if (window.__BENCH_RIGOROUS__.framework === "dinou") {
+              await window.__BENCH_RIGOROUS__.revalidateTag("ts-tag-layout-shell-slot");
+              await window.__BENCH_RIGOROUS__.revalidateTag("ts-tag-ppr-a-shell-slot");
+              await window.__BENCH_RIGOROUS__.revalidateTag("ts-tag-ppr-a-hole-slot");
+              await window.__BENCH_RIGOROUS__.revalidateTag("ts-tag-hole-nested-inner");
+            }
+          });
+          return "wildcard refreshSlot('*')=590/591/592/593 (hosts=100) · round-trip PPR A->B->Static A->PPR A preserved L1";
+        } finally {
+          await page.close();
+        }
+      })
+    );
+
+    // Check 46: Triple Synergy Deep #3 — Surgical L2 revalidateLayout + Real L2 PPR Dynamic Hole + Static & PPR Descendants + 0 Hydration Errors
+    checks.push(
+      await check("rigorous-triple-l2-reval: surgical L2 revalidateLayout + real L2 PPR hole + nested PPR & static children + 0 hydration errors", async () => {
+        const page = await browser.newPage();
+        const hydrationErrors = attachHydrationErrors(page);
+        try {
+          await page.goto(`${base}/rigorous/triple/nested`, { waitUntil: "networkidle" });
+          await page.waitForFunction(() => Boolean(window.__BENCH_RIGOROUS__));
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.resetState();
+            if (window.__BENCH_RIGOROUS__.framework === "dinou") {
+              await window.__BENCH_RIGOROUS__.revalidateLayout("/rigorous/triple");
+              await window.__BENCH_RIGOROUS__.revalidateLayout("/rigorous/triple/nested");
+            }
+          });
+          await page.reload({ waitUntil: "networkidle" });
+
+          await waitForText(page, "#ts-l1-shell-seq", "100");
+          await waitForText(page, "#ts-l2-shell-seq", "100");
+          await waitForText(page, "#ts-l2-hole-seq", "100");
+          await waitForText(page, "#ts-nested-layout-slot-seq", "100");
+          await waitForText(page, "#ts-nested-ppr-shell-seq", "100");
+
+          // Mutate: poison L1 shell, L1 slot, L2 slot, Nested PPR shell, Nested Static host (999); bump L2 shell=600, L2 dynamic hole=601, Nested PPR hole host=602
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              tsL1ShellSeq: 999,
+              tsLayoutShellSlotSeq: 999,
+              tsNestedLayoutSlotSeq: 999,
+              tsNestedPprShellSeq: 999,
+              tsNestedStaticHostSeq: 999,
+              tsL2ShellSeq: 600,
+              tsL2HoleSeq: 601,
+              tsNestedPprHoleHostSeq: 602,
+            });
+            await window.__BENCH_RIGOROUS__.revalidateLayout("/rigorous/triple/nested");
+          });
+
+          // 1. Hard reload nested PPR child (/rigorous/triple/nested)
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#ts-l2-shell-seq", "600");
+          await waitForText(page, "#ts-l2-hole-seq", "601");
+          await waitForText(page, "#ts-nested-ppr-hole-host-seq", "602");
+          assert((await readText(page, "#ts-l1-shell-seq")) === "100", "L1 shell must stay 100 on L2 revalidateLayout");
+          assert((await readText(page, "#ts-layout-shell-slot-seq")) === "100", "L1 slot must stay 100");
+          assert((await readText(page, "#ts-nested-layout-slot-seq")) === "100", "L2 slot must stay 100");
+          assert((await readText(page, "#ts-nested-ppr-shell-seq")) === "100", "nested PPR shell must stay 100");
+
+          // 2. Direct hard URL navigation to nested Static child (/rigorous/triple/nested/static-child) under PPR L2
+          await page.goto(`${base}/rigorous/triple/nested/static-child`, { waitUntil: "networkidle" });
+          await waitForText(page, "#ts-l2-shell-seq", "600");
+          await waitForText(page, "#ts-l2-hole-seq", "601");
+          assert((await readText(page, "#ts-l1-shell-seq")) === "100", "L1 shell on static-child must stay 100");
+          assert((await readText(page, "#ts-nested-layout-slot-seq")) === "100", "L2 slot on static-child must stay 100");
+          assert((await readText(page, "#ts-nested-static-host-seq")) === "100", "nested static-child must stay 100");
+          assert(hydrationErrors.length === 0, `hydration errors: ${hydrationErrors.join("; ")}`);
+
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.resetState();
+            if (window.__BENCH_RIGOROUS__.framework === "dinou") {
+              await window.__BENCH_RIGOROUS__.revalidateLayout("/rigorous/triple/nested");
+            }
+          });
+          return "L2 shell=600 + L2 PPR hole=601 · L1=100, slots=100, nested PPR & static children=100 · 0 hydration errors";
+        } finally {
+          await page.close();
+        }
+      })
+    );
     } finally {
       await browser.close();
     }
@@ -1741,8 +2660,10 @@ for (const fw of frameworks) {
       }
     }
   }
-
-  await removeCleanSnapshot(fw, cwd);
+  } finally {
+    await restoreCleanSnapshot(fw, cwd);
+    await removeCleanSnapshot(fw, cwd);
+  }
 
   const checkCount = allRunChecks[0]?.length ?? 0;
   const aggregatedChecks = [];

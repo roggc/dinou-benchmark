@@ -81,8 +81,10 @@ lines.push(
 lines.push("");
 lines.push(`Generated: ${new Date().toISOString()}`);
 lines.push("");
+const verifyCheckCount = verify?.[0]?.total ?? verify?.[0]?.checks?.length ?? 46;
+const verifyRunsCount = verify?.[0]?.runs ?? 10;
 lines.push(
-  "> **Execution Environment.** Performance, build, startup, HMR, and memory figures in this report were recorded on a dedicated DigitalOcean CPU-Optimized droplet (**4 Dedicated Intel Xeon vCPUs / 8 GB RAM**, Ubuntu 24.04 LTS, provisioned via `infra/droplet-setup.sh`) across **`n = 5` independent passes** (`200` concurrent connections, `30s` per round, `5s` warmup). Functional and 3D Caching Cube verification (`36 checks × 10 runs = 360 executions`) is documented in [`report-verify.md`](../report-verify.md)."
+  `> **Execution Environment.** Performance, build, startup, HMR, and memory figures in this report were recorded on a dedicated DigitalOcean CPU-Optimized droplet (**4 Dedicated Intel Xeon vCPUs / 8 GB RAM**, Ubuntu 24.04 LTS, provisioned via \`infra/droplet-setup.sh\`) across **\`n = 5\` independent passes** (\`200\` concurrent connections, \`30s\` per round, \`5s\` warmup). Functional and 3D Caching Cube verification (\`${verifyCheckCount} checks × ${verifyRunsCount} runs = ${verifyCheckCount * verifyRunsCount} executions\`) is documented in [\`report-verify.md\`](../report-verify.md).`
 );
 lines.push("");
 
@@ -128,7 +130,7 @@ if (verify && verify.length > 0) {
     lines.push("");
   }
 
-  // Full 36-Check Breakdown Table
+  // Full Check Breakdown Table
   const verifyFrameworks = verify.map((entry) => entry.framework);
   const maxChecks = Math.max(...verify.map((entry) => entry.checks.length));
   lines.push(`### Complete ${maxChecks}-Check Verification Breakdown (\`#1\`–\`#${maxChecks}\`)`);

@@ -98,7 +98,7 @@ Next steps:
 Methodology guidelines:
   - 5 runs per route (200 connections, 30s duration, 5s warmup, 60s timeout);
     reports the median across runs, never cherry-picked best.
-  - 10 consecutive passes of all 36 E2E verification checks (360 executions/framework).
+  - 10 consecutive passes of all 46 E2E verification checks (460 executions/framework).
   - Run WITHOUT taskset on 4 dedicated vCPUs so the Linux scheduler places the
     server Event Loop, autocannon, libuv workers, and V8 GC across all 4 cores.
   - Do not run background tasks on the droplet while measuring.

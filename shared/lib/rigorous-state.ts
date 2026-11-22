@@ -29,6 +29,8 @@ export type RigorousState = {
   hsRefreshLabLayoutSeq: number;
   hsRefreshLabPageSeq: number;
   hsTriggerBrokenPage: boolean;
+  hsAsymDynLayoutSeq: number;
+  hsAsymStaticPageSeq: number;
 
   // Suite 2: Vertical Segmentation / Cache-Slot (/rigorous/cache-slot)
   csLayoutHostSeq: number;
@@ -70,6 +72,12 @@ export type RigorousState = {
   pprOptOutSeq: number;
   pprTtlShellSeq: number;
   pprTtlHoleSeq: number;
+  pprMixedL1Seq: number;
+  pprMixedL2ShellSeq: number;
+  pprMixedL2HoleSeq: number;
+  pprMixedStaticPageSeq: number;
+  pprMixedLeafShellSeq: number;
+  pprMixedLeafHoleSeq: number;
 
   // Suite 4: Pairwise Synergy #1 — PPR + Cache-Slot (/rigorous/ppr-cache-slot)
   synShellSeq: number;
@@ -223,6 +231,8 @@ export function createDefaultRigorousState(): RigorousState {
     hsRefreshLabLayoutSeq: 100,
     hsRefreshLabPageSeq: 100,
     hsTriggerBrokenPage: false,
+    hsAsymDynLayoutSeq: 100,
+    hsAsymStaticPageSeq: 100,
 
     csLayoutHostSeq: 100,
     csBannerSeq: 100,
@@ -262,6 +272,12 @@ export function createDefaultRigorousState(): RigorousState {
     pprOptOutSeq: 100,
     pprTtlShellSeq: 100,
     pprTtlHoleSeq: 100,
+    pprMixedL1Seq: 100,
+    pprMixedL2ShellSeq: 100,
+    pprMixedL2HoleSeq: 100,
+    pprMixedStaticPageSeq: 100,
+    pprMixedLeafShellSeq: 100,
+    pprMixedLeafHoleSeq: 100,
 
     synShellSeq: 100,
     synShellLabel: "v100",

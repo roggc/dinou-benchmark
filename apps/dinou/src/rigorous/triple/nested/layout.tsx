@@ -17,7 +17,10 @@ function TsNestedLayoutSlotContent() {
   );
 }
 
-function TsL2DynamicHole() {
+async function TsL2DynamicHole() {
+  const ctx = getContext();
+  void ctx?.req?.headers?.["user-agent"];
+  await sleep(20);
   const s = getRigorousState();
   return (
     <div id="ts-l2-hole">
