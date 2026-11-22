@@ -1,6 +1,5 @@
 packages:
-  - "apps/dinou-9"
-  - "apps/dinou-9-u"
+  - "apps/dinou"
   - "apps/next"
 
 # Dinou resolves its own dependencies (react-server-dom-webpack, babel, rollup,

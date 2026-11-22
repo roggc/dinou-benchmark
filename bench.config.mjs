@@ -91,10 +91,10 @@ export const setup = {
 
 export const frameworks = [
   {
-    id: "dinou-9",
+    id: "dinou",
     name: "Dinou",
-    version: "9.0.3",
-    dir: "apps/dinou-9",
+    version: "10.0.2",
+    dir: "apps/dinou",
     port: 3121,
     dev: { cmd: "pnpm", args: ["run", "dev"] },
     build: { cmd: "pnpm", args: ["run", "build"] },
@@ -102,24 +102,7 @@ export const frameworks = [
     outputDirs: [".dinou"],
     clientAssetHints: ["dist3"],
     hmr: {
-      file: "apps/dinou-9/src/page.tsx",
-      find: "HMR_MARKER_DINOU",
-      replace: "HMR_MARKER_DINOU_EDITADO",
-    },
-  },
-  {
-    id: "dinou-9-u",
-    name: "Dinou (-u)",
-    version: "9.0.3",
-    dir: "apps/dinou-9-u",
-    port: 3131,
-    dev: { cmd: "pnpm", args: ["run", "dev"] },
-    build: { cmd: "pnpm", args: ["run", "build"] },
-    start: { cmd: "pnpm", args: ["run", "start"] },
-    outputDirs: [".dinou"],
-    clientAssetHints: ["dist3"],
-    hmr: {
-      file: "apps/dinou-9-u/src/page.tsx",
+      file: "apps/dinou/src/page.tsx",
       find: "HMR_MARKER_DINOU",
       replace: "HMR_MARKER_DINOU_EDITADO",
     },
@@ -127,7 +110,7 @@ export const frameworks = [
   {
     id: "next",
     name: "Next.js",
-    version: "16.4.3",
+    version: "16.4.6",
     dir: "apps/next",
     port: 3111,
     dev: { cmd: "pnpm", args: ["run", "dev"] },

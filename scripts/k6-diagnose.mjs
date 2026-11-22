@@ -247,8 +247,8 @@ async function testWithK6(framework, appDir, port) {
 }
 
 console.log(`Starting Advanced K6 + Kernel Diagnostic Suite (Route: ${routePath}, Duration: ${duration})...\n`);
-await testWithK6("Dinou 9.0.3", "apps/dinou-9", 3121);
-await testWithK6("Next.js 16.4.3", "apps/next", 3111);
+await testWithK6("Dinou 10.0.2", "apps/dinou", 3121);
+await testWithK6("Next.js 16.4.6", "apps/next", 3111);
 
 console.log("\n============================================================");
 console.log("Advanced Diagnostic Completed for both frameworks.");

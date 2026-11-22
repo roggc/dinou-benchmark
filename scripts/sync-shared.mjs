@@ -1,8 +1,6 @@
 #!/usr/bin/env node
 /**
  * Copies `shared/` into each app, byte-for-byte.
- * Also mirrors `apps/dinou-9/src/rigorous` into `apps/dinou-9-u/src/rigorous`
- * so the vendorized and unvendorized Dinou 9.0.3 apps remain 100% identical.
  */
 import { cp, mkdir, readFile, access } from "node:fs/promises";
 import { constants } from "node:fs";
@@ -60,12 +58,6 @@ for (const app of frameworks) {
   }
 
   hashes[app.id] = await hashDir(targetShared);
-}
-
-const dinou9Rigorous = path.join(ROOT, "apps/dinou-9/src/rigorous");
-const dinou9uRigorous = path.join(ROOT, "apps/dinou-9-u/src/rigorous");
-if (await exists(dinou9Rigorous)) {
-  await cp(dinou9Rigorous, dinou9uRigorous, { recursive: true, force: true });
 }
 
 // Byte-for-byte equality check across apps.

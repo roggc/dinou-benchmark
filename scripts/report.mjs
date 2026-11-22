@@ -35,8 +35,7 @@ const ids = configuredIds;
 const labels = {
   "dinou-9": "Dinou 9.0.3",
   "dinou-9-u": "Dinou 9.0.3 (-u)",
-  dinou: "Dinou 9.0.3",
-  next: "Next.js 16.4.3",
+  ...Object.fromEntries(frameworks.map((f) => [f.id, `${f.name} ${f.version}`])),
 };
 const label = (id) => labels[id] ?? id;
 const fmt = (n, digits = 1) => (n === undefined || n === null ? "—" : Number(n).toFixed(digits));
@@ -76,7 +75,9 @@ function formatCheckStatus(check, fallbackRuns = 1) {
 }
 
 const lines = [];
-lines.push("# Benchmark Results: Dinou v9.0.3 vs. Next.js v16.4.3");
+lines.push(
+  `# Benchmark Results: ${frameworks.map((f) => `${f.name} v${f.version}`).join(" vs. ")}`
+);
 lines.push("");
 lines.push(`Generated: ${new Date().toISOString()}`);
 lines.push("");
@@ -233,7 +234,7 @@ function barChart({ title, series, unit, width = 760 }) {
 const colors = {
   "dinou-9": "#10b981",
   "dinou-9-u": "#059669",
-  dinou: "#6ee7b7",
+  dinou: "#10b981",
   next: "#7dd3fc",
 };
 const charts = [];

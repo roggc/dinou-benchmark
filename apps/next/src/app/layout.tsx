@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
 export const metadata: Metadata = {
-  title: "Next.js 16.4.3 · benchmark",
+  title: "Next.js 16.4.6 · benchmark",
   description: "Identical benchmark application for Dinou and Next.js",
 };
 

@@ -7,7 +7,7 @@
  *   ROUTE=/rigorous/cache-slot node scripts/diagnose-timeouts.mjs
  *   node scripts/diagnose-timeouts.mjs --route=/rigorous/hs-cache-slot
  *
- * Tests 3 scenarios against Dinou 9.0.3 (with DIAGNOSE=1 internal server instrumentation):
+ * Tests 3 scenarios against Dinou 10.0.2 (with DIAGNOSE=1 internal server instrumentation):
  * 1. Clean 200-Conn Burst (10 sequential warmup reqs so kernel backlog is 100% empty at t=0, then 200 Conn for 30s)
  * 2. Exact Replica of load.mjs (200-Conn 5s Warmup -> 200-Conn 30s Run)
  * 3. Moderate Concurrency (50 Conn for 30s)
@@ -17,7 +17,7 @@ import autocannon from "autocannon";
 import { ROOT } from "./config.mjs";
 import { startServer } from "./lib.mjs";
 
-const cwd = path.join(ROOT, "apps/dinou-9");
+const cwd = path.join(ROOT, "apps/dinou");
 const cliRoute = process.argv.find((a) => a.startsWith("--route="))?.split("=")[1];
 const routePath = process.env.ROUTE || cliRoute || "/rigorous/cache-slot";
 const durationSec = Number(process.env.DURATION || 30);

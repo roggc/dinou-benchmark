@@ -1,6 +1,6 @@
 name: bench
 
-# Validation only: verifies that all apps install, build, and pass the 13
+# Validation only: verifies that all apps install, build, and pass the 36
 # checks. DOES NOT publish benchmark results: a shared runner is not a valid
 # measurement environment and its numbers are not comparable.
 
@@ -38,7 +38,7 @@ jobs:
       - name: Install Chromium for mutation and HMR checks
         run: pnpm exec playwright install --with-deps chromium
 
-      - name: Functional verification (13 checks per framework)
+      - name: Functional verification (36 checks per framework)
         run: pnpm bench:verify --skip-build
 
       - name: Upload run artifacts

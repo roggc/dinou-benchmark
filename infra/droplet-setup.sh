@@ -82,15 +82,14 @@ cat <<NOTES
 Next steps:
 -----------------------------------------------------------------------
 1) OFFICIAL CLOUD BENCHMARK WORKFLOW (Recommended)
-   Evaluates all 3 targets sequentially across all 8 phases:
-   (Dinou 9.0.3 Vendorized on port 3121, Dinou 9.0.3 Unvendorized on 3131,
-    and Next.js 16.4.3 on port 3111)
+   Evaluates both targets sequentially across all 8 phases:
+   (Dinou 10.0.2 on port 3121 and Next.js 16.4.6 on port 3111)
 
      cd $REPO_DIR
      mkdir -p results
      { date -u; uname -a; lscpu; free -h; df -h; node -v; pnpm -v; } > results/env.txt
      ulimit -n 65535
-     node scripts/verify.mjs --only=dinou-9,next --runs=10
+     node scripts/verify.mjs --runs=10
      node scripts/bench.mjs --skip=verify
 
 2) SINGLE-COMMAND PIPELINE (With 1 Verify Pass)
