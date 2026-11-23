@@ -93,7 +93,7 @@ export const frameworks = [
   {
     id: "dinou",
     name: "Dinou",
-    version: "10.0.2",
+    version: "10.0.3",
     dir: "apps/dinou",
     port: 3121,
     dev: { cmd: "pnpm", args: ["run", "dev"] },

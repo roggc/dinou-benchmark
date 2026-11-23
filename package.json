@@ -18,17 +18,12 @@
     "bench:load": "node scripts/load.mjs",
     "bench:memory": "node scripts/memory.mjs",
     "bench:report": "node scripts/report.mjs",
-    "bench:reset-data": "node scripts/reset-data.mjs",
-    "build:vendors": "node dinou/cli.js build:vendors",
-    "uneject": "node dinou/cli.js uneject"
+    "bench:reset-data": "node scripts/reset-data.mjs"
   },
   "devDependencies": {
     "@types/node": "22.20.0",
     "autocannon": "8.0.0",
     "playwright": "1.64.1",
     "typescript": "5.9.3"
-  },
-  "dependencies": {
-    "dinou": "file:./dinou"
   }
 }

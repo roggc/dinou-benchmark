@@ -77,7 +77,7 @@ export function RigorousControls({
       data-testid={`rigorous-controls-${suite}`}
       style={{ marginBottom: "18px", minHeight: "auto", padding: "12px 16px" }}
     >
-      <div className="card-kicker">Rigorous Suite Controls · {suite} (Dinou 10.0.2)</div>
+      <div className="card-kicker">Rigorous Suite Controls · {suite} (Dinou 10.0.3)</div>
       <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginTop: "8px" }}>
         <button
           type="button"

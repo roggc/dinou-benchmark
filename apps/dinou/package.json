@@ -4,12 +4,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node ../../dinou/cli.js dev",
-    "build": "node ../../dinou/cli.js build",
-    "start": "node ../../dinou/cli.js start"
+    "dev": "dinou dev",
+    "build": "dinou build",
+    "start": "dinou start"
   },
   "dependencies": {
-    "dinou": "file:../../dinou",
+    "dinou": "10.0.3",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
