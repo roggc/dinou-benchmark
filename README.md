@@ -1,6 +1,6 @@
 # dinou-benchmark
 
-Reproducible benchmark suite comparing **Dinou 10.0.3** (`dinou`, vendorized default build) and **Next.js 16.4.6** (`next`) running **the exact same application** (identical local data, identical React 19 components, and identical CSS) across **12 production routes and 61 E2E verification tests** (13 baseline + 48 3D Caching Cube checks) covering both the **5 baseline rendering modes** (`SSG`, `ISR`, `Dynamic SSR`, `PPR`, `SSR + Disk I/O`) and the full **3D Caching & Streaming Cube** (`2³ - 1 = 7` combinations of Horizontal Segmentation, Vertical Cache-Slots, and Partial Prerendering).
+Reproducible benchmark suite comparing **Dinou** (`dinou`, vendorized default build) and **Next.js** (`next`, `cacheComponents: true`) — pinned versions managed centrally in [`bench.config.mjs`](./bench.config.mjs) — running **the exact same application** (identical local data, identical React 19 components, and identical CSS) across **12 production routes and 61 E2E verification tests** (13 baseline + 48 3D Caching Cube checks) covering both the **5 baseline rendering modes** (`SSG`, `ISR`, `Dynamic SSR`, `PPR`, `SSR + Disk I/O`) and the full **3D Caching & Streaming Cube** (`2³ - 1 = 7` combinations of Horizontal Segmentation, Vertical Cache-Slots, and Partial Prerendering).
 
 ---
 
@@ -55,10 +55,14 @@ No external network calls, no third-party databases, no CDN: all measured latenc
 
 ## 3. Fixed Package Versions
 
+Framework versions are defined once in [`bench.config.mjs`](./bench.config.mjs) (`export const versions`). To bump Dinou or Next.js, edit that block and run `pnpm shared && pnpm install` — `scripts/sync-shared.mjs` updates `apps/*/package.json`, `shared/lib/versions.ts`, and the table below automatically.
+
 | Package | Version |
 | --- | --- |
+<!-- versions:frameworks:start -->
 | `dinou` | **10.0.3** (npm) |
 | `next` | **16.4.6** (npm) |
+<!-- versions:frameworks:end -->
 | `react` / `react-dom` | **19.3.1** (identical across all apps) |
 | `typescript` | 5.9.3 |
 | `@types/react` | 19.2.7 |
@@ -73,8 +77,8 @@ No external network calls, no third-party databases, no CDN: all measured latenc
 ```
 dinou-benchmark/
 ├── apps/
-│   ├── dinou/                  # Idiomatic Dinou 10.0.3 app (vendorized build)
-│   └── next/                   # Idiomatic Next.js 16.4.6 app (cacheComponents: true)
+│   ├── dinou/                  # Idiomatic Dinou app (vendorized build)
+│   └── next/                   # Idiomatic Next.js app (cacheComponents: true)
 ├── shared/                     # Single source of truth
 │   ├── components/             # Identical React components + rigorous client probes
 │   ├── lib/                    # Data helpers + deterministic rigorous state store
@@ -130,17 +134,17 @@ pnpm bench:load --only=dinou
 pnpm bench:verify --only=dinou,next
 ```
 
-## 6. Documented Framework Differences (Dinou 10.0.3 vs. Next.js 16.4.6)
+## 6. Documented Framework Differences (Dinou vs. Next.js)
 
 1. **Horizontal Segmentation (`layout.rsc` vs. `page.rsc`) & Lazy HTML Re-Composition.**
-   - **Dinou 10.0.3** persists `layout.rsc` + `layout.metadata.json` independently from `page.rsc` + `metadata.json`. Calling `revalidateLayout(path)` regenerates only `layout.rsc`; on the next request to any static or PPR child route, Dinou detects `leafLayout.generatedAt > page.generatedAt` and lazily re-composes `index.html` / `shell.html` in `O(1)` without re-executing the child's `page.tsx`.
-   - **Next.js 16.4.6** (`cacheComponents: true`) caches segment computations via `"use cache"` + `cacheTag` / `cacheLife` and invalidates via `revalidatePath(path, 'layout' | 'page')` and `updateTag`.
+   - **Dinou** persists `layout.rsc` + `layout.metadata.json` independently from `page.rsc` + `metadata.json`. Calling `revalidateLayout(path)` regenerates only `layout.rsc`; on the next request to any static or PPR child route, Dinou detects `leafLayout.generatedAt > page.generatedAt` and lazily re-composes `index.html` / `shell.html` in `O(1)` without re-executing the child's `page.tsx`.
+   - **Next.js** (`cacheComponents: true`) caches segment computations via `"use cache"` + `cacheTag` / `cacheLife` and invalidates via `revalidatePath(path, 'layout' | 'page')` and `updateTag`.
 2. **Vertical Segmentation (`<DinouCacheSlot>` + `refreshSlot` vs. `"use cache"` + `updateTag`).**
-   - **Dinou 10.0.3** provides `<DinouCacheSlot id="..." tags={[...]} revalidate={N}>` and a surgical client router primitive `refreshSlot(idOrTag, { fresh })` that fetches `/____rsc_slot____/:id` and reconciles only that slot's fiber subtree without re-rendering the enclosing page or layout. On the server, `revalidateTag(slotTag)` refreshes static/PPR-shell hosts via `{ onlyRefreshSlots: true }` without re-executing `page.tsx` or `layout.tsx`, and evicts only `slots/<id>` for dynamic-hole slots (`inStaticShell: false`) to preserve `0ms` static shell TTFB.
-   - **Next.js 16.4.6** caches component subtrees via `"use cache"` functions/components with `cacheTag` and `cacheLife` (composing nested slots via `<OuterSlot><InnerSlot /></OuterSlot>`). Refreshing a slot from the client requires a Server Action (`updateTag`) followed by `router.refresh()`.
+   - **Dinou** provides `<DinouCacheSlot id="..." tags={[...]} revalidate={N}>` and a surgical client router primitive `refreshSlot(idOrTag, { fresh })` that fetches `/____rsc_slot____/:id` and reconciles only that slot's fiber subtree without re-rendering the enclosing page or layout. On the server, `revalidateTag(slotTag)` refreshes static/PPR-shell hosts via `{ onlyRefreshSlots: true }` without re-executing `page.tsx` or `layout.tsx`, and evicts only `slots/<id>` for dynamic-hole slots (`inStaticShell: false`) to preserve `0ms` static shell TTFB.
+   - **Next.js** caches component subtrees via `"use cache"` functions/components with `cacheTag` and `cacheLife` (composing nested slots via `<OuterSlot><InnerSlot /></OuterSlot>`). Refreshing a slot from the client requires a Server Action (`updateTag`) followed by `router.refresh()`.
 3. **Partial Prerendering (PPR) & Static `<Suspense>` Collapse.**
-   - **Dinou 10.0.3** enables PPR per-segment via `export const ppr = true` in `page_functions.ts` or `layout_functions.ts` (or globally in `dinou.config.*`). Inside `ppr = true` segments, `<Suspense>` boundaries wrapping `async` RSCs or accessing request context (`ctx.req.cookies`, `headers`, `query`) or `useSearchParams()` emit `$PPR_HOLE` markers and stream concurrently at request time, while calling `noDynamic()` opts an `async` `<Suspense>` boundary into collapsing statically into `shell.html` at build time for instant TTFB.
-   - **Next.js 16.4.6** enables PPR globally via `cacheComponents: true`, collapsing `"use cache"` subtrees into the static shell and streaming `<Suspense>` subtrees that call `await connection()`, `await cookies()`, `await headers()`, or `await searchParams`.
+   - **Dinou** enables PPR per-segment via `export const ppr = true` in `page_functions.ts` or `layout_functions.ts` (or globally in `dinou.config.*`). Inside `ppr = true` segments, `<Suspense>` boundaries wrapping `async` RSCs or accessing request context (`ctx.req.cookies`, `headers`, `query`) or `useSearchParams()` emit `$PPR_HOLE` markers and stream concurrently at request time, while calling `noDynamic()` opts an `async` `<Suspense>` boundary into collapsing statically into `shell.html` at build time for instant TTFB.
+   - **Next.js** enables PPR globally via `cacheComponents: true`, collapsing `"use cache"` subtrees into the static shell and streaming `<Suspense>` subtrees that call `await connection()`, `await cookies()`, `await headers()`, or `await searchParams`.
 
 ## 7. License
 

@@ -78,6 +78,16 @@ export async function waitForPortFree(port, timeoutMs = 30_000) {
   return false;
 }
 
+function spawnCmd(cmd, args, options) {
+  if (isWin) {
+    const commandLine = [cmd, ...args]
+      .map((part) => (/\s/.test(part) ? `"${part.replace(/"/g, '\\"')}"` : part))
+      .join(" ");
+    return spawn(commandLine, { ...options, shell: true });
+  }
+  return spawn(cmd, args, { ...options, shell: false });
+}
+
 /**
  * Starts a server in its own process tree and waits for `readyPath`
  * to respond with <500 status. Returns ready time in ms and a `stop()` handle.
@@ -87,12 +97,11 @@ export async function startServer({ cwd, cmd, args, port, readyPath = "/", timeo
   await waitForPortFree(port, 15_000);
   await waitForPortFree(hmrPort, 15_000);
   const started = Date.now();
-  const child = spawn(cmd, args, {
+  const child = spawnCmd(cmd, args, {
     cwd,
     env: { ...process.env, PORT: String(port), HMR_PORT: String(hmrPort), NODE_ENV: env.NODE_ENV ?? "production", ...env },
     stdio: ["ignore", "pipe", "pipe"],
     detached: !isWin,
-    shell: isWin,
   });
 
   let output = "";
@@ -137,11 +146,10 @@ export async function startServer({ cwd, cmd, args, port, readyPath = "/", timeo
 export function runCommand({ cwd, cmd, args, timeoutMs = 600_000, env = {} }) {
   return new Promise((resolve) => {
     const started = Date.now();
-    const child = spawn(cmd, args, {
+    const child = spawnCmd(cmd, args, {
       cwd,
       env: { ...process.env, ...env },
       stdio: ["ignore", "pipe", "pipe"],
-      shell: isWin,
     });
     let stdout = "";
     let stderr = "";

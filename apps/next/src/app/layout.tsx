@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { FRAMEWORK_VERSIONS } from "@/shared/lib/versions";
 
 export const metadata: Metadata = {
-  title: "Next.js 16.4.6 · benchmark",
+  title: `Next.js ${FRAMEWORK_VERSIONS.next} · benchmark`,
   description: "Identical benchmark application for Dinou and Next.js",
 };
 

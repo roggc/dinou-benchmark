@@ -16,6 +16,7 @@ import {
   rigorousWarmBaseline,
 } from "./rigorous-actions";
 import type { RigorousState } from "@/shared/lib/rigorous-state";
+import { FRAMEWORK_VERSIONS } from "@/shared/lib/versions";
 
 export type BenchRigorousApi = {
   framework: "dinou" | "next";
@@ -89,7 +90,7 @@ export function RigorousControls({
       data-testid={`rigorous-controls-${suite}`}
       style={{ marginBottom: "18px", minHeight: "auto", padding: "12px 16px" }}
     >
-      <div className="card-kicker">Rigorous Suite Controls · {suite} (Next.js 16.4.6)</div>
+      <div className="card-kicker">Rigorous Suite Controls · {suite} (Next.js {FRAMEWORK_VERSIONS.next})</div>
       <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginTop: "8px" }}>
         <button
           type="button"

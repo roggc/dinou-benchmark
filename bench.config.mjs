@@ -7,6 +7,16 @@
  * Nothing else in the harness (scripts/, verify, load, report) needs to change.
  */
 
+/**
+ * Single source of truth for framework package versions.
+ * To upgrade Dinou or Next.js, edit ONLY the version string below and run:
+ *   pnpm shared && pnpm install
+ */
+export const versions = {
+  dinou: "10.0.3",
+  next: "16.4.6",
+};
+
 export const routes = [
   // --- Baseline 5 Core Routes ---
   { id: "home", path: "/", kind: "ssg", label: "SSG · 50 items list" },
@@ -93,7 +103,8 @@ export const frameworks = [
   {
     id: "dinou",
     name: "Dinou",
-    version: "10.0.3",
+    pkg: "dinou",
+    version: versions.dinou,
     dir: "apps/dinou",
     port: 3121,
     dev: { cmd: "pnpm", args: ["run", "dev"] },
@@ -110,7 +121,8 @@ export const frameworks = [
   {
     id: "next",
     name: "Next.js",
-    version: "16.4.6",
+    pkg: "next",
+    version: versions.next,
     dir: "apps/next",
     port: 3111,
     dev: { cmd: "pnpm", args: ["run", "dev"] },
@@ -126,4 +138,4 @@ export const frameworks = [
   },
 ];
 
-export default { routes, setup, frameworks };
+export default { versions, routes, setup, frameworks };

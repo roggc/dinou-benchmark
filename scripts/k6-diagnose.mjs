@@ -11,7 +11,7 @@ import { execSync, spawn } from "node:child_process";
 import { createReadStream, rmSync, existsSync, mkdirSync } from "node:fs";
 import readline from "node:readline";
 import path from "node:path";
-import { ROOT } from "./config.mjs";
+import { ROOT, frameworks } from "./config.mjs";
 import { startServer } from "./lib.mjs";
 
 const k6Script = path.join(ROOT, "scripts", "k6-scenario.js");
@@ -247,8 +247,9 @@ async function testWithK6(framework, appDir, port) {
 }
 
 console.log(`Starting Advanced K6 + Kernel Diagnostic Suite (Route: ${routePath}, Duration: ${duration})...\n`);
-await testWithK6("Dinou 10.0.3", "apps/dinou", 3121);
-await testWithK6("Next.js 16.4.6", "apps/next", 3111);
+for (const fw of frameworks) {
+  await testWithK6(`${fw.name} ${fw.version}`, fw.dir, fw.port);
+}
 
 console.log("\n============================================================");
 console.log("Advanced Diagnostic Completed for both frameworks.");
