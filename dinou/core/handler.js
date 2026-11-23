@@ -65,6 +65,7 @@ import {
   deserializeJSX,
   refreshNestedSlotsInTree,
   hasExpiredSlots,
+  inspectSlotsFreshness,
 } from "./cache-slot.js";
 import {
   runWithPprContext,
@@ -81,6 +82,7 @@ import {
 } from "./render-jsx-to-client-jsx.js";
 import {
   renderSingleLayoutLevel,
+  spliceSingleLayoutOwnHoles,
   composeLayoutChainFromOwnFragments,
   hydrateActiveChainPpr,
   readStorageArtifact,
@@ -1361,6 +1363,7 @@ function createRequestContext(simReq, resBridge, platformContext = {}, dynamicSt
         }
         const resolvedUrl = resolveRelativeUrl(url, simReq.path);
         const finalUrl = isAllowedRedirectTarget(resolvedUrl) ? resolvedUrl : "/";
+        if (context) context._redirectLocation = finalUrl;
         const safeUrl = JSON.stringify(finalUrl);
         resBridge.write(`<script>window.location.href = ${safeUrl};</script>`);
         resBridge.end();
@@ -1379,6 +1382,10 @@ function createRequestContext(simReq, resBridge, platformContext = {}, dynamicSt
       }
       const resolvedUrl = resolveRelativeUrl(url, simReq.path);
       const finalUrl = isAllowedRedirectTarget(resolvedUrl) ? resolvedUrl : "/";
+      if (context) context._redirectLocation = finalUrl;
+      if (context?._isPprRuntimeResume) {
+        return;
+      }
       if (isRscSimReq) {
         resBridge.setHeader("x-rsc-redirect", finalUrl);
         resBridge.status(200).end();
@@ -2159,10 +2166,13 @@ async function handleRequest(request, platformContext = {}) {
                 entry.revalidate >= 1 &&
                 entry.ownGeneratedAt > 0 &&
                 Date.now() > entry.ownGeneratedAt + entry.revalidate * 1000;
-              const isLayoutSlotTtlExpired =
-                !isLayoutTtlExpired &&
-                entry.slotTags.length > 0 &&
-                (await hasExpiredSlots(entry.slotTags));
+              const layoutSlotFreshness =
+                !isLayoutTtlExpired && entry.slotTags.length > 0
+                  ? await inspectSlotsFreshness(entry.slotTags, entry.generatedAt)
+                  : { hasExpired: false, hasNewer: false };
+              const isLayoutSlotTtlExpired = layoutSlotFreshness.hasExpired;
+              const isLayoutSlotNewer =
+                !internalBuildId && layoutSlotFreshness.hasNewer;
               const ancestors =
                 i < activeChain.length - 1 ? activeChain.slice(i + 1) : [];
               const maxAncestorGen =
@@ -2184,7 +2194,12 @@ async function handleRequest(request, platformContext = {}) {
                 entry.generatedAt > 0 &&
                 maxAncestorGen > entry.generatedAt;
               const isAncestorNewer = isAncestorOwnNewer || isAncestorSlotOnlyNewer;
-              if (isLayoutSlotTtlExpired && !isLayoutTtlExpired && !(isLayoutReq && isAncestorNewer)) {
+              if (
+                isLayoutSlotTtlExpired &&
+                !isLayoutSlotNewer &&
+                !isLayoutTtlExpired &&
+                !(isLayoutReq && isAncestorNewer)
+              ) {
                 const layoutSlotRevalKey = `layout-slot:${entry.layoutRoutePath}`;
                 const layoutSlotRevalPromise = (async () => {
                   if (regenerating.has(layoutSlotRevalKey)) return;
@@ -2201,13 +2216,20 @@ async function handleRequest(request, platformContext = {}) {
                 if (platformContext && platformContext.ctx && typeof platformContext.ctx.waitUntil === "function") {
                   platformContext.ctx.waitUntil(layoutSlotRevalPromise);
                 }
-              } else if (isLayoutTtlExpired || (isLayoutReq && isAncestorNewer)) {
+              } else if (
+                isLayoutTtlExpired ||
+                isLayoutSlotNewer ||
+                (isLayoutReq && isAncestorNewer)
+              ) {
                 const { revalidateLayout } = await import("./cache-revalidate.js");
                 await revalidateLayout(entry.layoutRoutePath, {
-                  recomposeOnly: !isLayoutTtlExpired && isAncestorOwnNewer,
+                  recomposeOnly: !isLayoutTtlExpired && !isLayoutSlotNewer && isAncestorOwnNewer,
                   onlyRefreshSlots:
-                    !isLayoutTtlExpired && !isAncestorOwnNewer && isAncestorSlotOnlyNewer,
-                  onlyIfExpired: isLayoutTtlExpired && !(isLayoutReq && isAncestorNewer),
+                    !isLayoutTtlExpired &&
+                    !isAncestorOwnNewer &&
+                    (isLayoutSlotNewer || isAncestorSlotOnlyNewer),
+                  onlyIfExpired:
+                    isLayoutTtlExpired && !isLayoutSlotNewer && !(isLayoutReq && isAncestorNewer),
                 });
                 const lMetaKey = entry.cleanLayoutKey
                   ? `${entry.cleanLayoutKey}/layout.metadata.json`
@@ -2260,7 +2282,7 @@ async function handleRequest(request, platformContext = {}) {
         if (edgeMeta) {
           currentGeneratedAt = edgeMeta.generatedAt || null;
           if (isLayoutReq) {
-            if (edgeMeta.dynamic) {
+            if (edgeMeta.dynamic || edgeMeta.hasDynamicAncestor) {
               dynamicState.value = true;
             }
             if (edgeMeta.ppr !== undefined) {
@@ -2289,7 +2311,7 @@ async function handleRequest(request, platformContext = {}) {
           const metaObj = JSON.parse(readFileSync(metadataPath, "utf8"));
           currentGeneratedAt = metaObj.generatedAt || null;
           if (isLayoutReq) {
-            if (metaObj.dynamic) {
+            if (metaObj.dynamic || metaObj.hasDynamicAncestor) {
               dynamicState.value = true;
             }
             if (metaObj.ppr !== undefined) {
@@ -2417,6 +2439,7 @@ async function handleRequest(request, platformContext = {}) {
               const pMeta =
                 cached.metadata ||
                 (await readMetaFromStorage(storage, pMetaKey, pRscBaseKey, platformContext, request.url));
+              let isSlotNewer = false;
               if (pMeta) {
                 const pReval =
                   pMeta.pageRevalidate !== undefined && pMeta.pageRevalidate !== null
@@ -2426,10 +2449,22 @@ async function handleRequest(request, platformContext = {}) {
                 if (typeof pReval === "number" && pReval >= 1 && pGen > 0 && Date.now() > pGen + pReval * 1000) {
                   isExpired = true;
                 } else if (Array.isArray(pMeta.slotTags) && pMeta.slotTags.length > 0) {
-                  isSlotOnlyExpired = await hasExpiredSlots(pMeta.slotTags);
+                  const slotFreshness = await inspectSlotsFreshness(
+                    pMeta.slotTags,
+                    pMeta.generatedAt || 0
+                  );
+                  isSlotNewer = slotFreshness.hasNewer;
+                  isSlotOnlyExpired = !isSlotNewer && slotFreshness.hasExpired;
                 }
               }
-              if (isSlotOnlyExpired && !isExpired) {
+              if (isSlotNewer && !isExpired) {
+                const { revalidatePage } = await import("./cache-revalidate.js");
+                await revalidatePage(cleanPath, { onlyRefreshSlots: true });
+                const refreshedCached = await storage.get(rscKey);
+                if (refreshedCached && refreshedCached.content) {
+                  cached = refreshedCached;
+                }
+              } else if (isSlotOnlyExpired && !isExpired) {
                 const slotRevalKey = `slot:${reqPath}`;
                 const slotRevalPromise = (async () => {
                   if (
@@ -2589,19 +2624,42 @@ async function handleRequest(request, platformContext = {}) {
                   ignoreNoLayout: true,
                 });
                 const leafEntry = activeChain[0];
-                const single = await renderSingleLayoutLevel(leafEntry, {
-                  reqSegments,
-                  queryObj,
-                  isDevelopment,
-                  usePprContext: true,
-                });
-                if (!rscDynamicState.value && single && single.ownTree) {
+                const leafLayoutCfg = await resolveLayoutFunctionsConfig(
+                  leafEntry.layoutPath,
+                  leafEntry.dParams
+                );
+                // Isolate THIS layout level's own dynamic state from any dynamic ancestor
+                // so a static L3 underneath a dynamic L2 still persists its own shell.layout.own.json!
+                const ownDynamicState = { value: Boolean(leafLayoutCfg.isDynamic) };
+                const ownCtx = createRequestContext(
+                  simReq,
+                  bridge,
+                  platformContext,
+                  ownDynamicState
+                );
+                copyCustomContextProperties(rootContext, ownCtx);
+                const single = await requestStorage.run(ownCtx, () =>
+                  renderSingleLayoutLevel(leafEntry, {
+                    reqSegments,
+                    queryObj,
+                    isDevelopment,
+                    usePprContext: true,
+                  })
+                );
+                if (ownDynamicState.value) {
+                  bridge.setHeader("X-Dinou-Dynamic", "true");
+                  if (single && single.ownTree) {
+                    jsx = single.ownTree;
+                    handledPerLevelSsgLayout = true;
+                  }
+                } else if (single && single.ownTree) {
                   const ownKey = cleanRel
                     ? `${cleanRel}/shell.layout.own.json`
                     : "shell.layout.own.json";
                   try {
                     await storage.set(ownKey, serializeJSX(single.ownTree));
                   } catch (e) {}
+                  bridge.setHeader("X-Dinou-Own-Static", "true");
                   bridge.setHeader(
                     "X-Dinou-Own-Suspense-Count",
                     String(single.ownSuspenseCount || 0)
@@ -2663,6 +2721,19 @@ async function handleRequest(request, platformContext = {}) {
                       String(composed.suspenseCount || 0)
                     );
                     jsx = composed.layoutOnlyTree;
+                    handledPerLevelSsgLayout = true;
+                  } else {
+                    // This layout level itself is static, but an ancestor layout is dynamic.
+                    // Keep shell.layout.own.json and mark metadata with hasDynamicAncestor
+                    // instead of falsely marking THIS layout dynamic:true!
+                    bridge.setHeader("X-Dinou-Has-Dynamic-Ancestor", "true");
+                    if (Array.isArray(single.ownSlotTags) && single.ownSlotTags.length > 0) {
+                      bridge.setHeader(
+                        "X-Dinou-Slot-Tags",
+                        JSON.stringify(single.ownSlotTags)
+                      );
+                    }
+                    jsx = single.ownTree;
                     handledPerLevelSsgLayout = true;
                   }
                 }
@@ -2838,6 +2909,20 @@ async function handleRequest(request, platformContext = {}) {
                     if (single && single.ownTree) {
                       overrides.set(entry.cleanLayoutKey || "", single);
                     }
+                  } else if (
+                    lMeta?.ownPpr &&
+                    Array.isArray(lMeta.ownHoles) &&
+                    lMeta.ownHoles.length > 0
+                  ) {
+                    const spliced = await spliceSingleLayoutOwnHoles(entry, storage, {
+                      platformContext,
+                      reqUrl: request.url,
+                      currentPath: reqPath,
+                    });
+                    if (context._hasRedirected) break;
+                    if (spliced && spliced.ownTree) {
+                      overrides.set(entry.cleanLayoutKey || "", spliced);
+                    }
                   }
                 }
                 if (!context._hasRedirected && overrides.size > 0) {
@@ -2912,7 +2997,8 @@ async function handleRequest(request, platformContext = {}) {
   if (!isDynamic.has(reqPath)) {
     isDynamic.set(reqPath, { value: false });
   }
-  const dynamicState = isDynamic.get(reqPath);
+  const pageDynamicStateRef = isDynamic.get(reqPath);
+  let dynamicState = pageDynamicStateRef;
   if (platformContext?.isSSG) {
     dynamicState.value = false;
   }
@@ -2970,9 +3056,37 @@ async function handleRequest(request, platformContext = {}) {
         }
 
         if (layoutConfig.isDynamic) {
-          dynamicState.value = true;
+          // Do NOT mutate shared pageDynamicStateRef: a dynamic layout must never poison
+          // /____rsc_page____/<route> caching for static child pages underneath it!
+          dynamicState = { value: true };
           hasStaticDynamicConfig = true;
           hasDynamicLayoutConfig = true;
+        } else if (
+          !isDevelopment &&
+          !platformContext?.isSSG &&
+          isEdgeRuntime(platformContext)
+        ) {
+          try {
+            const storageForMeta = getStorageAdapter();
+            const lMetaKey = entry.cleanLayoutKey
+              ? `${entry.cleanLayoutKey}/layout.metadata.json`
+              : "layout.metadata.json";
+            const lRscKey = entry.cleanLayoutKey
+              ? `${entry.cleanLayoutKey}/layout.rsc`
+              : "layout.rsc";
+            const lMeta = await readMetaFromStorage(
+              storageForMeta,
+              lMetaKey,
+              lRscKey,
+              platformContext,
+              request.url
+            );
+            if (lMeta?.dynamic) {
+              entry.isDynamicConfig = true;
+              dynamicState = { value: true };
+              hasDynamicLayoutConfig = true;
+            }
+          } catch (e) {}
         }
 
         if (typeof layoutConfig.revalidate === "number" && layoutConfig.revalidate >= 0) {
@@ -3015,6 +3129,7 @@ async function handleRequest(request, platformContext = {}) {
     isPagePprConfig = pageCfg.pagePpr;
 
     if (isDynamicConfig) {
+      pageDynamicStateRef.value = true;
       dynamicState.value = true;
       hasStaticDynamicConfig = true;
     }
@@ -3197,10 +3312,12 @@ async function handleRequest(request, platformContext = {}) {
               entry.revalidate >= 1 &&
               entry.ownGeneratedAt > 0 &&
               Date.now() > entry.ownGeneratedAt + entry.revalidate * 1000;
-            const isLayoutSlotTtlExpired =
-              !isLayoutTtlExpired &&
-              entry.slotTags.length > 0 &&
-              (await hasExpiredSlots(entry.slotTags));
+            const layoutSlotFreshness =
+              !isLayoutTtlExpired && entry.slotTags.length > 0
+                ? await inspectSlotsFreshness(entry.slotTags, entry.generatedAt)
+                : { hasExpired: false, hasNewer: false };
+            const isLayoutSlotTtlExpired = layoutSlotFreshness.hasExpired;
+            const isLayoutSlotNewer = layoutSlotFreshness.hasNewer;
             const ancestors =
               i < activeLayoutChain.length - 1 ? activeLayoutChain.slice(i + 1) : [];
             const maxAncestorGen =
@@ -3222,15 +3339,17 @@ async function handleRequest(request, platformContext = {}) {
               entry.generatedAt > 0 &&
               maxAncestorGen > entry.generatedAt;
             const isAncestorNewer = isAncestorOwnNewer || isAncestorSlotOnlyNewer;
-            if (isLayoutSlotTtlExpired && !isLayoutTtlExpired && !isAncestorNewer) {
+            if (isLayoutSlotTtlExpired && !isLayoutSlotNewer && !isLayoutTtlExpired && !isAncestorNewer) {
               pendingLayoutSlotRevalPaths.push(entry.layoutRoutePath);
-            } else if (isLayoutTtlExpired || isAncestorNewer) {
+            } else if (isLayoutTtlExpired || isLayoutSlotNewer || isAncestorNewer) {
               const { revalidateLayout } = await import("./cache-revalidate.js");
               await revalidateLayout(entry.layoutRoutePath, {
-                recomposeOnly: !isLayoutTtlExpired && isAncestorOwnNewer,
+                recomposeOnly: !isLayoutTtlExpired && !isLayoutSlotNewer && isAncestorOwnNewer,
                 onlyRefreshSlots:
-                  !isLayoutTtlExpired && !isAncestorOwnNewer && isAncestorSlotOnlyNewer,
-                onlyIfExpired: isLayoutTtlExpired && !isAncestorNewer,
+                  !isLayoutTtlExpired &&
+                  !isAncestorOwnNewer &&
+                  (isLayoutSlotNewer || isAncestorSlotOnlyNewer),
+                onlyIfExpired: isLayoutTtlExpired && !isLayoutSlotNewer && !isAncestorNewer,
               });
               const refreshedMeta = await readMetaFromStorage(
                 storage,
@@ -3348,6 +3467,32 @@ async function handleRequest(request, platformContext = {}) {
         console.warn(`⚠️ [Dinou] Error during lazy HTML re-composition for ${reqPath}:`, lazyErr?.message || lazyErr);
       }
 
+      // Synchronously splice any shared <DinouCacheSlot> already refreshed elsewhere (slot.generatedAt > page.generatedAt)
+      // BEFORE snapshotting PPR shell JSONs so cross-route shared slots reflect fresh cached JSX on the first hit with 0 #418.
+      let isPageSlotTtlExpired = false;
+      if (Array.isArray(cachedItem.metadata?.slotTags) && cachedItem.metadata.slotTags.length > 0) {
+        try {
+          const pageSlotFreshness = await inspectSlotsFreshness(
+            cachedItem.metadata.slotTags,
+            cachedItem.metadata?.generatedAt || 0
+          );
+          if (pageSlotFreshness.hasNewer) {
+            const { revalidatePage } = await import("./cache-revalidate.js");
+            await revalidatePage(reqPath, { onlyRefreshSlots: true });
+            const refreshedHtml =
+              (await storage.get(htmlKey)) ||
+              (isPprConfig
+                ? await storage.get(cleanPath ? `${cleanPath}/shell.html` : "shell.html")
+                : null);
+            if (refreshedHtml && refreshedHtml.content) {
+              cachedItem = refreshedHtml;
+            }
+          } else {
+            isPageSlotTtlExpired = pageSlotFreshness.hasExpired;
+          }
+        } catch (slotSyncErr) {}
+      }
+
       // Snapshot PPR shell JSONs causally matching `cachedItem.content` BEFORE launching ANY background SWR,
       // eliminating the SWR hydration race (#418) where background revalidation overwrites shell.page.json / shell.layout.json
       // while handlePprResume is streaming the stale shellPrelude HTML.
@@ -3357,7 +3502,15 @@ async function handleRequest(request, platformContext = {}) {
         try {
           const shellPageKey = cleanPath ? `${cleanPath}/shell.page.json` : "shell.page.json";
           const shellPageOldKey = cleanPath ? `${cleanPath}/shell.page._old.json` : "shell.page._old.json";
-          const htmlGenAt = Number(cachedItem.metadata?.generatedAt || 0);
+          const htmlBuildIdMatch =
+            typeof cachedItem.content === "string"
+              ? cachedItem.content.match(/window\.__DINOU_BUILD_ID__\s*=\s*"(\d+)"/)
+              : null;
+          const htmlGenAt = Number(
+            (htmlBuildIdMatch && htmlBuildIdMatch[1]) ||
+              cachedItem.metadata?.generatedAt ||
+              0
+          );
           let useOldPageShell = false;
           if (htmlGenAt > 0) {
             const latestPageMeta = await readMetaFromStorage(
@@ -3428,26 +3581,23 @@ async function handleRequest(request, platformContext = {}) {
           platformContext.ctx.waitUntil(layoutSlotRevalPromise);
         }
       }
-      if (Array.isArray(cachedItem.metadata?.slotTags) && cachedItem.metadata.slotTags.length > 0) {
+      if (isPageSlotTtlExpired) {
         try {
-          const isPageSlotTtlExpired = await hasExpiredSlots(cachedItem.metadata.slotTags);
-          if (isPageSlotTtlExpired) {
-            const slotRevalKey = `slot:${reqPath}`;
-            const slotRevalPromise = (async () => {
-              if (regenerating.has(slotRevalKey) || regenerating.has(reqPath)) return;
-              regenerating.add(slotRevalKey);
-              try {
-                const { revalidatePage } = await import("./cache-revalidate.js");
-                await revalidatePage(reqPath, { onlyRefreshSlots: true });
-              } catch (slotTtlErr) {
-                console.error(`❌ [Slot ISR] Error refreshing slots for ${reqPath}:`, slotTtlErr);
-              } finally {
-                regenerating.delete(slotRevalKey);
-              }
-            })();
-            if (platformContext && platformContext.ctx && typeof platformContext.ctx.waitUntil === "function") {
-              platformContext.ctx.waitUntil(slotRevalPromise);
+          const slotRevalKey = `slot:${reqPath}`;
+          const slotRevalPromise = (async () => {
+            if (regenerating.has(slotRevalKey) || regenerating.has(reqPath)) return;
+            regenerating.add(slotRevalKey);
+            try {
+              const { revalidatePage } = await import("./cache-revalidate.js");
+              await revalidatePage(reqPath, { onlyRefreshSlots: true });
+            } catch (slotTtlErr) {
+              console.error(`❌ [Slot ISR] Error refreshing slots for ${reqPath}:`, slotTtlErr);
+            } finally {
+              regenerating.delete(slotRevalKey);
             }
+          })();
+          if (platformContext && platformContext.ctx && typeof platformContext.ctx.waitUntil === "function") {
+            platformContext.ctx.waitUntil(slotRevalPromise);
           }
         } catch (slotTtlErr) {}
       }
@@ -3676,8 +3826,12 @@ async function handleRequest(request, platformContext = {}) {
     const hasPluginMutation =
       preRenderPluginCookiesCount > 0 ||
       (bridge._explicitStatusSet && bridge.statusCode !== 200);
+    const isCfWorkers =
+      typeof navigator !== "undefined" &&
+      navigator.userAgent === "Cloudflare-Workers";
     const canUseInFlight =
       !isDevelopment &&
+      !isCfWorkers &&
       !hasCookies &&
       !hasPluginMutation &&
       !isDynamicConfig &&
@@ -3781,21 +3935,25 @@ async function handleRequest(request, platformContext = {}) {
             } else if (
               !isDevelopment &&
               !platformContext?.isSSG &&
-              hasDynamicLayoutConfig &&
-              !isPprConfig &&
+              (hasDynamicLayoutConfig || isDynamicConfig || dynamicState.value || !cachedItem) &&
+              (!isPprConfig || hasDynamicLayoutConfig || isDynamicConfig || dynamicState.value) &&
               activeLayoutsForRoute.length > 0 &&
-              pagePath
+              pagePath &&
+              queryObj.ssr_crash !== "true"
             ) {
-              // Asymmetric Dynamic Layout + Static Ancestor Layout(s) + Static/Dynamic Page composition:
-              // Reuses cached static ancestor layouts (`shell.layout.own.json`) and cached static page
-              // (`shell.page.json`) while executing ONLY the dynamic layout level(s) fresh per request.
+              // Per-level layout composition for BOTH:
+              //  (a) Asymmetric dynamic layout(s) + static/PPR ancestor/descendant layout(s) + static/PPR/dynamic page, AND
+              //  (b) Dynamic / uncached page under static/PPR cached layout chain (S -> S -> D).
+              // Reuses every static/PPR layout's cached `shell.layout.own.json` and splices live PPR holes without re-executing static shells!
               await requestStorage.run(context, async () => {
                 let composedAsymmetric = false;
-                try {
-                  let pageClientJsx;
-                  const canReuseStaticPage =
-                    !isDynamicConfig && Object.keys(queryObj).length === 0;
-                  if (canReuseStaticPage && !isRouteDeletedInStorage) {
+                let pageClientJsx;
+                const canReuseStaticPage =
+                  hasDynamicLayoutConfig &&
+                  !isDynamicConfig &&
+                  (Boolean(isPagePprConfig) || Object.keys(queryObj).length === 0);
+                if (canReuseStaticPage && !isRouteDeletedInStorage) {
+                  try {
                     const shellPageKey = cleanPath
                       ? `${cleanPath}/shell.page.json`
                       : "shell.page.json";
@@ -3844,25 +4002,64 @@ async function handleRequest(request, platformContext = {}) {
                           }
                         } else if (
                           Array.isArray(pageMeta.slotTags) &&
-                          pageMeta.slotTags.length > 0 &&
-                          (await hasExpiredSlots(pageMeta.slotTags))
+                          pageMeta.slotTags.length > 0
                         ) {
-                          const slotRevalKey = `slot:${reqPath}`;
-                          const pSlotPromise = (async () => {
-                            if (regenerating.has(slotRevalKey) || regenerating.has(reqPath)) return;
-                            regenerating.add(slotRevalKey);
-                            try {
-                              const { revalidatePage } = await import("./cache-revalidate.js");
-                              await revalidatePage(reqPath, { onlyRefreshSlots: true });
-                            } catch (err) {
-                              console.error(`❌ [Slot ISR] Error refreshing page slots for ${reqPath}:`, err);
-                            } finally {
-                              regenerating.delete(slotRevalKey);
+                          const pSlotFresh = await inspectSlotsFreshness(
+                            pageMeta.slotTags,
+                            pageMeta.generatedAt || 0
+                          );
+                          if (pSlotFresh.hasNewer) {
+                            const { revalidatePage } = await import("./cache-revalidate.js");
+                            await revalidatePage(reqPath, { onlyRefreshSlots: true });
+                            const refreshedPageShell = await readStorageArtifact(
+                              storage,
+                              shellPageKey,
+                              platformContext,
+                              request.url
+                            );
+                            if (refreshedPageShell?.content?.trim().startsWith("{")) {
+                              try {
+                                pageClientJsx = deserializeJSX(refreshedPageShell.content);
+                              } catch (e) {}
                             }
-                          })();
-                          if (platformContext?.ctx && typeof platformContext.ctx.waitUntil === "function") {
-                            platformContext.ctx.waitUntil(pSlotPromise);
+                          } else if (pSlotFresh.hasExpired) {
+                            const slotRevalKey = `slot:${reqPath}`;
+                            const pSlotPromise = (async () => {
+                              if (regenerating.has(slotRevalKey) || regenerating.has(reqPath)) return;
+                              regenerating.add(slotRevalKey);
+                              try {
+                                const { revalidatePage } = await import("./cache-revalidate.js");
+                                await revalidatePage(reqPath, { onlyRefreshSlots: true });
+                              } catch (err) {
+                                console.error(`❌ [Slot ISR] Error refreshing page slots for ${reqPath}:`, err);
+                              } finally {
+                                regenerating.delete(slotRevalKey);
+                              }
+                            })();
+                            if (platformContext?.ctx && typeof platformContext.ctx.waitUntil === "function") {
+                              platformContext.ctx.waitUntil(pSlotPromise);
+                            }
                           }
+                        }
+                      }
+                      if (pageClientJsx !== undefined && isPagePprConfig) {
+                        const prevPageResume = context._isPprRuntimeResume;
+                        context._isPprRuntimeResume = true;
+                        try {
+                          const splicedPage = await spliceDynamicHolesIntoShell(
+                            pageClientJsx,
+                            () =>
+                              getJSX(reqPath, queryObj, isNotFound, isDevelopment, !pagePath, {
+                                skipLayoutProbe: true,
+                                segment: "page",
+                              }),
+                            0
+                          );
+                          pageClientJsx = await runInPageSegment(() =>
+                            asyncRenderJSXToClientJSX(splicedPage)
+                          );
+                        } finally {
+                          context._isPprRuntimeResume = prevPageResume;
                         }
                       }
                     } else if (allowISGValue !== false) {
@@ -3879,18 +4076,39 @@ async function handleRequest(request, platformContext = {}) {
                       );
                       staticPageCtx._isStaticHtmlRender = true;
                       copyCustomContextProperties(rootContext, staticPageCtx);
-                      const staticPageJsx = await requestStorage.run(staticPageCtx, () =>
-                        getJSX(reqPath, {}, isNotFound, isDevelopment, !pagePath, {
-                          segment: "page",
-                        })
-                      );
+                      let staticPageJsx;
+                      let staticPageHoles = [];
+                      if (isPagePprConfig) {
+                        await requestStorage.run(staticPageCtx, async () => {
+                          await runWithPprContext({ isPpr: true }, async () => {
+                            const rawPprPage = await getJSX(
+                              reqPath,
+                              {},
+                              isNotFound,
+                              isDevelopment,
+                              !pagePath,
+                              { segment: "page" }
+                            );
+                            resetPprHoles(0);
+                            staticPageJsx = await runInPageSegment(() =>
+                              asyncRenderJSXToClientJSX(rawPprPage)
+                            );
+                            staticPageHoles = getRegisteredHoles();
+                          });
+                        });
+                      } else {
+                        staticPageJsx = await requestStorage.run(staticPageCtx, () =>
+                          getJSX(reqPath, {}, isNotFound, isDevelopment, !pagePath, {
+                            segment: "page",
+                          })
+                        );
+                      }
                       if (
                         !staticPageDynState.value &&
                         !staticPageCtx._hasRedirected &&
                         !isNotFound.value &&
                         staticPageJsx !== undefined
                       ) {
-                        pageClientJsx = staticPageJsx;
                         try {
                           const nowPageGen = Date.now();
                           const pageSlotTags =
@@ -3902,8 +4120,9 @@ async function handleRequest(request, platformContext = {}) {
                             revalidate: combinedRevalidate,
                             pageRevalidate: revalidate !== undefined ? revalidate : null,
                             tags: tags || [],
-                            ppr: false,
-                            pagePpr: false,
+                            ppr: Boolean(isPagePprConfig),
+                            pagePpr: Boolean(isPagePprConfig),
+                            ...(staticPageHoles.length > 0 ? { holes: staticPageHoles } : {}),
                             ...(pageSlotTags && pageSlotTags.size > 0
                               ? { slotTags: Array.from(pageSlotTags) }
                               : {}),
@@ -3920,22 +4139,48 @@ async function handleRequest(request, platformContext = {}) {
                           }
                           await storage.set(metaKey, JSON.stringify(newPageMeta));
                         } catch (e) {}
+                        if (isPagePprConfig) {
+                          const prevPageResume = context._isPprRuntimeResume;
+                          context._isPprRuntimeResume = true;
+                          try {
+                            const splicedPage = await spliceDynamicHolesIntoShell(
+                              staticPageJsx,
+                              () =>
+                                getJSX(reqPath, queryObj, isNotFound, isDevelopment, !pagePath, {
+                                  skipLayoutProbe: true,
+                                  segment: "page",
+                                }),
+                              0
+                            );
+                            pageClientJsx = await runInPageSegment(() =>
+                              asyncRenderJSXToClientJSX(splicedPage)
+                            );
+                          } finally {
+                            context._isPprRuntimeResume = prevPageResume;
+                          }
+                        } else {
+                          pageClientJsx = staticPageJsx;
+                        }
                       }
                     }
+                  } catch (staticPageCacheErr) {
+                    pageClientJsx = undefined;
                   }
+                }
 
-                  if (pageClientJsx === undefined) {
-                    pageClientJsx = await getJSX(
-                      reqPath,
-                      queryObj,
-                      isNotFound,
-                      isDevelopment,
-                      !pagePath,
-                      { segment: "page" }
-                    );
-                  }
+                if (pageClientJsx === undefined) {
+                  pageClientJsx = await getJSX(
+                    reqPath,
+                    queryObj,
+                    isNotFound,
+                    isDevelopment,
+                    !pagePath,
+                    { segment: "page" }
+                  );
+                }
 
-                  if (!context._hasRedirected && pageClientJsx !== undefined) {
+                try {
+                  if (!context._hasRedirected && !isNotFound.value && pageClientJsx !== undefined) {
                     await hydrateActiveChainPpr(
                       activeLayoutsForRoute,
                       reqSegments,
@@ -3943,6 +4188,7 @@ async function handleRequest(request, platformContext = {}) {
                       srcFolder
                     );
                     const overrides = new Map();
+                    let anyDynamicInChain = false;
                     for (let i = activeLayoutsForRoute.length - 1; i >= 0; i--) {
                       const entry = activeLayoutsForRoute[i];
                       const lMetaKey = entry.cleanLayoutKey
@@ -3962,6 +4208,7 @@ async function handleRequest(request, platformContext = {}) {
                         entry.isDynamicConfig || lMeta?.dynamic
                       );
                       if (isEntryDynamic) {
+                        anyDynamicInChain = true;
                         const single = await renderSingleLayoutLevel(entry, {
                           reqSegments,
                           queryObj,
@@ -3973,6 +4220,7 @@ async function handleRequest(request, platformContext = {}) {
                           overrides.set(entry.cleanLayoutKey || "", single);
                         }
                       } else if (lMeta) {
+                        let effectiveLMeta = lMeta;
                         const ownGen = Number(
                           lMeta.ownGeneratedAt ||
                             lMeta.layoutGeneratedAt ||
@@ -3993,40 +4241,81 @@ async function handleRequest(request, platformContext = {}) {
                           await revalidateLayout(entry.layoutRoutePath, {
                             onlyIfExpired: true,
                           });
+                          effectiveLMeta =
+                            (await readMetaFromStorage(
+                              storage,
+                              lMetaKey,
+                              lRscKey,
+                              platformContext,
+                              request.url
+                            )) || lMeta;
                         } else if (
                           Array.isArray(lMeta.slotTags) &&
-                          lMeta.slotTags.length > 0 &&
-                          (await hasExpiredSlots(lMeta.slotTags))
+                          lMeta.slotTags.length > 0
                         ) {
-                          const layoutSlotRevalKey = `layout-slot:${entry.layoutRoutePath}`;
-                          const lSlotPromise = (async () => {
-                            if (regenerating.has(layoutSlotRevalKey)) return;
-                            regenerating.add(layoutSlotRevalKey);
-                            try {
-                              const { revalidateLayout } = await import("./cache-revalidate.js");
-                              await revalidateLayout(entry.layoutRoutePath, {
-                                onlyRefreshSlots: true,
-                              });
-                            } catch (err) {
-                              console.error(
-                                `❌ [Slot ISR] Error refreshing layout slots for ${entry.layoutRoutePath}:`,
-                                err
-                              );
-                            } finally {
-                              regenerating.delete(layoutSlotRevalKey);
+                          const lSlotFresh = await inspectSlotsFreshness(
+                            lMeta.slotTags,
+                            lMeta.generatedAt || 0
+                          );
+                          if (lSlotFresh.hasNewer) {
+                            const { revalidateLayout } = await import("./cache-revalidate.js");
+                            await revalidateLayout(entry.layoutRoutePath, {
+                              onlyRefreshSlots: true,
+                            });
+                            effectiveLMeta =
+                              (await readMetaFromStorage(
+                                storage,
+                                lMetaKey,
+                                lRscKey,
+                                platformContext,
+                                request.url
+                              )) || lMeta;
+                          } else if (lSlotFresh.hasExpired) {
+                            const layoutSlotRevalKey = `layout-slot:${entry.layoutRoutePath}`;
+                            const lSlotPromise = (async () => {
+                              if (regenerating.has(layoutSlotRevalKey)) return;
+                              regenerating.add(layoutSlotRevalKey);
+                              try {
+                                const { revalidateLayout } = await import("./cache-revalidate.js");
+                                await revalidateLayout(entry.layoutRoutePath, {
+                                  onlyRefreshSlots: true,
+                                });
+                              } catch (err) {
+                                console.error(
+                                  `❌ [Slot ISR] Error refreshing layout slots for ${entry.layoutRoutePath}:`,
+                                  err
+                                );
+                              } finally {
+                                regenerating.delete(layoutSlotRevalKey);
+                              }
+                            })();
+                            if (
+                              platformContext?.ctx &&
+                              typeof platformContext.ctx.waitUntil === "function"
+                            ) {
+                              platformContext.ctx.waitUntil(lSlotPromise);
                             }
-                          })();
-                          if (
-                            platformContext?.ctx &&
-                            typeof platformContext.ctx.waitUntil === "function"
-                          ) {
-                            platformContext.ctx.waitUntil(lSlotPromise);
+                          }
+                        }
+                        if (
+                          effectiveLMeta?.ownPpr &&
+                          Array.isArray(effectiveLMeta.ownHoles) &&
+                          effectiveLMeta.ownHoles.length > 0
+                        ) {
+                          const splicedOwn = await spliceSingleLayoutOwnHoles(entry, storage, {
+                            platformContext,
+                            reqUrl: request.url,
+                            currentPath: reqPath,
+                          });
+                          if (context._hasRedirected) break;
+                          if (splicedOwn && splicedOwn.ownTree) {
+                            overrides.set(entry.cleanLayoutKey || "", splicedOwn);
                           }
                         }
                       }
                     }
 
-                    if (!context._hasRedirected && overrides.size > 0) {
+                    if (!context._hasRedirected && (!anyDynamicInChain || overrides.size > 0)) {
                       const composed = await composeLayoutChainFromOwnFragments(
                         activeLayoutsForRoute,
                         storage,

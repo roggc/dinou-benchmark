@@ -76,9 +76,19 @@ function nextMonotonicGenTime(prevGenTime = 0) {
   return next;
 }
 
+function isCloudflareWorkersRuntime() {
+  return (
+    typeof navigator !== "undefined" &&
+    navigator.userAgent === "Cloudflare-Workers"
+  );
+}
+
 function enqueueRevalidation(fn) {
   if (revalQueueStorage.getStore()) {
     return fn();
+  }
+  if (isCloudflareWorkersRuntime()) {
+    return revalQueueStorage.run(true, fn);
   }
   const run = () => revalQueueStorage.run(true, fn);
   const nextPromise = revalState.queue.then(run, run);
@@ -100,12 +110,15 @@ async function readEdgeStorageOrAsset(storage, key) {
     return null;
   }
   try {
-    const reqContext = getContext();
+    const isCfWorkers = isCloudflareWorkersRuntime();
+    const reqContext = isCfWorkers ? requestStorage?.getStore?.() : getContext();
     const assets =
       reqContext?.env?.ASSETS ||
       reqContext?.platformContext?.env?.ASSETS ||
       reqContext?.req?.env?.ASSETS ||
-      (typeof globalThis !== "undefined" ? globalThis.__DINOU_ENV__?.ASSETS : null);
+      (!isCfWorkers && typeof globalThis !== "undefined"
+        ? globalThis.__DINOU_ENV__?.ASSETS
+        : null);
     if (assets && typeof assets.fetch === "function") {
       const cleanKey = String(key).replace(/^\/+/, "");
       const res = await fetchCloudflareDist2Asset(assets, cleanKey);
@@ -507,6 +520,7 @@ async function revalidatePage(reqPath, internalOptions = {}) {
 
     let newHtml = cached ? cached.content : "";
     let renderedRsc = "";
+    let pageRscForCompose = "";
     let renderedFullRsc = "";
     let pendingShellPageJson = null;
     let composedFromCachedLayout = false;
@@ -687,10 +701,29 @@ async function revalidatePage(reqPath, internalOptions = {}) {
               },
             });
 
-          if (activeLayoutRscText && renderedRsc && typeof renderHtmlStream === "function") {
+          const shouldBumpSameMsPageTs = Boolean(
+            renderedRsc && !didSpliceOnlyPageSlots && now <= prevGenTime
+          );
+          const sameMsPageIso = shouldBumpSameMsPageTs
+            ? new Date(newGenTime).toISOString()
+            : "";
+          pageRscForCompose = shouldBumpSameMsPageTs
+            ? renderedRsc.replace(
+                /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/g,
+                sameMsPageIso
+              )
+            : renderedRsc;
+          if (shouldBumpSameMsPageTs && pendingShellPageJson) {
+            pendingShellPageJson = pendingShellPageJson.replace(
+              /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/g,
+              sameMsPageIso
+            );
+          }
+
+          if (activeLayoutRscText && pageRscForCompose && typeof renderHtmlStream === "function") {
             try {
               const htmlStream = await renderHtmlStream(toStream(activeLayoutRscText), {
-                pageRscStream: toStream(renderedRsc),
+                pageRscStream: toStream(pageRscForCompose),
                 bootstrapModules: [clientEntry],
                 bootstrapScriptContent,
                 waitForAll: true,
@@ -707,19 +740,19 @@ async function revalidatePage(reqPath, internalOptions = {}) {
             }
           } else if (
             !hasActiveLayoutChain &&
-            didSpliceOnlyPageSlots &&
-            renderedRsc &&
+            (didSpliceOnlyPageSlots || shouldBumpSameMsPageTs) &&
+            pageRscForCompose &&
             typeof renderHtmlStream === "function"
           ) {
             try {
-              const htmlStream = await renderHtmlStream(toStream(renderedRsc), {
+              const htmlStream = await renderHtmlStream(toStream(pageRscForCompose), {
                 bootstrapModules: [clientEntry],
                 bootstrapScriptContent,
                 waitForAll: true,
               });
               const htmlText = await new Response(htmlStream).text();
               if (htmlText) {
-                renderedFullRsc = renderedRsc;
+                renderedFullRsc = pageRscForCompose;
                 newHtml = htmlText;
                 composedFromCachedLayout = true;
               }
@@ -839,7 +872,7 @@ async function revalidatePage(reqPath, internalOptions = {}) {
     }
     currentMeta.generatedAt = commitGenTime;
 
-    if (newHtml && ((!renderedFullRsc && !composedFromCachedLayout) || now <= prevGenTime)) {
+    if (newHtml && !renderedFullRsc && !composedFromCachedLayout) {
       newHtml = newHtml.replace(
         /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/g,
         new Date(commitGenTime).toISOString()
@@ -853,21 +886,9 @@ async function revalidatePage(reqPath, internalOptions = {}) {
     let finalPageRscToWrite = "";
     let finalFullRscToWrite = "";
     if (renderedRsc) {
-      finalPageRscToWrite =
-        now <= prevGenTime
-          ? renderedRsc.replace(
-              /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/g,
-              new Date(commitGenTime).toISOString()
-            )
-          : renderedRsc;
+      finalPageRscToWrite = pageRscForCompose || renderedRsc;
       if (renderedFullRsc) {
-        finalFullRscToWrite =
-          now <= prevGenTime
-            ? renderedFullRsc.replace(
-                /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/g,
-                new Date(commitGenTime).toISOString()
-              )
-            : renderedFullRsc;
+        finalFullRscToWrite = renderedFullRsc;
       }
     } else {
       try {
@@ -973,8 +994,9 @@ async function revalidateLayout(reqPath, internalOptions = {}) {
   const onlyIfExpired = Boolean(internalOptions?.onlyIfExpired);
   const recomposeOnly = Boolean(internalOptions?.recomposeOnly);
   const inFlightKey = `${targetPath}:${recomposeOnly ? "recompose" : onlyRefreshSlots ? "slots" : "full"}:${onlyIfExpired ? "ttl" : "force"}`;
+  const useInflightDedup = !isCloudflareWorkersRuntime();
 
-  if (inflightLayoutRevalidations.has(inFlightKey)) {
+  if (useInflightDedup && inflightLayoutRevalidations.has(inFlightKey)) {
     return inflightLayoutRevalidations.get(inFlightKey);
   }
 
@@ -1168,6 +1190,7 @@ async function revalidateLayout(reqPath, internalOptions = {}) {
           }
 
           // 2. Slot-only refresh path (refresh <DinouCacheSlot> without re-executing layout host)
+          let ownOnlyUnderDynamicAncestor = false;
           if (!resolvedLayoutJsx && onlyRefreshSlots) {
             try {
               let hasNewerAncestorOwnLayout = false;
@@ -1213,9 +1236,27 @@ async function revalidateLayout(reqPath, internalOptions = {}) {
                   if (composed.slotTags.length > 0) {
                     currentMeta.slotTags = composed.slotTags;
                   }
+                } else if (currentMeta.hasDynamicAncestor) {
+                  // Static layout underneath a dynamic ancestor (e.g., L1 -> Dyn L2 -> Static/PPR L3):
+                  // refresh slots inside L3/shell.layout.own.json ONLY without re-executing L3 host!
+                  const existingOwnLayout = await readEdgeStorageOrAsset(storage, shellLayoutOwnKey);
+                  if (existingOwnLayout && existingOwnLayout.content) {
+                    const deserializedOwn = deserializeJSX(existingOwnLayout.content);
+                    const refreshedOwn = await runInLayoutSegment(() =>
+                      refreshNestedSlotsInTree(deserializedOwn, "__layout_shell__", {
+                        currentPath: reqPathWithSlash,
+                      })
+                    );
+                    if (refreshedOwn) {
+                      pendingShellLayoutOwnJson = serializeJSX(refreshedOwn);
+                      didSpliceOnlyLayoutSlots = true;
+                      didRenderFreshLayout = true;
+                      ownOnlyUnderDynamicAncestor = true;
+                    }
+                  }
                 }
               }
-              if (!resolvedLayoutJsx && !hasNewerAncestorOwnLayout) {
+              if (!resolvedLayoutJsx && !ownOnlyUnderDynamicAncestor && !hasNewerAncestorOwnLayout) {
                 const existingShellLayout = await readEdgeStorageOrAsset(storage, shellLayoutKey);
                 if (existingShellLayout && existingShellLayout.content) {
                   const deserialized = deserializeJSX(existingShellLayout.content);
@@ -1236,7 +1277,7 @@ async function revalidateLayout(reqPath, internalOptions = {}) {
           }
 
           // 3. Per-level isolated layout revalidation: render ONLY this layout level and splice into cached ancestors!
-          if (!resolvedLayoutJsx && hasExactOwnLayout) {
+          if (!resolvedLayoutJsx && !ownOnlyUnderDynamicAncestor && hasExactOwnLayout) {
             try {
               const leafEntry = activeChain[0];
               const single = await renderSingleLayoutLevel(leafEntry, {
@@ -1247,27 +1288,63 @@ async function revalidateLayout(reqPath, internalOptions = {}) {
               });
               if (single && single.ownTree && !revalDynamicState.value) {
                 pendingShellLayoutOwnJson = serializeJSX(single.ownTree);
-                const overrides = new Map([[cleanPathKey, single]]);
-                const composed = await composeLayoutChainFromOwnFragments(activeChain, storage, {
-                  overrides,
-                  currentPath: reqPathWithSlash,
-                });
-                if (composed && composed.layoutOnlyTree) {
-                  resolvedLayoutJsx = composed.layoutOnlyTree;
-                  pendingShellLayoutJson = serializeJSX(resolvedLayoutJsx);
-                  currentMeta.ownHoles = single.ownHoles;
-                  currentMeta.ownSuspenseCount = single.ownSuspenseCount;
-                  currentMeta.ownSlotTags = single.ownSlotTags;
-                  currentMeta.ownPpr = Boolean(single.effectivePpr);
-                  currentMeta.ppr = Boolean(composed.anyLayoutPpr);
-                  currentMeta.suspenseCount = composed.suspenseCount;
-                  if (composed.holes.length > 0) {
-                    currentMeta.holes = composed.holes;
-                  } else {
-                    delete currentMeta.holes;
+                currentMeta.ownHoles = single.ownHoles;
+                currentMeta.ownSuspenseCount = single.ownSuspenseCount;
+                currentMeta.ownSlotTags = single.ownSlotTags;
+                currentMeta.ownPpr = Boolean(single.effectivePpr);
+
+                let hasDynAncestor = false;
+                for (const anc of activeChain.slice(1)) {
+                  const ancCfg = await resolveLayoutFunctionsConfig(anc.layoutPath, anc.dParams);
+                  if (ancCfg.isDynamic) {
+                    hasDynAncestor = true;
+                    break;
                   }
-                  if (composed.slotTags.length > 0) {
-                    currentMeta.slotTags = composed.slotTags;
+                  const ancMetaKey = anc.cleanLayoutKey
+                    ? `${anc.cleanLayoutKey}/layout.metadata.json`
+                    : "layout.metadata.json";
+                  const ancItem = await readEdgeStorageOrAsset(storage, ancMetaKey);
+                  let ancMetaObj = ancItem?.metadata || null;
+                  if (!ancMetaObj && ancItem?.content) {
+                    try {
+                      ancMetaObj = JSON.parse(ancItem.content);
+                    } catch (e) {}
+                  }
+                  if (ancMetaObj?.dynamic) {
+                    hasDynAncestor = true;
+                    break;
+                  }
+                }
+
+                if (hasDynAncestor) {
+                  // This layout itself is static, but an ancestor is dynamic (S -> D -> S).
+                  // Persist ONLY this level's own fragment & metadata — never freeze the dynamic ancestor!
+                  currentMeta.hasDynamicAncestor = true;
+                  delete currentMeta.dynamic;
+                  if (Array.isArray(single.ownSlotTags) && single.ownSlotTags.length > 0) {
+                    currentMeta.slotTags = single.ownSlotTags;
+                  }
+                  didRenderFreshLayout = true;
+                  ownOnlyUnderDynamicAncestor = true;
+                } else {
+                  const overrides = new Map([[cleanPathKey, single]]);
+                  const composed = await composeLayoutChainFromOwnFragments(activeChain, storage, {
+                    overrides,
+                    currentPath: reqPathWithSlash,
+                  });
+                  if (composed && composed.layoutOnlyTree) {
+                    resolvedLayoutJsx = composed.layoutOnlyTree;
+                    pendingShellLayoutJson = serializeJSX(resolvedLayoutJsx);
+                    currentMeta.ppr = Boolean(composed.anyLayoutPpr);
+                    currentMeta.suspenseCount = composed.suspenseCount;
+                    if (composed.holes.length > 0) {
+                      currentMeta.holes = composed.holes;
+                    } else {
+                      delete currentMeta.holes;
+                    }
+                    if (composed.slotTags.length > 0) {
+                      currentMeta.slotTags = composed.slotTags;
+                    }
                   }
                 }
               }
@@ -1277,7 +1354,7 @@ async function revalidateLayout(reqPath, internalOptions = {}) {
           }
 
           // 4. Fallback: full layout chain render via getJSX (e.g. missing ancestor shell.layout.own.json)
-          if (!resolvedLayoutJsx) {
+          if (!resolvedLayoutJsx && !ownOnlyUnderDynamicAncestor) {
             const isLayoutPpr = Boolean(
               currentMeta.ppr || (Array.isArray(currentMeta.holes) && currentMeta.holes.length > 0)
             );
@@ -1347,20 +1424,40 @@ async function revalidateLayout(reqPath, internalOptions = {}) {
         }
       } catch (e) {}
 
-      if (newLayoutRsc && now <= prevGenTime) {
+      const commitLayoutGenTime = Math.max(newGenTime, Date.now());
+      currentMeta.generatedAt = commitLayoutGenTime;
+      if (
+        newLayoutRsc &&
+        !didRecomposeOnly &&
+        !didSpliceOnlyLayoutSlots &&
+        now <= prevGenTime
+      ) {
+        const layoutIsoCommit = new Date(commitLayoutGenTime).toISOString();
         newLayoutRsc = newLayoutRsc.replace(
           /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/g,
-          new Date(newGenTime).toISOString()
+          layoutIsoCommit
         );
+        if (pendingShellLayoutJson) {
+          pendingShellLayoutJson = pendingShellLayoutJson.replace(
+            /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/g,
+            layoutIsoCommit
+          );
+        }
+        if (pendingShellLayoutOwnJson) {
+          pendingShellLayoutOwnJson = pendingShellLayoutOwnJson.replace(
+            /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z/g,
+            layoutIsoCommit
+          );
+        }
       }
       currentMeta.layoutGeneratedAt =
         didSpliceOnlyLayoutSlots && prevLayoutOwnGenTime > 0
           ? prevLayoutOwnGenTime
-          : newGenTime;
+          : commitLayoutGenTime;
       currentMeta.ownGeneratedAt =
         (didSpliceOnlyLayoutSlots || didRecomposeOnly) && prevLayoutOwnLevelGenTime > 0
           ? prevLayoutOwnLevelGenTime
-          : newGenTime;
+          : commitLayoutGenTime;
       await storage.set(layoutMetaKey, JSON.stringify(currentMeta));
       if (pendingShellLayoutOwnJson) {
         try {
@@ -1375,15 +1472,19 @@ async function revalidateLayout(reqPath, internalOptions = {}) {
       if (newLayoutRsc) {
         await storage.set(layoutRscKey, newLayoutRsc, currentMeta);
       }
-      console.log(`✅ [Edge Revalidate] Successfully revalidated layout ${targetPath} (generatedAt: ${newGenTime})`);
+      console.log(`✅ [Edge Revalidate] Successfully revalidated layout ${targetPath} (generatedAt: ${commitLayoutGenTime})`);
       return true;
   });
 
-  inflightLayoutRevalidations.set(inFlightKey, revalPromise);
+  if (useInflightDedup) {
+    inflightLayoutRevalidations.set(inFlightKey, revalPromise);
+  }
   try {
     return await revalPromise;
   } finally {
-    inflightLayoutRevalidations.delete(inFlightKey);
+    if (useInflightDedup) {
+      inflightLayoutRevalidations.delete(inFlightKey);
+    }
   }
 }
 
@@ -1538,6 +1639,25 @@ async function revalidateTag(tag, options) {
         }
       }
 
+      // 0. Snapshot invalidated slot artifacts before deletion so if slot regeneration throws during
+      // static host revalidation, we can restore last-known-good slot.json without losing fallback cache.
+      const failedSlotSet = (globalThis[Symbol.for("dinou.slot.failed.renders")] ||= new Set());
+      const slotBackups = new Map();
+      const affectedSlotIds = new Set();
+      for (const k of targetSlotKeys) {
+        const m = String(k || "").match(/^slots\/([^/]+)\//);
+        if (m) affectedSlotIds.add(m[1]);
+      }
+      for (const sid of affectedSlotIds) {
+        failedSlotSet.delete(sid);
+        try {
+          const prevJson = await readKeyOrFallback(`slots/${sid}/slot.json`);
+          if (prevJson && prevJson.content) {
+            slotBackups.set(sid, prevJson);
+          }
+        } catch (e) {}
+      }
+
       // 1. Delete invalidated slot artifacts first so subsequent layout/page revalidations re-render the fresh slot
       await Promise.all(Array.from(targetSlotKeys).map((k) => storage.delete(k)));
 
@@ -1553,6 +1673,18 @@ async function revalidateTag(tag, options) {
       await Promise.all(
         Array.from(targetPaths.entries()).map(([p, opts]) => revalidatePage(p, opts))
       );
+
+      // 4. Restore last-known-good slot cache ONLY for slots whose regeneration threw an error
+      for (const [sid, backup] of slotBackups.entries()) {
+        if (!failedSlotSet.has(sid)) continue;
+        failedSlotSet.delete(sid);
+        try {
+          const existing = await storage.get(`slots/${sid}/slot.json`);
+          if (!existing || !existing.content) {
+            await storage.set(`slots/${sid}/slot.json`, backup.content, backup.metadata || { slotId: sid });
+          }
+        } catch (e) {}
+      }
     }
     return;
   }
