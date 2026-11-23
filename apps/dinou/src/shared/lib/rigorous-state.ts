@@ -203,6 +203,107 @@ export type RigorousState = {
   tsNestedStaticHostSeq: number;
   tsNestedStaticSlotSeq: number;
 
+  // Phase 2 — Stage 1: Axis X (HS) Deep Edge Cases (#47-#50)
+  cubeHsAltL1Seq: number;
+  cubeHsAltL2Seq: number;
+  cubeHsAltL3Seq: number;
+  cubeHsAltStaticPageSeq: number;
+  cubeHsAltDynPageSeq: number;
+
+  cubeHsSdpL1Seq: number;
+  cubeHsSdpL2Seq: number;
+  cubeHsSdpStaticPageSeq: number;
+  cubeHsSdpDynExplicitSeq: number;
+  cubeHsSdpDynBailoutSeq: number;
+
+  cubeHsImpL1Seq: number;
+  cubeHsImpL2Seq: number;
+  cubeHsImpStaticPageSeq: number;
+
+  cubeHsTtlA_L1Seq: number;
+  cubeHsTtlA_L2Seq: number;
+  cubeHsTtlA_PageSeq: number;
+  cubeHsTtlB_L1Seq: number;
+  cubeHsTtlB_L2Seq: number;
+  cubeHsTtlB_PageSeq: number;
+
+  // Phase 2 — Stage 2: Axis Y (Cache-Slot) Deep Edge Cases (#51-#53)
+  cubeCsDeepHostSeq: number;
+  cubeCsDeepOuterSeq: number;
+  cubeCsDeepMiddleSeq: number;
+  cubeCsDeepInnerSeq: number;
+  cubeCsDeepTtlOuterSeq: number;
+  cubeCsDeepTtlMiddleSeq: number;
+  cubeCsDeepTtlInnerFastSeq: number;
+
+  cubeCsSharedRouteAHostSeq: number;
+  cubeCsSharedRouteBHostSeq: number;
+  cubeCsSharedGlobalSlotSeq: number;
+
+  cubeCsErrHostSeq: number;
+  cubeCsErrFragileSeq: number;
+  cubeCsErrFragileShouldThrow: boolean;
+  cubeCsErrHealthySeq: number;
+
+  // Phase 2 — Stage 3: Axis Z (PPR) Deep Edge Cases (#54-#55)
+  cubePprStampedeShellSeq: number;
+  cubePprStampedeHoleSeq: number;
+  cubePprStampedeExecCount: number;
+  cubePprStampedeDelayMs: number;
+
+  cubePprEdgeShellSeq: number;
+  cubePprEdgeHoleASeq: number;
+  cubePprEdgeHoleBSeq: number;
+
+  // Phase 2 — Stage 4: Pairwise Deep Edge Cases (#56-#59)
+  cubeXyL1HostSeq: number;
+  cubeXyL1SlotSeq: number;
+  cubeXyDynL2HostSeq: number;
+  cubeXyDynL2SlotSeq: number;
+  cubeXyPageHostSeq: number;
+  cubeXyPageSlotSeq: number;
+
+  cubeXzL1ShellSeq: number;
+  cubeXzL1HoleSeq: number;
+  cubeXzDynL2Seq: number;
+  cubeXzPageShellSeq: number;
+  cubeXzPageStaticSuspSeq: number;
+  cubeXzPageHoleSeq: number;
+
+  cubeXzTtlL1ShellSeq: number;
+  cubeXzTtlL1HoleSeq: number;
+  cubeXzTtlL2ShellSeq: number;
+  cubeXzTtlL2HoleSeq: number;
+  cubeXzTtlPageShellSeq: number;
+  cubeXzTtlPageHoleSeq: number;
+
+  cubeYzShellSeq: number;
+  cubeYzHoleHostSeq: number;
+  cubeYzHoleOuterSeq: number;
+  cubeYzHoleInnerSeq: number;
+  cubeYzHoleInnerTtlSeq: number;
+
+  // Phase 2 — Stage 5: Triple Synergy Deep Edge Cases (#60-#61)
+  cubeTaL1ShellSeq: number;
+  cubeTaL1SlotSeq: number;
+  cubeTaL1HoleSeq: number;
+  cubeTaDynL2HostSeq: number;
+  cubeTaDynL2SlotSeq: number;
+  cubeTaL3ShellSeq: number;
+  cubeTaL3SlotSeq: number;
+  cubeTaL3HoleSeq: number;
+  cubeTaPageShellSeq: number;
+  cubeTaPageShellSlotSeq: number;
+  cubeTaPageHoleHostSeq: number;
+  cubeTaPageHoleSlotSeq: number;
+
+  cubeStL1ShellSeq: number;
+  cubeStSharedSlotSeq: number;
+  cubeStUnrelatedSlotSeq: number;
+  cubeStPageShellSeq: number;
+  cubeStPageHoleSeq: number;
+  cubeStSiblingPageSeq: number;
+
   serverActionPingCount: number;
   [key: string]: any;
 };
@@ -398,6 +499,103 @@ export function createDefaultRigorousState(): RigorousState {
     tsNestedPprHoleSlotSeq: 100,
     tsNestedStaticHostSeq: 100,
     tsNestedStaticSlotSeq: 100,
+
+    // Phase 2 defaults
+    cubeHsAltL1Seq: 100,
+    cubeHsAltL2Seq: 100,
+    cubeHsAltL3Seq: 100,
+    cubeHsAltStaticPageSeq: 100,
+    cubeHsAltDynPageSeq: 100,
+
+    cubeHsSdpL1Seq: 100,
+    cubeHsSdpL2Seq: 100,
+    cubeHsSdpStaticPageSeq: 100,
+    cubeHsSdpDynExplicitSeq: 100,
+    cubeHsSdpDynBailoutSeq: 100,
+
+    cubeHsImpL1Seq: 100,
+    cubeHsImpL2Seq: 100,
+    cubeHsImpStaticPageSeq: 100,
+
+    cubeHsTtlA_L1Seq: 100,
+    cubeHsTtlA_L2Seq: 100,
+    cubeHsTtlA_PageSeq: 100,
+    cubeHsTtlB_L1Seq: 100,
+    cubeHsTtlB_L2Seq: 100,
+    cubeHsTtlB_PageSeq: 100,
+
+    cubeCsDeepHostSeq: 100,
+    cubeCsDeepOuterSeq: 100,
+    cubeCsDeepMiddleSeq: 100,
+    cubeCsDeepInnerSeq: 100,
+    cubeCsDeepTtlOuterSeq: 100,
+    cubeCsDeepTtlMiddleSeq: 100,
+    cubeCsDeepTtlInnerFastSeq: 100,
+
+    cubeCsSharedRouteAHostSeq: 100,
+    cubeCsSharedRouteBHostSeq: 100,
+    cubeCsSharedGlobalSlotSeq: 100,
+
+    cubeCsErrHostSeq: 100,
+    cubeCsErrFragileSeq: 100,
+    cubeCsErrFragileShouldThrow: false,
+    cubeCsErrHealthySeq: 100,
+
+    cubePprStampedeShellSeq: 100,
+    cubePprStampedeHoleSeq: 100,
+    cubePprStampedeExecCount: 0,
+    cubePprStampedeDelayMs: 0,
+
+    cubePprEdgeShellSeq: 100,
+    cubePprEdgeHoleASeq: 100,
+    cubePprEdgeHoleBSeq: 100,
+
+    cubeXyL1HostSeq: 100,
+    cubeXyL1SlotSeq: 100,
+    cubeXyDynL2HostSeq: 100,
+    cubeXyDynL2SlotSeq: 100,
+    cubeXyPageHostSeq: 100,
+    cubeXyPageSlotSeq: 100,
+
+    cubeXzL1ShellSeq: 100,
+    cubeXzL1HoleSeq: 100,
+    cubeXzDynL2Seq: 100,
+    cubeXzPageShellSeq: 100,
+    cubeXzPageStaticSuspSeq: 100,
+    cubeXzPageHoleSeq: 100,
+
+    cubeXzTtlL1ShellSeq: 100,
+    cubeXzTtlL1HoleSeq: 100,
+    cubeXzTtlL2ShellSeq: 100,
+    cubeXzTtlL2HoleSeq: 100,
+    cubeXzTtlPageShellSeq: 100,
+    cubeXzTtlPageHoleSeq: 100,
+
+    cubeYzShellSeq: 100,
+    cubeYzHoleHostSeq: 100,
+    cubeYzHoleOuterSeq: 100,
+    cubeYzHoleInnerSeq: 100,
+    cubeYzHoleInnerTtlSeq: 100,
+
+    cubeTaL1ShellSeq: 100,
+    cubeTaL1SlotSeq: 100,
+    cubeTaL1HoleSeq: 100,
+    cubeTaDynL2HostSeq: 100,
+    cubeTaDynL2SlotSeq: 100,
+    cubeTaL3ShellSeq: 100,
+    cubeTaL3SlotSeq: 100,
+    cubeTaL3HoleSeq: 100,
+    cubeTaPageShellSeq: 100,
+    cubeTaPageShellSlotSeq: 100,
+    cubeTaPageHoleHostSeq: 100,
+    cubeTaPageHoleSlotSeq: 100,
+
+    cubeStL1ShellSeq: 100,
+    cubeStSharedSlotSeq: 100,
+    cubeStUnrelatedSlotSeq: 100,
+    cubeStPageShellSeq: 100,
+    cubeStPageHoleSeq: 100,
+    cubeStSiblingPageSeq: 100,
 
     serverActionPingCount: 100,
   };

@@ -492,6 +492,434 @@ export async function getPprMixedLeafShellState() {
   return getRigorousState();
 }
 
+// ============================================================
+// Phase 2 (#47-#61) Cached Segments ("use cache")
+// ============================================================
+
+// #47: Alternating S -> D -> S -> S / D
+export async function getCubeHsAltL1State() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-hsalt-l1", "layout:/rigorous/cube/hs-alt");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeHsAltL3State() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-hsalt-l3", "layout:/rigorous/cube/hs-alt/dyn-l2/static-l3");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeHsAltStaticPageState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-hsalt-static-page", "page:/rigorous/cube/hs-alt/dyn-l2/static-l3");
+  return { ...getRigorousState() };
+}
+
+// #48: Static L1 -> Static L2 -> Dynamic Page
+export async function getCubeHsSdpL1State() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-hssdp-l1", "layout:/rigorous/cube/hs-static-dyn-page");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeHsSdpL2State() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-hssdp-l2", "layout:/rigorous/cube/hs-static-dyn-page/l2");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeHsSdpStaticPageState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-hssdp-static-page", "page:/rigorous/cube/hs-static-dyn-page/l2");
+  return { ...getRigorousState() };
+}
+
+// #49: Static L1 -> Implicit Cookie Dynamic L2 -> Static Page
+export async function getCubeHsImpL1State() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-hsimp-l1", "layout:/rigorous/cube/hs-implicit-dyn");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeHsImpStaticPageState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-hsimp-page", "page:/rigorous/cube/hs-implicit-dyn/cookie-l2");
+  return { ...getRigorousState() };
+}
+
+// #50: Asymmetric Per-Level Layout TTLs
+export async function getCubeHsTtlAL1State() {
+  "use cache";
+  cacheLife({ stale: 0, revalidate: 1, expire: 1 });
+  cacheTag("cube-hsttl-a-l1", "layout:/rigorous/cube/hs-ttl/fast-l1");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeHsTtlAL2State() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-hsttl-a-l2", "layout:/rigorous/cube/hs-ttl/fast-l1/l2");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeHsTtlAPageState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-hsttl-a-page", "page:/rigorous/cube/hs-ttl/fast-l1/l2");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeHsTtlBL1State() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-hsttl-b-l1", "layout:/rigorous/cube/hs-ttl/fast-l2");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeHsTtlBL2State() {
+  "use cache";
+  cacheLife({ stale: 0, revalidate: 1, expire: 1 });
+  cacheTag("cube-hsttl-b-l2", "layout:/rigorous/cube/hs-ttl/fast-l2/l2");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeHsTtlBPageState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-hsttl-b-page", "page:/rigorous/cube/hs-ttl/fast-l2/l2");
+  return { ...getRigorousState() };
+}
+
+// #51: 3-Level Nested Cache-Slots + Deep 1s TTL
+export async function getCubeCsDeepHostState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-cs-deep-host", "page:/rigorous/cube/cs-deep");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeCsDeepOuterState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-cs-deep-outer-tag", "slot:cube-cs-deep-outer", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeCsDeepMiddleState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-cs-deep-middle-tag", "slot:cube-cs-deep-middle", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeCsDeepInnerState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-cs-deep-inner-tag", "slot:cube-cs-deep-inner", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeCsDeepTtlOuterState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-cs-deep-ttl-outer-tag", "slot:cube-cs-deep-ttl-outer", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeCsDeepTtlMiddleState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-cs-deep-ttl-middle-tag", "slot:cube-cs-deep-ttl-middle", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeCsDeepTtlInnerFastState() {
+  "use cache";
+  cacheLife({ stale: 0, revalidate: 1, expire: 1 });
+  cacheTag("cube-cs-deep-ttl-inner-fast-tag", "slot:cube-cs-deep-ttl-inner-fast", "slot:*");
+  return { ...getRigorousState() };
+}
+
+// #52: Shared Slot Across Routes
+export async function getCubeCsSharedRouteAHostState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-cs-shared-a-host", "page:/rigorous/cube/cs-shared/route-a");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeCsSharedRouteBHostState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-cs-shared-b-host", "page:/rigorous/cube/cs-shared/route-b");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeCsSharedGlobalSlotState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-shared-global-tag", "slot:cube-shared-global-slot", "slot:*");
+  return { ...getRigorousState() };
+}
+
+// #53: Slot Error Resilience
+export async function getCubeCsErrHostState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-cs-err-host", "page:/rigorous/cube/cs-error");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeCsErrFragileSlotState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-cs-fragile-tag", "slot:cube-cs-fragile", "slot:*");
+  const s = getRigorousState();
+  if (s.cubeCsErrFragileShouldThrow) {
+    throw new Error("Simulated fragile CacheSlot failure");
+  }
+  return { ...s };
+}
+
+export async function getCubeCsErrHealthySlotState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-cs-healthy-tag", "slot:cube-cs-healthy", "slot:*");
+  return { ...getRigorousState() };
+}
+
+// #54: PPR 1s TTL Stampede
+export async function getCubePprStampedeShellState() {
+  "use cache";
+  cacheLife({ stale: 0, revalidate: 1, expire: 1 });
+  cacheTag("cube-ppr-stampede-shell", "page:/rigorous/cube/ppr-stampede");
+  const s = getRigorousState();
+  s.cubePprStampedeExecCount = (Number(s.cubePprStampedeExecCount) || 0) + 1;
+  if (s.cubePprStampedeDelayMs > 0) {
+    await sleep(s.cubePprStampedeDelayMs);
+  }
+  return { ...s };
+}
+
+// #55: PPR Hole Error & Redirect Isolation
+export async function getCubePprEdgeShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-ppr-edge-shell", "page:/rigorous/cube/ppr-hole-edge");
+  return { ...getRigorousState() };
+}
+
+// #56: Pairwise X+Y Asymmetric
+export async function getCubeXyL1HostState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-xy-l1", "layout:/rigorous/cube/pair-xy-asym");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeXyL1SlotState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-xy-l1-slot-tag", "slot:cube-xy-l1-slot", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeXyDynL2SlotState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-xy-dyn-l2-slot-tag", "slot:cube-xy-dyn-l2-slot", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeXyPageHostState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-xy-page", "page:/rigorous/cube/pair-xy-asym/dyn-l2");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeXyPageSlotState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-xy-page-slot-tag", "slot:cube-xy-page-slot", "slot:*");
+  return { ...getRigorousState() };
+}
+
+// #57: Pairwise X+Z Asymmetric (PPR L1 -> Dyn L2 -> PPR Page)
+export async function getCubeXzL1ShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-xz-l1", "layout:/rigorous/cube/pair-xz-asym");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeXzPageShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-xz-page", "page:/rigorous/cube/pair-xz-asym/dyn-l2");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeXzPageStaticSuspState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-xz-page", "page:/rigorous/cube/pair-xz-asym/dyn-l2");
+  await sleep(5);
+  return { ...getRigorousState() };
+}
+
+// #58: Pairwise X+Z Per-Level TTL (L1 PPR 1s -> L2 PPR 3600s -> Page PPR 3600s)
+export async function getCubeXzTtlL1ShellState() {
+  "use cache";
+  cacheLife({ stale: 0, revalidate: 1, expire: 1 });
+  cacheTag("cube-xzttl-l1", "layout:/rigorous/cube/pair-xz-ttl");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeXzTtlL2ShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-xzttl-l2", "layout:/rigorous/cube/pair-xz-ttl/l2");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeXzTtlPageShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-xzttl-page", "page:/rigorous/cube/pair-xz-ttl/l2");
+  return { ...getRigorousState() };
+}
+
+// #59: Pairwise Y+Z Nested Slots Inside PPR Dynamic Hole
+export async function getCubeYzShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-yz-page", "page:/rigorous/cube/pair-yz-nested-hole");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeYzHoleOuterState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-yz-hole-outer-tag", "slot:cube-yz-hole-outer", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeYzHoleInnerState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-yz-hole-inner-tag", "slot:cube-yz-hole-inner", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeYzHoleInnerTtlState() {
+  "use cache";
+  cacheLife({ stale: 0, revalidate: 1, expire: 1 });
+  cacheTag("cube-yz-hole-inner-ttl-tag", "slot:cube-yz-hole-inner-ttl", "slot:*");
+  return { ...getRigorousState() };
+}
+
+// #60: Ultimate Asymmetric Triple Synergy
+export async function getCubeTaL1ShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-ta-l1", "layout:/rigorous/cube/triple-asym");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeTaL1SlotState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-ta-l1-slot-tag", "slot:cube-ta-l1-slot", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeTaDynL2SlotState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-ta-dyn-l2-slot-tag", "slot:cube-ta-dyn-l2-slot", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeTaL3ShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-ta-l3", "layout:/rigorous/cube/triple-asym/dyn-l2/l3");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeTaL3SlotState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-ta-l3-slot-tag", "slot:cube-ta-l3-slot", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeTaPageShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-ta-page", "page:/rigorous/cube/triple-asym/dyn-l2/l3");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeTaPageShellSlotState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-ta-page-shell-slot-tag", "slot:cube-ta-page-shell-slot", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeTaPageHoleSlotState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-ta-page-hole-slot-tag", "slot:cube-ta-page-hole-slot", "slot:*");
+  return { ...getRigorousState() };
+}
+
+// #61: Shared Multi-Layer Cache Tag
+export async function getCubeStL1ShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-shared-all", "cube-st-l1", "layout:/rigorous/cube/triple-shared-tag");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeStSharedSlotState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-shared-all", "cube-st-slot-only", "slot:cube-st-slot", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeStUnrelatedSlotState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-st-unrelated", "slot:cube-st-unrelated-slot", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeStPageShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-shared-all", "cube-st-page", "page:/rigorous/cube/triple-shared-tag");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeStSiblingPageState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-st-sibling", "page:/rigorous/cube/triple-shared-tag/sibling");
+  return { ...getRigorousState() };
+}
+
 export async function warmNextUseCacheBaseline() {
   await Promise.all([
     getHsL1LayoutState(),
@@ -553,5 +981,57 @@ export async function warmNextUseCacheBaseline() {
     getTsNestedPprHoleSlotState(),
     getTsNestedStaticHostState(),
     getTsNestedStaticSlotState(),
+    // Phase 2 3600s baselines
+    getCubeHsAltL1State(),
+    getCubeHsAltL3State(),
+    getCubeHsAltStaticPageState(),
+    getCubeHsSdpL1State(),
+    getCubeHsSdpL2State(),
+    getCubeHsSdpStaticPageState(),
+    getCubeHsImpL1State(),
+    getCubeHsImpStaticPageState(),
+    getCubeHsTtlAL2State(),
+    getCubeHsTtlAPageState(),
+    getCubeHsTtlBL1State(),
+    getCubeHsTtlBPageState(),
+    getCubeCsDeepHostState(),
+    getCubeCsDeepOuterState(),
+    getCubeCsDeepMiddleState(),
+    getCubeCsDeepInnerState(),
+    getCubeCsDeepTtlOuterState(),
+    getCubeCsDeepTtlMiddleState(),
+    getCubeCsSharedRouteAHostState(),
+    getCubeCsSharedRouteBHostState(),
+    getCubeCsSharedGlobalSlotState(),
+    getCubeCsErrHostState(),
+    getCubeCsErrFragileSlotState(),
+    getCubeCsErrHealthySlotState(),
+    getCubePprEdgeShellState(),
+    getCubeXyL1HostState(),
+    getCubeXyL1SlotState(),
+    getCubeXyDynL2SlotState(),
+    getCubeXyPageHostState(),
+    getCubeXyPageSlotState(),
+    getCubeXzL1ShellState(),
+    getCubeXzPageShellState(),
+    getCubeXzPageStaticSuspState(),
+    getCubeXzTtlL2ShellState(),
+    getCubeXzTtlPageShellState(),
+    getCubeYzShellState(),
+    getCubeYzHoleOuterState(),
+    getCubeYzHoleInnerState(),
+    getCubeTaL1ShellState(),
+    getCubeTaL1SlotState(),
+    getCubeTaDynL2SlotState(),
+    getCubeTaL3ShellState(),
+    getCubeTaL3SlotState(),
+    getCubeTaPageShellState(),
+    getCubeTaPageShellSlotState(),
+    getCubeTaPageHoleSlotState(),
+    getCubeStL1ShellState(),
+    getCubeStSharedSlotState(),
+    getCubeStUnrelatedSlotState(),
+    getCubeStPageShellState(),
+    getCubeStSiblingPageState(),
   ]);
 }

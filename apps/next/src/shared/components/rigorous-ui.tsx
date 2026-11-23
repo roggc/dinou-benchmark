@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Component, useEffect, useState, type ReactNode } from "react";
 
 let clientMountCounter = 0;
 
@@ -143,4 +143,43 @@ export function RigorousSlotWidget({
       </div>
     </div>
   );
+}
+
+/**
+ * Client-side ErrorBoundary for isolating throwing Suspense dynamic holes
+ * or fragile cached slots alongside healthy sibling boundaries.
+ */
+export class RigorousHoleErrorBoundary extends Component<
+  { id: string; children: ReactNode },
+  { error: Error | null }
+> {
+  constructor(props: { id: string; children: ReactNode }) {
+    super(props);
+    this.state = { error: null };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div
+          id={this.props.id}
+          data-testid={this.props.id}
+          style={{
+            color: "#e11d48",
+            padding: "8px 12px",
+            background: "#fff1f2",
+            border: "1px solid #fecdd3",
+            borderRadius: "6px",
+          }}
+        >
+          [Isolated Hole Error: {this.state.error.message || "Error"}]
+        </div>
+      );
+    }
+    return this.props.children;
+  }
 }
