@@ -1,6 +1,6 @@
 # dinou-benchmark
 
-Reproducible benchmark suite comparing **Dinou** (`dinou`, vendorized default build) and **Next.js** (`next`, `cacheComponents: true`) — pinned versions managed centrally in [`bench.config.mjs`](./bench.config.mjs) — running **the exact same application** (identical local data, identical React 19 components, and identical CSS) across **12 production routes and 61 E2E verification tests** (13 baseline + 48 3D Caching Cube checks) covering both the **5 baseline rendering modes** (`SSG`, `ISR`, `Dynamic SSR`, `PPR`, `SSR + Disk I/O`) and the full **3D Caching & Streaming Cube** (`2³ - 1 = 7` combinations of Horizontal Segmentation, Vertical Cache-Slots, and Partial Prerendering).
+Reproducible benchmark suite comparing **Dinou** (`dinou`, vendorized default build) and **Next.js** (`next`, `cacheComponents: true`) — pinned versions managed centrally in [`bench.config.mjs`](./bench.config.mjs) — running **the exact same application** (identical local data, identical React 19 components, and identical CSS) across **12 production routes and 66 E2E verification tests** (13 baseline + 53 3D Caching Cube checks) covering both the **5 baseline rendering modes** (`SSG`, `ISR`, `Dynamic SSR`, `PPR`, `SSR + Disk I/O`) and the full **3D Caching & Streaming Cube** (`2³ - 1 = 7` combinations of Horizontal Segmentation, Vertical Cache-Slots, and Partial Prerendering).
 
 ---
 
@@ -87,7 +87,7 @@ dinou-benchmark/
 ├── scripts/
 │   ├── sync-shared.mjs         # Copies shared/ to each app & mirrors rigorous suites
 │   ├── build.mjs               # Measures production build time + output size
-│   ├── verify.mjs              # 61 functional & 3D caching E2E checks per framework
+│   ├── verify.mjs              # 66 functional & 3D caching E2E checks per framework
 │   ├── dev-start.mjs           # Dev server cold-start time
 │   ├── hmr.mjs                 # Real Chromium HMR edit-to-DOM measurement
 │   ├── bundle.mjs              # Client JS gzip & brotli bundle analysis
@@ -118,7 +118,7 @@ Individual phases:
 
 ```bash
 pnpm bench:build     # Build time and output size
-pnpm bench:verify    # 61 functional & rigorous E2E checks per framework
+pnpm bench:verify    # 66 functional & rigorous E2E checks per framework
 pnpm bench:dev       # Dev cold start time
 pnpm bench:hmr       # HMR in real browser
 pnpm bench:bundle    # Client bundle size (raw, gzip, brotli)

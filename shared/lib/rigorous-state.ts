@@ -304,6 +304,51 @@ export type RigorousState = {
   cubeStPageHoleSeq: number;
   cubeStSiblingPageSeq: number;
 
+  // Phase 3 — Final Hardening & Edge-Case Tests (#62, #64, #65, #66)
+  cubeIsgL1ShellSeq: number;
+  cubeIsgL1SlotSeq: number;
+  cubeIsgL1HoleSeq: number;
+  cubeIsgAlphaL2ShellSeq: number;
+  cubeIsgAlphaL2SlotSeq: number;
+  cubeIsgAlphaL2HoleSeq: number;
+  cubeIsgAlphaPageShellSeq: number;
+  cubeIsgAlphaPageSlotSeq: number;
+  cubeIsgAlphaPageHoleSeq: number;
+  cubeIsgBetaL2ShellSeq: number;
+  cubeIsgBetaL2SlotSeq: number;
+  cubeIsgBetaL2HoleSeq: number;
+  cubeIsgBetaPageShellSeq: number;
+  cubeIsgBetaPageSlotSeq: number;
+  cubeIsgBetaPageHoleSeq: number;
+
+  cubePaL1ShellSeq: number;
+  cubePaSidebarSlotSeq: number;
+  cubePaSidebarHoleSeq: number;
+  cubePaDynL2Seq: number;
+  cubePaPanelMainSeq: number;
+  cubePaPanelTabBSeq: number;
+  cubePaPageAShellSeq: number;
+  cubePaPageAHoleSeq: number;
+  cubePaPageBShellSeq: number;
+  cubePaPageBHoleSeq: number;
+
+  cubeLcL1ShellSeq: number;
+  cubeLcL1SlotSeq: number;
+  cubeLcPageShellSeq: number;
+  cubeLcPageSlotSeq: number;
+  cubeLcNoLayoutHostSeq: number;
+  cubeLcNoLayoutSlotSeq: number;
+  cubeLcResetLayoutSeq: number;
+  cubeLcResetPageSeq: number;
+  cubeLcResetSlotSeq: number;
+
+  cubeNfL1ShellSeq: number;
+  cubeNfL1HoleSeq: number;
+  cubeNfPageShellSeq: number;
+  cubeNfHoleASeq: number;
+  cubeNfHoleBSeq: number;
+  cubeNf404Seq: number;
+
   serverActionPingCount: number;
   [key: string]: any;
 };
@@ -597,8 +642,64 @@ export function createDefaultRigorousState(): RigorousState {
     cubeStPageHoleSeq: 100,
     cubeStSiblingPageSeq: 100,
 
+    // Phase 3 (#62, #64, #65, #66)
+    cubeIsgL1ShellSeq: 100,
+    cubeIsgL1SlotSeq: 100,
+    cubeIsgL1HoleSeq: 100,
+    cubeIsgAlphaL2ShellSeq: 100,
+    cubeIsgAlphaL2SlotSeq: 100,
+    cubeIsgAlphaL2HoleSeq: 100,
+    cubeIsgAlphaPageShellSeq: 100,
+    cubeIsgAlphaPageSlotSeq: 100,
+    cubeIsgAlphaPageHoleSeq: 100,
+    cubeIsgBetaL2ShellSeq: 100,
+    cubeIsgBetaL2SlotSeq: 100,
+    cubeIsgBetaL2HoleSeq: 100,
+    cubeIsgBetaPageShellSeq: 100,
+    cubeIsgBetaPageSlotSeq: 100,
+    cubeIsgBetaPageHoleSeq: 100,
+
+    cubePaL1ShellSeq: 100,
+    cubePaSidebarSlotSeq: 100,
+    cubePaSidebarHoleSeq: 100,
+    cubePaDynL2Seq: 100,
+    cubePaPanelMainSeq: 100,
+    cubePaPanelTabBSeq: 100,
+    cubePaPageAShellSeq: 100,
+    cubePaPageAHoleSeq: 100,
+    cubePaPageBShellSeq: 100,
+    cubePaPageBHoleSeq: 100,
+
+    cubeLcL1ShellSeq: 100,
+    cubeLcL1SlotSeq: 100,
+    cubeLcPageShellSeq: 100,
+    cubeLcPageSlotSeq: 100,
+    cubeLcNoLayoutHostSeq: 100,
+    cubeLcNoLayoutSlotSeq: 100,
+    cubeLcResetLayoutSeq: 100,
+    cubeLcResetPageSeq: 100,
+    cubeLcResetSlotSeq: 100,
+
+    cubeNfL1ShellSeq: 100,
+    cubeNfL1HoleSeq: 100,
+    cubeNfPageShellSeq: 100,
+    cubeNfHoleASeq: 100,
+    cubeNfHoleBSeq: 100,
+    cubeNf404Seq: 100,
+
     serverActionPingCount: 100,
   };
+}
+
+export function getCubeIsgSeq(
+  state: RigorousState,
+  id: string,
+  field: "L2Shell" | "L2Slot" | "L2Hole" | "PageShell" | "PageSlot" | "PageHole"
+): number {
+  const prefix = id === "alpha" ? "cubeIsgAlpha" : id === "beta" ? "cubeIsgBeta" : null;
+  if (!prefix) return 100;
+  const val = state[`${prefix}${field}Seq`];
+  return typeof val === "number" ? val : 100;
 }
 
 export function getRigorousState(): RigorousState {
