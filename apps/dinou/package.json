@@ -10,7 +10,7 @@
     "eject": "dinou eject"
   },
   "dependencies": {
-    "dinou": "^10.0.5",
+    "dinou": "10.0.9",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
