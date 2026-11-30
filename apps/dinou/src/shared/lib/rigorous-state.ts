@@ -492,6 +492,29 @@ export type RigorousState = {
   cubeTtlBailoutSeq: number;
   cubeTtlTriggerBailout: boolean;
 
+  // Phase 7 — Final Edge Frontiers (#85-#86)
+  cubeMisL1ShellSeq: number;
+  cubeMisL1SlotSeq: number;
+  cubeMis404ViewSeq: number;
+  cubeMisNotFoundSeq: number;
+  cubeMisTriggerNotFound: boolean;
+  cubeMisNotFoundTtlSeq: number;
+  cubeMisTriggerNotFoundTtl: boolean;
+  cubeMisGone410Seq: number;
+  cubeMisTriggerGone410: boolean;
+  cubeMisRedirectSeq: number;
+  cubeMisRedirectMode: "none" | "redirect" | "res-redirect" | "client-redirect";
+  cubeMisTargetSeq: number;
+
+  cubeMcL1ShellSeq: number;
+  cubeMcL1SlotSeq: number;
+  cubeMcDynL2Seq: number;
+  cubeMcRouteAShellSeq: number;
+  cubeMcRouteAHoleSeq: number;
+  cubeMcRouteAPageSlotSeq: number;
+  cubeMcRouteBShellSeq: number;
+  cubeMcRouteBHoleSeq: number;
+
   serverActionPingCount: number;
   [key: string]: any;
 };
@@ -972,6 +995,29 @@ export function createDefaultRigorousState(): RigorousState {
     cubeTtlDynLiveSeq: 100,
     cubeTtlBailoutSeq: 100,
     cubeTtlTriggerBailout: false,
+
+    // Phase 7 (#85-#86)
+    cubeMisL1ShellSeq: 100,
+    cubeMisL1SlotSeq: 100,
+    cubeMis404ViewSeq: 100,
+    cubeMisNotFoundSeq: 100,
+    cubeMisTriggerNotFound: false,
+    cubeMisNotFoundTtlSeq: 100,
+    cubeMisTriggerNotFoundTtl: false,
+    cubeMisGone410Seq: 100,
+    cubeMisTriggerGone410: false,
+    cubeMisRedirectSeq: 100,
+    cubeMisRedirectMode: "none",
+    cubeMisTargetSeq: 100,
+
+    cubeMcL1ShellSeq: 100,
+    cubeMcL1SlotSeq: 100,
+    cubeMcDynL2Seq: 100,
+    cubeMcRouteAShellSeq: 100,
+    cubeMcRouteAHoleSeq: 100,
+    cubeMcRouteAPageSlotSeq: 100,
+    cubeMcRouteBShellSeq: 100,
+    cubeMcRouteBHoleSeq: 100,
 
     serverActionPingCount: 100,
   };

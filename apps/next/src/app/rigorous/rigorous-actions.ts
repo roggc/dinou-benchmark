@@ -470,6 +470,32 @@ const RESET_TAGS = [
   "cube-ttl-dyn-fast",
   "cube-ttl-dyn-slow",
   "cube-ttl-bailout",
+
+  // Phase 7 (#85-#86) tags
+  "cube-mis-l1",
+  "layout:/rigorous/cube/mid-isr-status",
+  "cube-mis-l1-slot-tag",
+  "slot:cube-mis-l1-slot",
+  "cube-mis-nf",
+  "page:/rigorous/cube/mid-isr-status/to-not-found/promo-2026",
+  "cube-mis-nf-ttl",
+  "page:/rigorous/cube/mid-isr-status/to-not-found-ttl/flash-sale",
+  "cube-mis-410",
+  "page:/rigorous/cube/mid-isr-status/to-gone-410",
+  "cube-mis-redir",
+  "page:/rigorous/cube/mid-isr-status/to-redirect",
+  "cube-mis-target",
+  "page:/rigorous/cube/mid-isr-status/target",
+  "cube-mc-l1",
+  "layout:/rigorous/cube/meta-css-ppr",
+  "mc-l1-slot",
+  "slot:cube-mc-l1-slot",
+  "cube-mc-route-a",
+  "page:/rigorous/cube/meta-css-ppr/dyn-l2/route-a",
+  "mc-page-slot",
+  "slot:cube-mc-page-slot",
+  "cube-mc-route-b",
+  "page:/rigorous/cube/meta-css-ppr/dyn-l2/route-b",
 ];
 
 export async function rigorousGetState(): Promise<RigorousState> {

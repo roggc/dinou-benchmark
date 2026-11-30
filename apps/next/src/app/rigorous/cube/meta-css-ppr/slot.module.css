@@ -1,0 +1,31 @@
+.slotEven {
+  background-color: rgb(16, 68, 48);
+  border: 2px solid rgb(52, 211, 153);
+  padding: 8px;
+  margin-top: 8px;
+  border-radius: 6px;
+}
+
+.slotOdd {
+  background-color: rgb(88, 36, 16);
+  border: 2px solid rgb(251, 146, 60);
+  padding: 8px;
+  margin-top: 8px;
+  border-radius: 6px;
+}
+
+.pageSlotEven {
+  background-color: rgb(22, 54, 86);
+  border: 2px solid rgb(96, 165, 250);
+  padding: 8px;
+  margin-top: 8px;
+  border-radius: 6px;
+}
+
+.pageSlotOdd {
+  background-color: rgb(92, 22, 62);
+  border: 2px solid rgb(244, 114, 182);
+  padding: 8px;
+  margin-top: 8px;
+  border-radius: 6px;
+}

@@ -1,0 +1,14 @@
+.routeBShell {
+  background-color: rgb(74, 34, 24);
+  border: 2px solid rgb(248, 113, 113);
+  padding: 12px;
+  border-radius: 6px;
+}
+
+.routeBHole {
+  background-color: rgb(68, 52, 20);
+  border: 2px solid rgb(250, 204, 21);
+  padding: 10px;
+  margin-top: 8px;
+  border-radius: 6px;
+}

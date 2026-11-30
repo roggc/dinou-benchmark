@@ -1627,6 +1627,93 @@ export async function getCubeTtlBailoutCachedState() {
   return { seq: s.cubeTtlBailoutSeq, probe };
 }
 
+// Phase 7 — Final Edge Frontiers (#85-#86)
+// #85: Mid-ISR Non-200 Outcome Transitions
+export async function getCubeMisL1ShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-mis-l1", "layout:/rigorous/cube/mid-isr-status");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeMisL1SlotState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-mis-l1-slot-tag", "slot:cube-mis-l1-slot", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeMisNotFoundState(slug: string) {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-mis-nf", `page:/rigorous/cube/mid-isr-status/to-not-found/${slug}`);
+  return { ...getRigorousState() };
+}
+
+export async function getCubeMisNotFoundTtlState(slug: string) {
+  "use cache";
+  cacheLife({ stale: 0, revalidate: 1, expire: 1 });
+  cacheTag("cube-mis-nf-ttl", `page:/rigorous/cube/mid-isr-status/to-not-found-ttl/${slug}`);
+  return { ...getRigorousState() };
+}
+
+export async function getCubeMisGone410State() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-mis-410", "page:/rigorous/cube/mid-isr-status/to-gone-410");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeMisRedirectState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-mis-redir", "page:/rigorous/cube/mid-isr-status/to-redirect");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeMisTargetState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-mis-target", "page:/rigorous/cube/mid-isr-status/target");
+  return { ...getRigorousState() };
+}
+
+// #86: React 19 Document Metadata Hoisting & CSS Modules Under 3D PPR
+export async function getCubeMcL1ShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-mc-l1", "layout:/rigorous/cube/meta-css-ppr");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeMcL1SlotState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("mc-l1-slot", "slot:cube-mc-l1-slot", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeMcRouteAShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-mc-route-a", "page:/rigorous/cube/meta-css-ppr/dyn-l2/route-a");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeMcPageSlotState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("mc-page-slot", "slot:cube-mc-page-slot", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeMcRouteBShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-mc-route-b", "page:/rigorous/cube/meta-css-ppr/dyn-l2/route-b");
+  return { ...getRigorousState() };
+}
+
 export async function warmNextUseCacheBaseline() {
   await Promise.all([
     getHsL1LayoutState(),
@@ -1824,5 +1911,17 @@ export async function warmNextUseCacheBaseline() {
     getCubeTtlAllL3ShellState(),
     getCubeTtlAllPageShellState(),
     getCubeTtlDynSlowState(),
+    // Phase 7 3600s baselines
+    getCubeMisL1ShellState(),
+    getCubeMisL1SlotState(),
+    getCubeMisNotFoundState("promo-2026"),
+    getCubeMisGone410State(),
+    getCubeMisRedirectState(),
+    getCubeMisTargetState(),
+    getCubeMcL1ShellState(),
+    getCubeMcL1SlotState(),
+    getCubeMcRouteAShellState(),
+    getCubeMcPageSlotState(),
+    getCubeMcRouteBShellState(),
   ]);
 }

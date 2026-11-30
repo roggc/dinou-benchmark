@@ -7672,6 +7672,731 @@ for (const fw of frameworks) {
         }
       })
     );
+
+    // Check 85 (Phase 7 — Stage 1): Mid-ISR Non-200 Outcome Transitions (200 -> 404/410/302/ClientRedirect + Causal _old + Edge/Multi-Pod Tombstones)
+    checks.push(
+      await check("rigorous-cube-85-mid-isr-status: 200 static/PPR -> notFound(404), res.status(410), redirect/res.redirect/ClientRedirect, causal _old & Edge/Multi-Pod tombstones", async () => {
+        const page = await browser.newPage();
+        const guards = attachStrictPageGuards(page);
+        const nfPath = "/rigorous/cube/mid-isr-status/to-not-found/promo-2026";
+        const nfTtlPath = "/rigorous/cube/mid-isr-status/to-not-found-ttl/flash-sale";
+        const gonePath = "/rigorous/cube/mid-isr-status/to-gone-410";
+        const redirPath = "/rigorous/cube/mid-isr-status/to-redirect";
+        const targetPath = "/rigorous/cube/mid-isr-status/target";
+
+        const extractBuildId = (html) => {
+          const m = /window\.__DINOU_BUILD_ID__\s*=\s*"([^"]+)"/.exec(html);
+          return m ? m[1] : null;
+        };
+
+        try {
+          // 0. Baseline warm + clean reset
+          await page.goto(`${base}${targetPath}`, { waitUntil: "networkidle" });
+          await page.waitForFunction(() => Boolean(window.__BENCH_RIGOROUS__));
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.resetState();
+            await window.__BENCH_RIGOROUS__.revalidateLayout("/rigorous/cube/mid-isr-status");
+            await window.__BENCH_RIGOROUS__.revalidateTag("cube-mis-l1-slot-tag");
+            await window.__BENCH_RIGOROUS__.revalidatePage("/rigorous/cube/mid-isr-status/to-not-found/promo-2026");
+            await window.__BENCH_RIGOROUS__.revalidatePage("/rigorous/cube/mid-isr-status/to-not-found-ttl/flash-sale");
+            await window.__BENCH_RIGOROUS__.revalidatePage("/rigorous/cube/mid-isr-status/to-gone-410");
+            await window.__BENCH_RIGOROUS__.revalidatePage("/rigorous/cube/mid-isr-status/to-redirect");
+            await window.__BENCH_RIGOROUS__.revalidatePage("/rigorous/cube/mid-isr-status/target");
+          });
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-mis-l1-shell-seq", "100");
+          await waitForText(page, "#cube-mis-l1-slot-seq", "100");
+          await waitForText(page, "#cube-mis-target-seq", "100");
+
+          // Mount interactive client probe on L1
+          await page.click("#cube-mis-l1-probe-btn");
+          await waitForText(page, "#cube-mis-l1-probe-count", "1");
+          const l1Mount = await readText(page, "#cube-mis-l1-probe-mount");
+
+          // Warm all 4 routes at 200 OK baseline
+          const nfWarm = await timedFetch(`${base}${nfPath}`);
+          assert(nfWarm.status === 200 && nfWarm.body.includes("cube-mis-nf-ok"), `to-not-found baseline expected 200, got ${nfWarm.status}`);
+          const nfBuildIdT1 = extractBuildId(nfWarm.body);
+
+          const nfTtlWarm = await timedFetch(`${base}${nfTtlPath}`);
+          assert(nfTtlWarm.status === 200 && nfTtlWarm.body.includes("cube-mis-nf-ttl-ok"), `to-not-found-ttl baseline expected 200, got ${nfTtlWarm.status}`);
+
+          const goneWarm = await timedFetch(`${base}${gonePath}`);
+          assert(goneWarm.status === 200 && goneWarm.body.includes("cube-mis-410-ok"), `to-gone-410 baseline expected 200, got ${goneWarm.status}`);
+
+          const redirWarm = await timedFetch(`${base}${redirPath}`);
+          assert(redirWarm.status === 200 && redirWarm.body.includes("cube-mis-redir-ok"), `to-redirect baseline expected 200, got ${redirWarm.status}`);
+          const redirBuildIdT1 = extractBuildId(redirWarm.body);
+
+          // Poison L1 shell & slot so any unintended ancestor re-execution is caught
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeMisL1ShellSeq: 999,
+              cubeMisL1SlotSeq: 999,
+            });
+          });
+
+          // 1. 200 Static/PPR -> notFound (404) via revalidatePage + causal _old + soft-nav + TTL=1s + recovery
+          await page.evaluate(async (p) => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeMisTriggerNotFound: true,
+              cubeMisNotFoundSeq: 851,
+              cubeMis404ViewSeq: 854,
+            });
+            await window.__BENCH_RIGOROUS__.revalidatePage(p);
+          }, nfPath);
+
+          const nf404 = await timedFetch(`${base}${nfPath}`);
+          assert(
+            nf404.status === 404 && nf404.body.includes("cube-mis-404-view"),
+            `Mid-ISR 200->404 direct SSR expected 404 + cube-mis-404-view, got status=${nf404.status}`
+          );
+
+          if (fw.id.startsWith("dinou")) {
+            assert(Boolean(nfBuildIdT1), "Could not extract __DINOU_BUILD_ID__ T1 from to-not-found baseline HTML");
+            // Causal _old hydration protection: in-flight Tab A hydrating T1 MUST still receive 200 V1 RSC!
+            const causalOldNf = await timedFetch(`${base}/____rsc_page____${nfPath}?____build_id____=${encodeURIComponent(nfBuildIdT1)}`);
+            assert(
+              causalOldNf.status === 200 && causalOldNf.body.includes("cube-mis-nf-ok"),
+              `Causal _old RSC for 200->404 expected 200 + cube-mis-nf-ok, got status=${causalOldNf.status}`
+            );
+            // Fresh RSC request without buildId must immediately return 404 not_found.tsx
+            const freshRscNf = await timedFetch(`${base}/____rsc_page____${nfPath}`);
+            assert(
+              freshRscNf.status === 404 && freshRscNf.body.includes("cube-mis-404-view"),
+              `Fresh RSC for 200->404 expected 404 + cube-mis-404-view, got status=${freshRscNf.status}`
+            );
+          }
+
+          // Soft navigation to unpublished route renders route not-found cleanly while poisoned L1 stays frozen & mounted
+          await page.click('[data-testid="nav-mis-notfound"]');
+          await page.waitForSelector("#cube-mis-404-view", { timeout: 12_000 });
+          await waitForText(page, "#cube-mis-l1-shell-seq", "100");
+          await waitForText(page, "#cube-mis-l1-slot-seq", "100");
+          assert((await readText(page, "#cube-mis-l1-probe-mount")) === l1Mount, "L1 client probe unmounted on soft-nav 404");
+          assert((await readText(page, "#cube-mis-l1-probe-count")) === "1", "L1 client probe state lost on soft-nav 404");
+
+          // Clock-based TTL=1s Mid-ISR 200 -> 404 (no explicit revalidatePage!)
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeMisTriggerNotFoundTtl: true,
+              cubeMisNotFoundTtlSeq: 852,
+            });
+          });
+          await delayMs(1250);
+          let ttl404 = await timedFetch(`${base}${nfTtlPath}`);
+          if (ttl404.status !== 404) {
+            for (let i = 0; i < 15 && ttl404.status !== 404; i += 1) {
+              await delayMs(200);
+              ttl404 = await timedFetch(`${base}${nfTtlPath}`);
+            }
+          }
+          assert(
+            ttl404.status === 404 && ttl404.body.includes("cube-mis-404-view"),
+            `TTL=1s Mid-ISR 200->404 expected 404 + cube-mis-404-view, got status=${ttl404.status}`
+          );
+
+          // Recovery 404 -> 200 V2
+          await page.evaluate(async ({ p1, p2 }) => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeMisTriggerNotFound: false,
+              cubeMisNotFoundSeq: 855,
+              cubeMisTriggerNotFoundTtl: false,
+              cubeMisNotFoundTtlSeq: 856,
+            });
+            await window.__BENCH_RIGOROUS__.revalidatePage(p1);
+            await window.__BENCH_RIGOROUS__.revalidatePage(p2);
+          }, { p1: nfPath, p2: nfTtlPath });
+
+          const nfRecovered = await timedFetch(`${base}${nfPath}`);
+          assert(
+            nfRecovered.status === 200 &&
+              nfRecovered.body.includes("cube-mis-nf-ok") &&
+              nfRecovered.body.includes(">855<"),
+            `Recovery 404->200 expected 200 + seq 855, got status=${nfRecovered.status}`
+          );
+
+          // 2. 200 Static/PPR -> res.status(410) Mid-ISR + Recovery
+          await page.evaluate(async (p) => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeMisTriggerGone410: true,
+              cubeMisGone410Seq: 857,
+            });
+            await window.__BENCH_RIGOROUS__.revalidatePage(p);
+          }, gonePath);
+
+          const gone1 = await timedFetch(`${base}${gonePath}`);
+          assert(
+            gone1.status === 410 && gone1.body.includes("cube-mis-410-body") && gone1.body.includes("857"),
+            `Mid-ISR 200->410 expected HTTP 410 + cube-mis-410-body (857), got status=${gone1.status}`
+          );
+          // Second request MUST ALSO return HTTP 410 (never cached as 200 OK!)
+          const gone2 = await timedFetch(`${base}${gonePath}`);
+          assert(
+            gone2.status === 410 && gone2.body.includes("cube-mis-410-body"),
+            `Second GET on 410 route expected HTTP 410 (never cached as 200), got status=${gone2.status}`
+          );
+
+          // Recover 410 -> 200 V2
+          await page.evaluate(async (p) => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeMisTriggerGone410: false,
+              cubeMisGone410Seq: 858,
+            });
+            await window.__BENCH_RIGOROUS__.revalidatePage(p);
+          }, gonePath);
+
+          const goneRecovered = await timedFetch(`${base}${gonePath}`);
+          assert(
+            goneRecovered.status === 200 &&
+              goneRecovered.body.includes("cube-mis-410-ok") &&
+              goneRecovered.body.includes(">858<"),
+            `Recovery 410->200 expected 200 + seq 858, got status=${goneRecovered.status}`
+          );
+
+          // 3. 200 Static/PPR -> Imperative redirect(), res.redirect(), causal _old, Soft-Nav & Declarative ClientRedirect
+          // Navigate browser to recovered /to-not-found/promo-2026 (200 OK) so clicking MIS Redirect tests real soft-nav to /target
+          await page.click('[data-testid="nav-mis-notfound"]');
+          await waitForText(page, "#cube-mis-nf-seq", "855");
+          await waitForText(page, "#cube-mis-l1-shell-seq", "100");
+          assert((await readText(page, "#cube-mis-l1-probe-mount")) === l1Mount, "L1 mount drifted after navigating to recovered NF page");
+
+          // 3a. Imperative redirect()
+          await page.evaluate(async (p) => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeMisRedirectMode: "redirect",
+            });
+            await window.__BENCH_RIGOROUS__.revalidatePage(p);
+          }, redirPath);
+
+          const redirHttp = await fetch(`${base}${redirPath}`, { redirect: "manual" });
+          const redirLoc = redirHttp.headers.get("location") || "";
+          assert(
+            (redirHttp.status === 302 || redirHttp.status === 307 || redirHttp.status === 301) &&
+              redirLoc.endsWith(targetPath),
+            `Mid-ISR redirect() direct SSR expected 302/307 -> ${targetPath}, got status=${redirHttp.status} location="${redirLoc}"`
+          );
+
+          if (fw.id.startsWith("dinou")) {
+            assert(Boolean(redirBuildIdT1), "Could not extract __DINOU_BUILD_ID__ T1 from to-redirect baseline HTML");
+            const causalOldRedir = await timedFetch(`${base}/____rsc_page____${redirPath}?____build_id____=${encodeURIComponent(redirBuildIdT1)}`);
+            assert(
+              causalOldRedir.status === 200 && causalOldRedir.body.includes("cube-mis-redir-ok"),
+              `Causal _old RSC for 200->302 expected 200 + cube-mis-redir-ok, got status=${causalOldRedir.status}`
+            );
+          }
+
+          // Soft-nav <Link> triggers x-rsc-redirect and lands cleanly on /target
+          await page.click('[data-testid="nav-mis-redirect"]');
+          await page.waitForSelector("#cube-mis-target", { timeout: 12_000 });
+          await page.waitForFunction((tp) => window.location.pathname === tp, targetPath, { timeout: 12_000 });
+          await waitForText(page, "#cube-mis-l1-shell-seq", "100");
+          assert((await readText(page, "#cube-mis-l1-probe-mount")) === l1Mount, "L1 unmounted on soft-nav redirect()");
+
+          // 3b. Direct res.redirect()
+          await page.evaluate(async (p) => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeMisRedirectMode: "res-redirect",
+            });
+            await window.__BENCH_RIGOROUS__.revalidatePage(p);
+          }, redirPath);
+
+          const resRedirHttp = await fetch(`${base}${redirPath}`, { redirect: "manual" });
+          const resRedirLoc = resRedirHttp.headers.get("location") || "";
+          assert(
+            (resRedirHttp.status === 302 || resRedirHttp.status === 307 || resRedirHttp.status === 301) &&
+              resRedirLoc.endsWith(targetPath),
+            `Mid-ISR res.redirect() direct SSR expected 302/307 -> ${targetPath}, got status=${resRedirHttp.status} location="${resRedirLoc}"`
+          );
+
+          // 3c. Recovery back to 200 V2
+          await page.evaluate(async (p) => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeMisRedirectMode: "none",
+              cubeMisRedirectSeq: 859,
+            });
+            await window.__BENCH_RIGOROUS__.revalidatePage(p);
+          }, redirPath);
+
+          const redirRecovered = await fetch(`${base}${redirPath}`, { redirect: "manual" });
+          const redirRecBody = await redirRecovered.text();
+          assert(
+            redirRecovered.status === 200 &&
+              redirRecBody.includes("cube-mis-redir-ok") &&
+              redirRecBody.includes(">859<"),
+            `Recovery 302->200 expected 200 + seq 859, got status=${redirRecovered.status}`
+          );
+
+          // 3d. Declarative <ClientRedirect> on both soft-nav & direct SSR
+          await page.click('[data-testid="nav-mis-notfound"]');
+          await waitForText(page, "#cube-mis-nf-seq", "855");
+          await page.evaluate(async (p) => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeMisRedirectMode: "client-redirect",
+            });
+            await window.__BENCH_RIGOROUS__.revalidatePage(p);
+          }, redirPath);
+
+          await page.click('[data-testid="nav-mis-redirect"]');
+          await page.waitForSelector("#cube-mis-target", { timeout: 12_000 });
+          await page.waitForFunction((tp) => window.location.pathname === tp, targetPath, { timeout: 12_000 });
+
+          // Direct SSR navigation to ClientRedirect route also lands on /target
+          await page.goto(`${base}${redirPath}`, { waitUntil: "networkidle" });
+          await page.waitForSelector("#cube-mis-target", { timeout: 12_000 });
+          await page.waitForFunction((tp) => window.location.pathname === tp, targetPath, { timeout: 12_000 });
+          await waitForText(page, "#cube-mis-l1-shell-seq", "100");
+
+          // 4. Edge Runtime (isEdgeRuntime=true) & Multi-Pod Cold .dinou/dist2 Tombstone Safety (Dinou)
+          if (fw.id.startsWith("dinou")) {
+            const dinouCoreDir = resolveDinouCoreDir(fw.dir);
+            const storageUrl = pathToFileURL(path.join(dinouCoreDir, "storage-adapter.js")).href;
+            const cacheRevalUrl = pathToFileURL(path.join(dinouCoreDir, "cache-revalidate.js")).href;
+            const rscRendererUrl = pathToFileURL(path.join(dinouCoreDir, "rsc-renderer.js")).href;
+            const ssrEngineUrl = pathToFileURL(path.join(cwd, ".dinou", "node", "ssr-engine.mjs")).href;
+            const rscEngineUrl = pathToFileURL(path.join(cwd, ".dinou", "node", "rsc-engine.mjs")).href;
+
+            const tombstoneScript = `
+              import {
+                CloudflareKVStorage,
+                RedisStorage,
+                DenoKVStorage,
+                setStorageAdapter,
+                readDist2Fallback,
+              } from ${JSON.stringify(storageUrl)};
+              import { revalidatePage } from ${JSON.stringify(cacheRevalUrl)};
+              import { isEdgeRuntime } from ${JSON.stringify(rscRendererUrl)};
+
+              await import(${JSON.stringify(ssrEngineUrl)});
+              await import(${JSON.stringify(rscEngineUrl)});
+
+              if (!isEdgeRuntime()) {
+                throw new Error("Expected isEdgeRuntime() === true under DINOU_RUNTIME=edge");
+              }
+
+              const STATE_SYM = Symbol.for("bench.rigorous.state.v1");
+              const setRigState = (patch) => {
+                globalThis[STATE_SYM] = { ...(globalThis[STATE_SYM] || {}), ...patch };
+              };
+
+              const readWithDist2Fallback = async (adapter, key) => {
+                const direct = await adapter.get(key);
+                if (direct) return direct;
+                return readDist2Fallback(adapter, key);
+              };
+
+              const verifyAdapter = async (label, makePod, routePath, patchFn, expectNotFound = false) => {
+                const cleanRel = routePath.replace(/^\\/+/, "").replace(/\\/+$/, "");
+                const htmlKey = cleanRel + "/index.html";
+                const metaKey = cleanRel + "/metadata.json";
+                const oldRscKey = cleanRel + "/page._old.rsc";
+                const shellOldKey = cleanRel + "/shell.page._old.json";
+
+                // Sanity: cold Pod B hydrates stale 200 HTML from .dinou/dist2 BEFORE transition
+                const prePodB = makePod();
+                const preHtml = await readWithDist2Fallback(prePodB, htmlKey);
+                if (!preHtml || !preHtml.content) {
+                  throw new Error(label + ": cold Pod B failed to hydrate baseline " + htmlKey + " from .dinou/dist2");
+                }
+
+                // Pod A transitions route mid-ISR to non-200
+                const podA = makePod();
+                setStorageAdapter(podA);
+                setRigState(patchFn());
+                await revalidatePage(routePath);
+
+                // Brand-new Cold Pod B MUST NOT resurrect stale 200 .dinou/dist2/index.html!
+                const postPodB = makePod();
+                const postDeleted = typeof postPodB.isKeyDeleted === "function" ? await postPodB.isKeyDeleted(htmlKey) : false;
+                const postHtml = await readWithDist2Fallback(postPodB, htmlKey);
+                const postMetaItem = await postPodB.get(metaKey);
+                const postMeta = postMetaItem?.content ? JSON.parse(postMetaItem.content) : postMetaItem?.metadata || null;
+
+                if (!postMeta || !postMeta.dynamic) {
+                  throw new Error(label + " (" + routePath + "): cold Pod B missing metadata.json dynamic:true tombstone: " + JSON.stringify(postMeta));
+                }
+                if (expectNotFound && !postMeta.notFound) {
+                  throw new Error(label + " (" + routePath + "): cold Pod B missing metadata.json notFound:true tombstone: " + JSON.stringify(postMeta));
+                }
+                if (!postDeleted || postHtml !== null) {
+                  throw new Error(label + " (" + routePath + "): cold Pod B resurrected stale 200 HTML from .dinou/dist2! isKeyDeleted=" + postDeleted + " postHtml=" + Boolean(postHtml));
+                }
+                // Causal _old snapshot must be preserved on shared storage for in-flight tabs!
+                const oldRsc = await postPodB.get(oldRscKey);
+                const oldShell = await postPodB.get(shellOldKey);
+                if (!oldRsc?.content && !oldShell?.content) {
+                  throw new Error(label + " (" + routePath + "): causal _old snapshot missing on shared storage after tombstone transition");
+                }
+              };
+
+              // 4a. CloudflareKVStorage (hydrateFromDisk: true)
+              const cfMap = new Map();
+              const mockCfKv = {
+                async get(k) { return cfMap.has(k) ? cfMap.get(k).value : null; },
+                async getWithMetadata(k) {
+                  const e = cfMap.get(k);
+                  return e ? { value: e.value, metadata: e.metadata } : { value: null, metadata: null };
+                },
+                async put(k, v, opts) { cfMap.set(k, { value: v, metadata: opts?.metadata ?? null }); },
+                async delete(k) { cfMap.delete(k); },
+                async list(opts = {}) {
+                  const pfx = opts?.prefix || "";
+                  const keys = [];
+                  for (const [name, entry] of cfMap.entries()) {
+                    if (!pfx || name.startsWith(pfx)) keys.push({ name, metadata: entry.metadata });
+                  }
+                  return { keys, list_complete: true };
+                },
+              };
+              await verifyAdapter(
+                "CloudflareKV-404",
+                () => new CloudflareKVStorage(mockCfKv, { hydrateFromDisk: true }),
+                "/rigorous/cube/mid-isr-status/to-not-found/promo-2026",
+                () => ({ cubeMisTriggerNotFound: true }),
+                true
+              );
+              await verifyAdapter(
+                "CloudflareKV-302",
+                () => new CloudflareKVStorage(mockCfKv, { hydrateFromDisk: true }),
+                "/rigorous/cube/mid-isr-status/to-redirect",
+                () => ({ cubeMisRedirectMode: "res-redirect" }),
+                false
+              );
+
+              // 4b. RedisStorage (hydrateFromDisk: true)
+              const redisMap = new Map();
+              const mockRedis = {
+                async get(k) { return redisMap.has(k) ? redisMap.get(k) : null; },
+                async set(k, v) { redisMap.set(k, String(v)); return "OK"; },
+                async del(k) { return redisMap.delete(k) ? 1 : 0; },
+                async exists(k) { return redisMap.has(k) ? 1 : 0; },
+                async keys(pat) {
+                  const pfx = pat.endsWith("*") ? pat.slice(0, -1) : pat;
+                  return Array.from(redisMap.keys()).filter((k) => k.startsWith(pfx));
+                },
+              };
+              await verifyAdapter(
+                "Redis-410",
+                () => new RedisStorage(mockRedis, { hydrateFromDisk: true }),
+                "/rigorous/cube/mid-isr-status/to-gone-410",
+                () => ({ cubeMisTriggerGone410: true }),
+                false
+              );
+
+              // 4c. DenoKVStorage (hydrateFromDisk: true)
+              const denoMap = new Map();
+              const dk = (arr) => JSON.stringify(arr);
+              const mockDenoKv = {
+                async get(arr) {
+                  const k = dk(arr);
+                  return { key: arr, value: denoMap.has(k) ? denoMap.get(k) : null };
+                },
+                async set(arr, val) { denoMap.set(dk(arr), val); return { ok: true }; },
+                async delete(arr) { denoMap.delete(dk(arr)); },
+                async *list({ prefix }) {
+                  for (const [k, value] of denoMap.entries()) {
+                    const key = JSON.parse(k);
+                    if (prefix.every((p, i) => key[i] === p)) yield { key, value };
+                  }
+                },
+              };
+              await verifyAdapter(
+                "DenoKV-302",
+                () => new DenoKVStorage(mockDenoKv, { hydrateFromDisk: true }),
+                "/rigorous/cube/mid-isr-status/to-redirect",
+                () => ({ cubeMisRedirectMode: "redirect" }),
+                false
+              );
+
+              console.log("TOMBSTONES_EDGE_OK");
+            `;
+            const tmpTombstonePath = path.join(os.tmpdir(), `dinou-mid-isr-tombstones-85-${Date.now()}.mjs`);
+            await writeFile(tmpTombstonePath, tombstoneScript, "utf8");
+            try {
+              const run = await runCommand({
+                cwd,
+                cmd: process.execPath,
+                args: [tmpTombstonePath],
+                env: { ...process.env, NODE_ENV: "production", DINOU_RUNTIME: "edge" },
+                timeoutMs: 60_000,
+              });
+              assert(
+                run.code === 0 && run.stdout.includes("TOMBSTONES_EDGE_OK"),
+                `Edge/Multi-Pod tombstone test failed (code=${run.code}): ${run.stderr || run.stdout}`
+              );
+            } finally {
+              await rm(tmpTombstonePath, { force: true }).catch(() => {});
+            }
+          }
+
+          guards.assertClean("cube-85-mid-isr-status");
+
+          // Restore clean state
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.resetState();
+            await window.__BENCH_RIGOROUS__.revalidateLayout("/rigorous/cube/mid-isr-status");
+            await window.__BENCH_RIGOROUS__.revalidateTag("cube-mis-l1-slot-tag");
+            await window.__BENCH_RIGOROUS__.revalidatePage("/rigorous/cube/mid-isr-status/to-not-found/promo-2026");
+            await window.__BENCH_RIGOROUS__.revalidatePage("/rigorous/cube/mid-isr-status/to-not-found-ttl/flash-sale");
+            await window.__BENCH_RIGOROUS__.revalidatePage("/rigorous/cube/mid-isr-status/to-gone-410");
+            await window.__BENCH_RIGOROUS__.revalidatePage("/rigorous/cube/mid-isr-status/to-redirect");
+          });
+
+          return "200->404 (revalidatePage+TTL=1s+recovery) + 200->410 (non-cached+recovery) + 200->302/res.redirect/ClientRedirect + causal _old + Edge/Multi-Pod tombstones (CF KV/Redis/Deno KV) OK";
+        } finally {
+          await page.close();
+        }
+      })
+    );
+
+    // Check 86 (Phase 7 — Stage 2): React 19 Document Metadata Hoisting & Scoped CSS Modules Under 3D PPR + Slots + Soft-Nav
+    checks.push(
+      await check("rigorous-cube-86-meta-css-ppr: React 19 <title>/<meta>/<link> hoisting & 5-layer CSS Module RGB parity across SSR, soft-nav Back/Forward, refreshSlot & revalidatePage", async () => {
+        const page = await browser.newPage();
+        const guards = attachStrictPageGuards(page);
+        const routeAPath = "/rigorous/cube/meta-css-ppr/dyn-l2/route-a";
+        const routeBPath = "/rigorous/cube/meta-css-ppr/dyn-l2/route-b";
+
+        const inspectHeadAndStyles = async (expectedSelectors) => {
+          return page.evaluate((sels) => {
+            const titles = Array.from(document.querySelectorAll("title")).map((n) => (n.textContent ?? "").trim());
+            const descs = Array.from(document.querySelectorAll('meta[name="description"]')).map((n) => n.getAttribute("content"));
+            const canonicals = Array.from(document.querySelectorAll('link[rel="canonical"]')).map((n) => n.getAttribute("href"));
+            const getMetas = (name) =>
+              Array.from(document.querySelectorAll(`meta[name="${name}"]`)).map((n) => n.getAttribute("content"));
+            const styles = {};
+            for (const sel of sels) {
+              const el = document.querySelector(sel);
+              styles[sel] = el ? getComputedStyle(el).backgroundColor : null;
+            }
+            return {
+              documentTitle: document.title,
+              titles,
+              descs,
+              canonicals,
+              l1Metas: getMetas("x-cube-l1"),
+              l2Metas: getMetas("x-cube-l2-dyn"),
+              slotMetas: getMetas("x-cube-slot"),
+              holeMetas: getMetas("x-cube-hole"),
+              pageSlotMetas: getMetas("x-cube-page-slot"),
+              styles,
+            };
+          }, expectedSelectors);
+        };
+
+        try {
+          // 0. Baseline reset & warm
+          await page.goto(`${base}${routeAPath}`, { waitUntil: "networkidle" });
+          await page.waitForFunction(() => Boolean(window.__BENCH_RIGOROUS__));
+          await page.evaluate(async ({ a, b }) => {
+            await window.__BENCH_RIGOROUS__.resetState();
+            await window.__BENCH_RIGOROUS__.revalidateLayout("/rigorous/cube/meta-css-ppr");
+            await window.__BENCH_RIGOROUS__.revalidateTag("mc-l1-slot");
+            await window.__BENCH_RIGOROUS__.revalidateTag("mc-page-slot");
+            await window.__BENCH_RIGOROUS__.revalidatePage(a);
+            await window.__BENCH_RIGOROUS__.revalidatePage(b);
+          }, { a: routeAPath, b: routeBPath });
+
+          // 1. Direct SSR raw HTML head inspection (Route A)
+          const ssrA = await timedFetch(`${base}${routeAPath}`);
+          assert(ssrA.status === 200, `Route A direct SSR expected 200, got ${ssrA.status}`);
+          assert(ssrA.body.includes("<title>Cube Route A v100</title>"), "Route A raw SSR HTML missing hoisted <title>Cube Route A v100</title>");
+          assert(ssrA.body.includes('name="description"') && ssrA.body.includes('Desc A v100'), "Route A raw SSR HTML missing hoisted description meta");
+          assert(ssrA.body.includes('rel="canonical"') && ssrA.body.includes("https://example.test/rigorous/cube/meta-css-ppr/route-a"), "Route A raw SSR HTML missing canonical link");
+          assert(ssrA.body.includes('name="x-cube-l1"') && ssrA.body.includes("l1-meta-v100"), "Route A raw SSR HTML missing L1 meta");
+          assert(ssrA.body.includes('name="x-cube-slot"') && ssrA.body.includes("slot-v100"), "Route A raw SSR HTML missing L1 slot meta");
+          assert(ssrA.body.includes('name="x-cube-l2-dyn"') && ssrA.body.includes("dyn-v100"), "Route A raw SSR HTML missing Dynamic L2 meta");
+          assert(ssrA.body.includes('name="x-cube-hole"') && ssrA.body.includes("hole-a-v100"), "Route A raw SSR HTML missing PPR hole meta");
+          assert(ssrA.body.includes('name="x-cube-page-slot"') && ssrA.body.includes("page-slot-v100"), "Route A raw SSR HTML missing page slot meta");
+
+          // 2. Hydrated Route A head integrity + all 5 layers CSS Module computed RGB parity
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-mc-l1-shell-seq", "100");
+          await waitForText(page, "#cube-mc-l1-slot-seq", "100");
+          await waitForText(page, "#cube-mc-l2-dyn-seq", "100");
+          await waitForText(page, "#cube-mc-route-a-shell-seq", "100");
+          await waitForText(page, "#cube-mc-route-a-hole-seq", "100");
+          await waitForText(page, "#cube-mc-page-slot-seq", "100");
+
+          const snapA1 = await inspectHeadAndStyles([
+            "#cube-mc-l1-shell",
+            "#cube-mc-l1-slot-box",
+            "#cube-mc-l2-dyn",
+            "#cube-mc-route-a-shell",
+            "#cube-mc-route-a-hole",
+            "#cube-mc-page-slot-box",
+          ]);
+          assert(snapA1.documentTitle === "Cube Route A v100", `Route A document.title expected "Cube Route A v100", got "${snapA1.documentTitle}"`);
+          assert(snapA1.titles.length === 1, `Route A expected single <title> node, found ${snapA1.titles.length}: ${JSON.stringify(snapA1.titles)}`);
+          assert(snapA1.descs.length === 1 && snapA1.descs[0] === "Desc A v100", `Route A meta[description] mismatch: ${JSON.stringify(snapA1.descs)}`);
+          assert(snapA1.canonicals.length === 1 && snapA1.canonicals[0].endsWith("/route-a"), `Route A canonical mismatch: ${JSON.stringify(snapA1.canonicals)}`);
+          assert(snapA1.l1Metas.includes("l1-meta-v100"), `Route A missing x-cube-l1=l1-meta-v100: ${JSON.stringify(snapA1.l1Metas)}`);
+          assert(snapA1.l2Metas.includes("dyn-v100"), `Route A missing x-cube-l2-dyn=dyn-v100: ${JSON.stringify(snapA1.l2Metas)}`);
+          assert(snapA1.slotMetas.includes("slot-v100"), `Route A missing x-cube-slot=slot-v100: ${JSON.stringify(snapA1.slotMetas)}`);
+          assert(snapA1.holeMetas.includes("hole-a-v100"), `Route A missing x-cube-hole=hole-a-v100: ${JSON.stringify(snapA1.holeMetas)}`);
+          assert(snapA1.pageSlotMetas.includes("page-slot-v100"), `Route A missing x-cube-page-slot=page-slot-v100: ${JSON.stringify(snapA1.pageSlotMetas)}`);
+
+          assert(snapA1.styles["#cube-mc-l1-shell"] === "rgb(18, 34, 52)", `L1 shell CSS Module RGB mismatch: ${snapA1.styles["#cube-mc-l1-shell"]}`);
+          assert(snapA1.styles["#cube-mc-l1-slot-box"] === "rgb(16, 68, 48)", `L1 slotEven CSS Module RGB mismatch: ${snapA1.styles["#cube-mc-l1-slot-box"]}`);
+          assert(snapA1.styles["#cube-mc-l2-dyn"] === "rgb(42, 26, 58)", `Dyn L2 CSS Module RGB mismatch: ${snapA1.styles["#cube-mc-l2-dyn"]}`);
+          assert(snapA1.styles["#cube-mc-route-a-shell"] === "rgb(24, 52, 74)", `Route A shell CSS Module RGB mismatch: ${snapA1.styles["#cube-mc-route-a-shell"]}`);
+          assert(snapA1.styles["#cube-mc-route-a-hole"] === "rgb(32, 64, 44)", `Route A hole CSS Module RGB mismatch: ${snapA1.styles["#cube-mc-route-a-hole"]}`);
+          assert(snapA1.styles["#cube-mc-page-slot-box"] === "rgb(22, 54, 86)", `Page slotEven CSS Module RGB mismatch: ${snapA1.styles["#cube-mc-page-slot-box"]}`);
+
+          // Mount interactive L1 client probe + poison L1 shell
+          await page.click("#cube-mc-l1-probe-btn");
+          await waitForText(page, "#cube-mc-l1-probe-count", "1");
+          const l1Mount = await readText(page, "#cube-mc-l1-probe-mount");
+
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeMcL1ShellSeq: 999,
+              cubeMcDynL2Seq: 861,
+              cubeMcRouteBHoleSeq: 862,
+            });
+          });
+
+          // 3. Soft Navigation: Route A -> Route B -> Back -> Forward
+          //    (Shared ancestor dyn-l2 stays mounted during sibling soft-nav; direct SSR of Route B verifies dyn-l2=861!)
+          const ssrB = await timedFetch(`${base}${routeBPath}`);
+          assert(
+            ssrB.status === 200 &&
+              ssrB.body.includes("<title>Cube Route B v100</title>") &&
+              ssrB.body.includes("dyn-v861") &&
+              ssrB.body.includes("hole-b-v862") &&
+              ssrB.body.includes("l1-meta-v100") &&
+              !ssrB.body.includes("l1-meta-v999"),
+            "Direct SSR of Route B did not reflect dynamic L2 v861 + hole v862 while preserving frozen L1 v100"
+          );
+
+          await page.click('[data-testid="nav-mc-route-b"]');
+          await waitForText(page, "#cube-mc-route-b-shell-seq", "100");
+          await waitForText(page, "#cube-mc-route-b-hole-seq", "862");
+          await waitForText(page, "#cube-mc-l1-shell-seq", "100");
+          assert((await readText(page, "#cube-mc-l1-probe-mount")) === l1Mount, "L1 probe unmounted on Route A -> Route B");
+          assert((await readText(page, "#cube-mc-l1-probe-count")) === "1", "L1 probe state lost on Route A -> Route B");
+
+          const snapB = await inspectHeadAndStyles([
+            "#cube-mc-l1-shell",
+            "#cube-mc-l2-dyn",
+            "#cube-mc-route-b-shell",
+            "#cube-mc-route-b-hole",
+          ]);
+          assert(snapB.documentTitle === "Cube Route B v100", `Route B document.title expected "Cube Route B v100", got "${snapB.documentTitle}"`);
+          assert(snapB.titles.length === 1, `Route B expected single <title> node after soft-nav, found ${snapB.titles.length}: ${JSON.stringify(snapB.titles)}`);
+          assert(snapB.descs.length === 1 && snapB.descs[0] === "Desc B v100", `Route B description leaked or stale: ${JSON.stringify(snapB.descs)}`);
+          assert(snapB.canonicals.length === 1 && snapB.canonicals[0].endsWith("/route-b"), `Route B canonical leaked or stale: ${JSON.stringify(snapB.canonicals)}`);
+          assert(snapB.l1Metas.includes("l1-meta-v100") && !snapB.l1Metas.includes("l1-meta-v999"), `Route B L1 meta did not stay frozen at v100: ${JSON.stringify(snapB.l1Metas)}`);
+          assert(snapB.holeMetas.includes("hole-b-v862") && !snapB.holeMetas.includes("hole-a-v100"), `Route B hole meta leaked Route A: ${JSON.stringify(snapB.holeMetas)}`);
+          assert(snapB.pageSlotMetas.length === 0, `Route B leaked Route A's x-cube-page-slot meta: ${JSON.stringify(snapB.pageSlotMetas)}`);
+          assert(snapB.styles["#cube-mc-route-b-shell"] === "rgb(74, 34, 24)", `Route B shell CSS Module RGB mismatch: ${snapB.styles["#cube-mc-route-b-shell"]}`);
+          assert(snapB.styles["#cube-mc-route-b-hole"] === "rgb(68, 52, 20)", `Route B hole CSS Module RGB mismatch: ${snapB.styles["#cube-mc-route-b-hole"]}`);
+
+          // Browser Back -> restores Route A head + CSS Modules cleanly
+          await page.goBack({ waitUntil: "networkidle" });
+          await page.waitForFunction(() => document.title === "Cube Route A v100", { timeout: 12_000 });
+          await waitForText(page, "#cube-mc-route-a-shell-seq", "100");
+          const snapBackA = await inspectHeadAndStyles(["#cube-mc-route-a-shell", "#cube-mc-route-a-hole"]);
+          assert(snapBackA.titles.length === 1 && snapBackA.descs.length === 1 && snapBackA.descs[0] === "Desc A v100", `Back->Route A head mismatch: ${JSON.stringify(snapBackA)}`);
+          assert(snapBackA.canonicals.length === 1 && snapBackA.canonicals[0].endsWith("/route-a"), `Back->Route A canonical mismatch: ${JSON.stringify(snapBackA.canonicals)}`);
+          assert(snapBackA.styles["#cube-mc-route-a-shell"] === "rgb(24, 52, 74)", `Back->Route A shell RGB mismatch`);
+          assert(snapBackA.styles["#cube-mc-route-a-hole"] === "rgb(32, 64, 44)", `Back->Route A hole RGB mismatch`);
+          assert((await readText(page, "#cube-mc-l1-probe-mount")) === l1Mount, "L1 probe unmounted on Back");
+
+          // Browser Forward -> restores Route B head + CSS Modules cleanly
+          await page.goForward({ waitUntil: "networkidle" });
+          await page.waitForFunction(() => document.title === "Cube Route B v100", { timeout: 12_000 });
+          await waitForText(page, "#cube-mc-route-b-shell-seq", "100");
+          const snapFwdB = await inspectHeadAndStyles(["#cube-mc-route-b-shell"]);
+          assert(snapFwdB.titles.length === 1 && snapFwdB.descs[0] === "Desc B v100", `Forward->Route B head mismatch: ${JSON.stringify(snapFwdB)}`);
+          assert(snapFwdB.styles["#cube-mc-route-b-shell"] === "rgb(74, 34, 24)", `Forward->Route B shell RGB mismatch`);
+
+          // Return Back to Route A for live slot refresh & revalidatePage tests
+          await page.goBack({ waitUntil: "networkidle" });
+          await page.waitForFunction(() => document.title === "Cube Route A v100", { timeout: 12_000 });
+          await waitForText(page, "#cube-mc-route-a-shell-seq", "100");
+
+          // 4. Live refreshSlot & revalidateTag updating <meta> in <head> + toggling CSS Module RGB (even -> odd) + F5 persistence
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeMcL1ShellSeq: 999,
+              cubeMcRouteAShellSeq: 999,
+              cubeMcL1SlotSeq: 863,
+              cubeMcRouteAPageSlotSeq: 865,
+            });
+            await window.__BENCH_RIGOROUS__.refreshSlot("cube-mc-l1-slot", true);
+            await window.__BENCH_RIGOROUS__.revalidateTag("mc-page-slot");
+            await window.__BENCH_RIGOROUS__.refreshSlot("cube-mc-page-slot", true);
+          });
+
+          await waitForText(page, "#cube-mc-l1-slot-seq", "863");
+          await waitForText(page, "#cube-mc-page-slot-seq", "865");
+          await waitForText(page, "#cube-mc-l1-shell-seq", "100");
+          await waitForText(page, "#cube-mc-route-a-shell-seq", "100");
+
+          const snapSlotLive = await inspectHeadAndStyles(["#cube-mc-l1-slot-box", "#cube-mc-page-slot-box"]);
+          assert(snapSlotLive.slotMetas.includes("slot-v863"), `Live L1 slot refresh did not update x-cube-slot meta: ${JSON.stringify(snapSlotLive.slotMetas)}`);
+          assert(snapSlotLive.pageSlotMetas.includes("page-slot-v865"), `Live page slot refresh did not update x-cube-page-slot meta: ${JSON.stringify(snapSlotLive.pageSlotMetas)}`);
+          assert(snapSlotLive.l1Metas.includes("l1-meta-v100") && !snapSlotLive.l1Metas.includes("l1-meta-v999"), `Poisoned L1 meta mutated during slot refresh: ${JSON.stringify(snapSlotLive.l1Metas)}`);
+          assert(snapSlotLive.styles["#cube-mc-l1-slot-box"] === "rgb(88, 36, 16)", `L1 slotOdd CSS Module RGB mismatch after live refresh: ${snapSlotLive.styles["#cube-mc-l1-slot-box"]}`);
+          assert(snapSlotLive.styles["#cube-mc-page-slot-box"] === "rgb(92, 22, 62)", `Page slotOdd CSS Module RGB mismatch after live refresh: ${snapSlotLive.styles["#cube-mc-page-slot-box"]}`);
+
+          // Hard F5 reload must persist updated slot metadata & odd CSS Module RGB while static shells stay frozen at 100
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-mc-l1-slot-seq", "863");
+          await waitForText(page, "#cube-mc-page-slot-seq", "865");
+          await waitForText(page, "#cube-mc-l1-shell-seq", "100");
+          await waitForText(page, "#cube-mc-route-a-shell-seq", "100");
+          const snapSlotF5 = await inspectHeadAndStyles(["#cube-mc-l1-slot-box", "#cube-mc-page-slot-box"]);
+          assert(snapSlotF5.slotMetas.includes("slot-v863") && snapSlotF5.pageSlotMetas.includes("page-slot-v865"), `Slot metas did not persist after F5: ${JSON.stringify(snapSlotF5)}`);
+          assert(snapSlotF5.styles["#cube-mc-l1-slot-box"] === "rgb(88, 36, 16)", `L1 slotOdd RGB lost after F5: ${snapSlotF5.styles["#cube-mc-l1-slot-box"]}`);
+          assert(snapSlotF5.styles["#cube-mc-page-slot-box"] === "rgb(92, 22, 62)", `Page slotOdd RGB lost after F5: ${snapSlotF5.styles["#cube-mc-page-slot-box"]}`);
+
+          // 5. Surgical revalidatePage(Route A) -> updates <title> & <meta description> to V2 while poisoned L1 stays V1
+          await page.evaluate(async (a) => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeMcL1ShellSeq: 999,
+              cubeMcRouteAShellSeq: 866,
+            });
+            await window.__BENCH_RIGOROUS__.revalidatePage(a);
+          }, routeAPath);
+
+          const ssrAV2 = await timedFetch(`${base}${routeAPath}`);
+          assert(
+            ssrAV2.status === 200 &&
+              ssrAV2.body.includes("<title>Cube Route A v866</title>") &&
+              ssrAV2.body.includes("Desc A v866") &&
+              ssrAV2.body.includes("l1-meta-v100") &&
+              !ssrAV2.body.includes("l1-meta-v999"),
+            "Surgical revalidatePage(Route A) SSR did not update Route A metadata to v866 while preserving frozen L1 v100"
+          );
+
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-mc-route-a-shell-seq", "866");
+          await waitForText(page, "#cube-mc-l1-shell-seq", "100");
+          const snapAV2 = await inspectHeadAndStyles(["#cube-mc-route-a-shell", "#cube-mc-l1-shell"]);
+          assert(snapAV2.documentTitle === "Cube Route A v866", `Route A v2 document.title expected "Cube Route A v866", got "${snapAV2.documentTitle}"`);
+          assert(snapAV2.titles.length === 1 && snapAV2.descs.length === 1 && snapAV2.descs[0] === "Desc A v866", `Route A v2 head mismatch: ${JSON.stringify(snapAV2)}`);
+          assert(snapAV2.l1Metas.includes("l1-meta-v100") && !snapAV2.l1Metas.includes("l1-meta-v999"), `Route A v2 mutated frozen L1 meta: ${JSON.stringify(snapAV2.l1Metas)}`);
+
+          guards.assertClean("cube-86-meta-css-ppr");
+
+          // Restore clean state
+          await page.evaluate(async ({ a, b }) => {
+            await window.__BENCH_RIGOROUS__.resetState();
+            await window.__BENCH_RIGOROUS__.revalidateLayout("/rigorous/cube/meta-css-ppr");
+            await window.__BENCH_RIGOROUS__.revalidateTag("mc-l1-slot");
+            await window.__BENCH_RIGOROUS__.revalidateTag("mc-page-slot");
+            await window.__BENCH_RIGOROUS__.revalidatePage(a);
+            await window.__BENCH_RIGOROUS__.revalidatePage(b);
+          }, { a: routeAPath, b: routeBPath });
+
+          return "SSR head hoisting + 5-layer CSS Module RGB parity + soft-nav A<->B Back/Forward (0 dupes/leaks) + live refreshSlot/revalidateTag meta+class toggle (+F5) + surgical revalidatePage v2 OK";
+        } finally {
+          await page.close();
+        }
+      })
+    );
     } finally {
       await browser.close();
     }

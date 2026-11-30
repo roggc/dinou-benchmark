@@ -1,0 +1,14 @@
+.l1Shell {
+  background-color: rgb(18, 34, 52);
+  border: 2px solid rgb(56, 189, 248);
+  padding: 14px;
+  border-radius: 8px;
+}
+
+.l2Dyn {
+  background-color: rgb(42, 26, 58);
+  border: 2px solid rgb(192, 132, 252);
+  padding: 12px;
+  margin-top: 10px;
+  border-radius: 6px;
+}
