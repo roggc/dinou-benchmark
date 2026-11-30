@@ -1927,6 +1927,22 @@ export async function getZ99OpsShellState() {
   return { marker: "Z99_PPR_SHELL_START", pad: "Z99_PAD_CHUNK_".repeat(320) };
 }
 
+// #101: React 19 use(promise) PPR shell
+export async function getZ101PprShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("z101-ppr-shell", "page:/rigorous/z/use-promise/ppr");
+  return { z101PprShellSeq: getRigorousState().z101PprShellSeq };
+}
+
+// #102: React.lazy() PPR shell
+export async function getZ102PprShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("z102-ppr-shell", "page:/rigorous/z/lazy-split/ppr");
+  return { z102PprShellSeq: getRigorousState().z102PprShellSeq };
+}
+
 export async function warmNextUseCacheBaseline() {
   await Promise.all([
     getHsL1LayoutState(),
@@ -2167,5 +2183,7 @@ export async function warmNextUseCacheBaseline() {
     getZ93SharedCatalogState(),
     getZ96CompilerSlotState(),
     getZ99OpsShellState(),
+    getZ101PprShellState(),
+    getZ102PprShellState(),
   ]);
 }

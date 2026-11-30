@@ -1,20 +1,21 @@
 # Future Benchmark & Hardening Test Candidates (`#101–#105`)
 
-This document specifies **5 high-signal, non-redundant production test scenarios** that are **not yet covered** in the completed 100-check verification suite ([`xx-verify-structure.md`](xx-verify-structure.md), Checks `#1–#100`).
+This document tracks the **5 high-signal production test scenarios** identified beyond the original 100-check verification suite ([`xx-verify-structure.md`](xx-verify-structure.md)).
 
-They are recorded here as a ready-to-execute blueprint for future releases (e.g., **Dinou `10.1+`** or a future benchmark expansion / `dinou-e2e` hardening cycle), keeping the `10.0.10` benchmark cleanly sealed at `#1–#100`.
+- **Implemented & Verified for `10.0.10` (`#101–#103`):** `#101` (`use(promise)` Server → Client streaming — uncovered and fixed a real Dinou PPR `#419` bug in `ppr-runtime.js`), `#102` (`React.lazy()` code-splitting), and `#103` (Middleware/Plugin Auth Gate across Direct SSR, soft `<Link>`, `<Link prefetch>`, `Set-Cookie`, and Server Action replay). Both Dinou `10.0.10-rc` and Next.js `16.4.6` pass `3 / 3`.
+- **Remaining Future Backlog (`10.1+`):** Middleware transparent URL `rewrite()` (second half of Scenario 3), Scenario 4 (`#104` Deployment Skew, Flight/multipart fuzzing & SSE abort), and Scenario 5 (`#105` Strict per-request CSP `nonce`).
 
 ---
 
 ## Executive Overview
 
-| Proposed # | Working Check ID | Priority / ROI | Scope | Primary Subsystems Tested | Key Prerequisite |
-|---:|---|---|---|---|---|
-| **`#101`** | `rigorous-future-101-use-promise` | **High** | `1:1 Parity` | React 19 `use(promise)` Server → Client Flight promise streaming, PPR holes, soft-nav, error rejection | None — ready to implement immediately on both frameworks |
-| **`#102`** | `rigorous-future-102-react-lazy` | **High** | `1:1 Parity` | `React.lazy()` + dynamic `import()` code-splitting under SSR streaming, PPR, hydration & cold soft-nav | None — ready to implement immediately on both frameworks |
-| **`#103`** | `rigorous-future-103-mw-auth-rewrite` | **High** | `1:1 Parity` | `onRequest` plugin / `proxy.ts` Auth Gate (`302`/`401` across SSR, soft-nav & SF) + transparent URL `rewrite()` | Verify exact Dinou `onRequest` rewrite API semantics before fixture wiring |
-| **`#104`** | `rigorous-future-104-skew-fuzz-sse` | **Medium-High** | `1:1 Parity` | Deployment skew (stale Server Action ID), malformed Flight/multipart fuzzing, and streaming SSE (`ReadableStream`) abort cleanup | None — ready to implement immediately on both frameworks |
-| **`#105`** | `rigorous-future-105-strict-csp-nonce` | **Medium (Enterprise)** | `1:1 Parity` | Per-request `Content-Security-Policy` (`script-src 'nonce-...'`, no `'unsafe-inline'`) across SSR, RSC Flight & PPR streaming scripts | **Feature-gated:** requires framework-level per-request CSP `nonce` propagation onto inline RSC/PPR `<script>` tags (target `Dinou 10.1+`) |
+| Proposed # | Working Check ID | Status | Priority / ROI | Scope | Primary Subsystems Tested | Key Prerequisite |
+|---:|---|---|---|---|---|---|
+| **`#101`** | `rigorous-z-101-use-promise` | **Implemented & Verified (`Dinou PASS`, `Next.js PASS`)** | **High** | `1:1 Parity` | React 19 `use(promise)` Server → Client Flight promise streaming, PPR holes, soft-nav, error rejection | Completed (`10.0.10`) — caught & fixed `ppr-runtime.js` `waitForAll: true` bug |
+| **`#102`** | `rigorous-z-102-react-lazy` | **Implemented & Verified (`Dinou PASS`, `Next.js PASS`)** | **High** | `1:1 Parity` | `React.lazy()` + dynamic `import()` code-splitting under SSR streaming, PPR, hydration & cold soft-nav | Completed (`10.0.10`) |
+| **`#103`** | `rigorous-z-103-mw-auth-gate` *(Auth Gate done; `rewrite()` deferred)* | **Auth Gate Implemented (`Dinou PASS`, `Next.js PASS`) · `rewrite()` Backlog** | **High** | `1:1 Parity` | `onRequest` plugin / `proxy.ts` Auth Gate (`302`/`401` across SSR, soft-nav, `<Link prefetch>` & SF replay) + future transparent URL `rewrite()` | Auth Gate completed (`10.0.10`); `rewrite()` requires adding a `rewrite()` API to Dinou `onRequest` (`10.1+`) |
+| **`#104`** | `rigorous-future-104-skew-fuzz-sse` | **Backlog** | **Medium-High** | `1:1 Parity` | Deployment skew (stale Server Action ID), malformed Flight/multipart fuzzing, and streaming SSE (`ReadableStream`) abort cleanup | Ready whenever scheduled |
+| **`#105`** | `rigorous-future-105-strict-csp-nonce` | **Backlog (Feature-Gated)** | **Medium (Enterprise)** | `1:1 Parity` | Per-request `Content-Security-Policy` (`script-src 'nonce-...'`, no `'unsafe-inline'`) across SSR, RSC Flight & PPR streaming scripts | **Feature-gated:** requires framework-level per-request CSP `nonce` propagation onto inline RSC/PPR `<script>` tags (target `Dinou 10.1+`) |
 
 ---
 

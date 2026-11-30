@@ -3,6 +3,32 @@ import { NextResponse, type NextRequest } from "next/server";
 export function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
 
+  // Series Z (#103): Middleware Auth Gate (Direct SSR, Soft Nav RSC & Server Action POST)
+  if (pathname.startsWith("/rigorous/z/mw-gate/")) {
+    const authCookie = request.cookies.get("z103_auth")?.value ?? "";
+    const isAuthed = authCookie === "valid-session-103";
+
+    if (pathname === "/rigorous/z/mw-gate/api-denied") {
+      if (!isAuthed) {
+        return new NextResponse("Z103_ACCESS_DENIED", { status: 401 });
+      }
+      return NextResponse.json({ ok: true, secret: "Z103_API_SECRET_OK" });
+    }
+
+    if (pathname.startsWith("/rigorous/z/mw-gate/protected") && !isAuthed) {
+      if (request.method === "POST") {
+        return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+      }
+      const loginUrl = new URL("/rigorous/z/mw-gate/login?from=protected", request.url);
+      const res = NextResponse.redirect(loginUrl, 302);
+      res.headers.set("Cache-Control", "no-store, no-cache, must-revalidate");
+      res.cookies.set("z103_gate_reason", "unauth", { path: "/" });
+      return res;
+    }
+
+    return NextResponse.next();
+  }
+
   // Phase 8 (#89): Custom HTTP response headers via Proxy
   const isHeadProbe = request.headers.get("x-cube-head-probe") === "1";
   if (
@@ -49,5 +75,6 @@ export const config = {
     "/rigorous/cube/plugin-ctx/:path*",
     "/rigorous/cube/http-head-headers/:path*",
     "/rigorous/cube/mid-isr-status/:path*",
+    "/rigorous/z/mw-gate/:path*",
   ],
 };

@@ -1,17 +1,20 @@
-# Next.js 16.4.6 (`cacheComponents: true`, `reactCompiler: true`) — Complete Benchmark Failure Analysis (`#1–#100`)
+# Next.js 16.4.6 (`cacheComponents: true`, `reactCompiler: true`) — Complete Benchmark Failure Analysis (`#1–#103`)
 
-This technical report documents the concrete, code-verified root causes behind every check that fails on **Next.js `16.4.6`** (`cacheComponents: true`, `reactCompiler: true`) across the complete **100-check (`#1–#100`)** Dinou vs. Next.js 3D Caching Cube & Series Z verification suite ([`scripts/verify.mjs`](scripts/verify.mjs)).
+This technical report documents the concrete, code-verified root causes behind every check that fails on **Next.js `16.4.6`** (`cacheComponents: true`, `reactCompiler: true`) across the complete **103-check (`#1–#103`)** Dinou vs. Next.js 3D Caching Cube & Series Z verification suite ([`scripts/verify.mjs`](scripts/verify.mjs)).
 
 ---
 
-## Executive Scorecard (`#1–#100`)
+## Executive Scorecard (`#1–#103`)
 
 | Metric | Dinou `10.0.10-rc` | Next.js `16.4.6` |
 |---|---|---|
-| **Full Suite (`#1–#100`)** | **100 / 100 PASS** | **66 / 100 deterministic PASS · 34 / 100 deterministic FAIL** |
-| **`1:1 Parity` Checks (`95` total)** | **95 / 95 PASS** | **66 / 95 PASS · 29 / 95 FAIL** |
+| **Full Suite (`#1–#103`)** | **103 / 103 PASS** | **69 / 103 deterministic PASS · 34 / 103 deterministic FAIL** |
+| **`1:1 Parity` Checks (`98` total)** | **98 / 98 PASS** | **69 / 98 PASS · 29 / 98 FAIL** |
 | **`Dinou-Core` Scope Checks (`5` total: `#63, #68, #74, #78, #98`)** | **5 / 5 PASS** | **0 / 5 PASS · 5 / 5 FAIL** *(out-of-core capabilities)* |
 | **Unique Singular Root Causes Explaining All `34` Failures** | `0` | **`15` unique root causes** (`12` `1:1 Parity` + `3` `Dinou-Core`) |
+
+> **Pre-`10.0.10` Extension Note (`#101–#103`):**
+> All three newly added `1:1 Parity` checks — `#101` (React 19 `use(promise)` streaming), `#102` (`React.lazy()` code-splitting), and `#103` (Middleware Auth Gate) — **PASSED (`3 / 3`) on both Dinou `10.0.10-rc` and Next.js `16.4.6`**, adding zero new failures to Next.js. (Running `#101` uncovered and fixed a real Dinou `10.0.10-rc` PPR hydration `#419` bug in `ppr-runtime.js`, documented in [`xx-changelog-10.0.10.md`](xx-changelog-10.0.10.md).)
 
 > **Methodology & Transient Timing Note (`Check #11`):**
 > During the uninterrupted 100-check run (`node scripts/verify.mjs --only=next --skip-build --checks=1-100`), Next.js `16.4.6` recorded `65/100 PASS` because `#11` (`ppr: static shell in first chunk`) experienced a one-off cold-JIT first-hit spike of `185.3 ms` against the `150 ms` threshold (immediately followed by `#12` streaming the same shell in `4.54 ms`). A targeted re-run (`--checks=11,12`) confirmed `#11` passes cleanly in **`36.91 ms`** (`#12` shell in `3.93 ms`). Accordingly, `#11` is classified as a **PASS** (transient cold-JIT jitter) and excluded from the `34` deterministic failures analyzed below.

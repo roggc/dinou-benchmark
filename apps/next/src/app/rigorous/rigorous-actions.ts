@@ -555,6 +555,10 @@ const RESET_TAGS = [
   "page:/rigorous/cube/edge-races/react-cache-pure",
   "er-rc-slot-tag",
   "slot:cube-er-rc-slot",
+  "z101-ppr-shell",
+  "page:/rigorous/z/use-promise/ppr",
+  "z102-ppr-shell",
+  "page:/rigorous/z/lazy-split/ppr",
 ];
 
 export async function rigorousGetState(): Promise<RigorousState> {

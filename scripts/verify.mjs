@@ -11066,6 +11066,459 @@ for (const fw of frameworks) {
         return `Static ETag (${etag}) -> 304 (0B) / mismatch -> 200 + OPTIONS (${optAsset.status}/${optPage.status}) + error.tsx <title> hoist & Back recovery OK`;
       })
     );
+
+    // =========================================================================
+    // Series Z Extension — Pre-10.0.10 Hardening (#101–#103)
+    // =========================================================================
+
+    // Check 101: React 19 use(promise) Server -> Client Unawaited Promise Streaming
+    checks.push(
+      await check("rigorous-z-101-use-promise: React 19 use(promise) Server->Client streaming across Dynamic SSR, PPR hole, soft-nav & rejected promise isolation", async () => {
+        const ctx = await browser.newContext();
+        const page = await ctx.newPage();
+        const guards = attachStrictPageGuards(page);
+        try {
+          // Warm & reset baseline via hub
+          await page.goto(`${base}/rigorous/z/use-promise/hub`, { waitUntil: "networkidle" });
+          await page.waitForFunction(() => Boolean(window.__BENCH_RIGOROUS__));
+          await page.evaluate(() => window.__BENCH_RIGOROUS__.resetState());
+
+          // 1. Direct Dynamic SSR staggered streaming: fast (20ms) resolves BEFORE slow (450ms) + client interactivity preserved
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              z101PromiseSeq: 1011,
+              z101DelayMs: 450,
+              z101ShouldReject: false,
+            });
+          });
+          await page.goto(`${base}/rigorous/z/use-promise/ssr`, { waitUntil: "commit" });
+          await waitForText(page, "#z101-fast-value", "fast:1011");
+          const slowFbVisible = await page.locator("#z101-slow-fb").isVisible();
+          assert(
+            slowFbVisible,
+            "Expected slow use(promise) fallback (#z101-slow-fb) to still be streaming when fast promise resolved"
+          );
+          await page.click("#z101-client-btn");
+          await waitForText(page, "#z101-client-count", "1");
+          await waitForText(page, "#z101-slow-value", "slow:1011");
+          assert((await readText(page, "#z101-client-count")) === "1", "Client state lost when slow use(promise) resolved");
+          guards.assertClean("z101-ssr");
+
+          // 2. Pure PPR dynamic hole -> Client use(promise) (static shell stays frozen at 100)
+          await page.goto(`${base}/rigorous/z/use-promise/ppr`, { waitUntil: "networkidle" });
+          await waitForText(page, "#z101-ppr-shell-seq", "shell:100");
+          await ctx.addCookies([{ name: "z101_user", value: "orion", url: base }]);
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              z101PprShellSeq: 999,
+              z101PromiseSeq: 1012,
+            });
+          });
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#z101-ppr-shell-seq", "shell:100");
+          await waitForText(page, "#z101-ppr-promise-val", "ppr:orion:1012");
+          await page.click("#z101-ppr-client-btn");
+          await waitForText(page, "#z101-ppr-client-count", "1");
+          guards.assertClean("z101-ppr");
+
+          // 3. Soft <Link> navigation from /hub -> /ssr preserving layout client state
+          await page.goto(`${base}/rigorous/z/use-promise/hub`, { waitUntil: "networkidle" });
+          await page.click("#z101-layout-btn");
+          await waitForText(page, "#z101-layout-count", "1");
+          const layoutMount = await readText(page, "#z101-layout-mount");
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              z101PromiseSeq: 1013,
+              z101DelayMs: 120,
+              z101ShouldReject: false,
+            });
+          });
+          await page.click("#link-z101-ssr");
+          await waitForText(page, "#z101-fast-value", "fast:1013");
+          await waitForText(page, "#z101-slow-value", "slow:1013");
+          assert((await readText(page, "#z101-layout-mount")) === layoutMount, "Layout remounted on soft-nav to use(promise) route");
+          assert((await readText(page, "#z101-layout-count")) === "1", "Layout state lost on soft-nav");
+          guards.assertClean("z101-soft-nav");
+
+          // 4. Rejected Server Promise isolation + production error redaction + recovery
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              z101PromiseSeq: 1014,
+              z101DelayMs: 60,
+              z101ShouldReject: true,
+            });
+          });
+          const rawRejectRes = await timedFetch(`${base}/rigorous/z/use-promise/ssr`);
+          assert(
+            !rawRejectRes.body.includes("Z101_SECRET_PROMISE_STACK_CANARY"),
+            "Rejected Server Promise leaked raw secret error text into production SSR HTML"
+          );
+
+          const errPage = await ctx.newPage();
+          const errGuards = attachStrictPageGuards(errPage, { allowErrorBoundary: true });
+          try {
+            await errPage.goto(`${base}/rigorous/z/use-promise/ssr`, { waitUntil: "networkidle" });
+            await waitForText(errPage, "#z101-fast-value", "fast:1014");
+            const slowContainerText = await readText(errPage, "#z101-slow-container");
+            assert(
+              /Isolated Hole Error|Error/i.test(slowContainerText),
+              `Rejected Server Promise was not caught cleanly in ErrorBoundary (got: "${slowContainerText}")`
+            );
+            assert(
+              !slowContainerText.includes("Z101_SECRET_PROMISE_STACK_CANARY"),
+              "Rejected Server Promise leaked raw error message in browser ErrorBoundary"
+            );
+            errGuards.assertClean("z101-rejected");
+          } finally {
+            await errPage.close();
+          }
+
+          // Recovery with clean guards
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              z101PromiseSeq: 1015,
+              z101DelayMs: 30,
+              z101ShouldReject: false,
+            });
+          });
+          await page.goto(`${base}/rigorous/z/use-promise/ssr`, { waitUntil: "networkidle" });
+          await waitForText(page, "#z101-fast-value", "fast:1015");
+          await waitForText(page, "#z101-slow-value", "slow:1015");
+          guards.assertClean("z101-recovery");
+
+          await page.evaluate(() => window.__BENCH_RIGOROUS__.resetState());
+          return "staggered SSR use(promise) (fast<slow + live client clicks) + PPR hole (shell=100, orion:1012) + soft-nav (L1 intact) + rejected promise redacted & recovered OK";
+        } finally {
+          await ctx.close();
+        }
+      })
+    );
+
+    // Check 102: React.lazy() & Dynamic import() Code-Splitting Under SSR, PPR & Cold Soft-Nav
+    checks.push(
+      await check("rigorous-z-102-react-lazy: React.lazy() split chunks, SSR/PPR hydration, cold soft-nav lazy fetch & on-demand modal chunk", async () => {
+        const HEAVY_CANARY = "Z102_HEAVY_LAZY_CHUNK_CANARY_8842";
+        const MODAL_CANARY = "Z102_MODAL_LAZY_CHUNK_CANARY_9917";
+
+        // 1. Verify true build-time code-splitting into distinct JS chunks on disk
+        const chunksRoot = fw.id.startsWith("dinou")
+          ? path.join(cwd, ".dinou", "dist3")
+          : path.join(cwd, ".next", "static", "chunks");
+        const heavyFiles = [];
+        const modalFiles = [];
+        const walkJs = async (dir) => {
+          if (!existsSync(dir)) return;
+          const entries = await readdir(dir, { withFileTypes: true });
+          for (const e of entries) {
+            const full = path.join(dir, e.name);
+            if (e.isDirectory()) {
+              await walkJs(full);
+            } else if (e.name.endsWith(".js") || e.name.endsWith(".mjs")) {
+              const code = await readFile(full, "utf8");
+              if (code.includes(HEAVY_CANARY)) heavyFiles.push(e.name);
+              if (code.includes(MODAL_CANARY)) modalFiles.push(e.name);
+            }
+          }
+        };
+        await walkJs(chunksRoot);
+        assert(heavyFiles.length >= 1, `Heavy lazy canary missing from client chunks in ${chunksRoot}`);
+        assert(modalFiles.length >= 1, `Modal lazy canary missing from client chunks in ${chunksRoot}`);
+        const sharedChunk = heavyFiles.find((f) => modalFiles.includes(f));
+        assert(
+          !sharedChunk,
+          `Expected heavy & modal React.lazy() modules to split into distinct chunks, but both appeared in ${sharedChunk}`
+        );
+
+        // 2. Direct SSR + hydration + zero failed JS requests
+        const ssrCtx = await browser.newContext();
+        const ssrPage = await ssrCtx.newPage();
+        const ssrGuards = attachStrictPageGuards(ssrPage);
+        const failedJsReqs = [];
+        ssrPage.on("response", (res) => {
+          if (res.url().endsWith(".js") && res.status() >= 400) {
+            failedJsReqs.push(`${res.status()} ${res.url()}`);
+          }
+        });
+        try {
+          await ssrPage.goto(`${base}/rigorous/z/lazy-split/hub`, { waitUntil: "networkidle" });
+          await ssrPage.waitForFunction(() => Boolean(window.__BENCH_RIGOROUS__));
+          await ssrPage.evaluate(() => window.__BENCH_RIGOROUS__.resetState());
+
+          await ssrPage.goto(`${base}/rigorous/z/lazy-split/ssr`, { waitUntil: "networkidle" });
+          await waitForText(ssrPage, "#z102-heavy-token", "ssr:100");
+          await ssrPage.click("#z102-heavy-btn");
+          await waitForText(ssrPage, "#z102-heavy-count", "1");
+          assert(failedJsReqs.length === 0, `Failed JS asset requests on SSR lazy load: ${failedJsReqs.join(", ")}`);
+          ssrGuards.assertClean("z102-ssr");
+
+          // 3. Pure PPR + React.lazy() inside dynamic hole (static shell stays frozen at 100)
+          await ssrPage.goto(`${base}/rigorous/z/lazy-split/ppr`, { waitUntil: "networkidle" });
+          await waitForText(ssrPage, "#z102-ppr-shell-seq", "shell:100");
+          await ssrCtx.addCookies([{ name: "z102_user", value: "lyra", url: base }]);
+          await ssrPage.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              z102PprShellSeq: 999,
+              z102Seq: 1021,
+            });
+          });
+          await ssrPage.reload({ waitUntil: "networkidle" });
+          await waitForText(ssrPage, "#z102-ppr-shell-seq", "shell:100");
+          await waitForText(ssrPage, "#z102-heavy-token", "ppr:lyra:1021");
+          await ssrPage.click("#z102-heavy-btn");
+          await waitForText(ssrPage, "#z102-heavy-count", "1");
+          ssrGuards.assertClean("z102-ppr");
+        } finally {
+          await ssrCtx.close();
+        }
+
+        // 4. Cold soft <Link> nav from /hub -> /ssr + on-demand lazy modal click
+        const navCtx = await browser.newContext();
+        const navPage = await navCtx.newPage();
+        const navGuards = attachStrictPageGuards(navPage);
+        let sawHeavyOnHub = false;
+        let sawModalBeforeClick = false;
+        let sawHeavyOnNav = false;
+        let sawModalOnClick = false;
+        let phase = "hub";
+        navPage.on("response", async (res) => {
+          const url = res.url();
+          if (!url.endsWith(".js") && !url.endsWith(".mjs")) return;
+          if (res.status() !== 200) return;
+          try {
+            const txt = await res.text();
+            if (txt.includes(HEAVY_CANARY)) {
+              if (phase === "hub") sawHeavyOnHub = true;
+              else sawHeavyOnNav = true;
+            }
+            if (txt.includes(MODAL_CANARY)) {
+              if (phase !== "modal") sawModalBeforeClick = true;
+              else sawModalOnClick = true;
+            }
+          } catch {}
+        });
+        try {
+          await navPage.goto(`${base}/rigorous/z/lazy-split/hub`, { waitUntil: "networkidle" });
+          await navPage.waitForFunction(() => Boolean(window.__BENCH_RIGOROUS__));
+          assert(!sawHeavyOnHub, "Heavy React.lazy() chunk was eagerly downloaded on /hub!");
+          assert(!sawModalBeforeClick, "Modal React.lazy() chunk was eagerly downloaded on /hub!");
+
+          await navPage.click("#z102-layout-btn");
+          await waitForText(navPage, "#z102-layout-count", "1");
+          const layoutMount = await readText(navPage, "#z102-layout-mount");
+
+          await navPage.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({ z102Seq: 1022 });
+          });
+
+          phase = "ssr-nav";
+          await navPage.click("#link-z102-ssr");
+          await waitForText(navPage, "#z102-heavy-token", "ssr:1022");
+          await navPage.click("#z102-heavy-btn");
+          await waitForText(navPage, "#z102-heavy-count", "1");
+          assert(sawHeavyOnNav, "Heavy React.lazy() chunk was not fetched on demand during cold soft-nav");
+          assert(!sawModalBeforeClick, "Modal React.lazy() chunk was fetched before clicking Open Lazy Modal");
+          assert((await readText(navPage, "#z102-layout-mount")) === layoutMount, "Layout remounted on lazy soft-nav");
+          assert((await readText(navPage, "#z102-layout-count")) === "1", "Layout state lost on lazy soft-nav");
+
+          phase = "modal";
+          await navPage.click("#z102-open-modal");
+          await waitForText(navPage, "#z102-modal-label", "Modal Chunk Loaded");
+          await navPage.click("#z102-modal-btn");
+          await waitForText(navPage, "#z102-modal-count", "1");
+          assert(sawModalOnClick, "Modal React.lazy() chunk was not fetched on demand upon clicking Open Lazy Modal");
+          navGuards.assertClean("z102-soft-nav");
+
+          await navPage.evaluate(() => window.__BENCH_RIGOROUS__.resetState());
+          return `distinct chunks (${heavyFiles[0]} / ${modalFiles[0]}) + SSR/PPR hydration (0 errors) + cold soft-nav & on-demand modal fetch OK`;
+        } finally {
+          await navCtx.close();
+        }
+      })
+    );
+
+    // Check 103: Middleware / Plugin Auth Gate (Direct SSR, Soft <Link>, <Link prefetch>, Set-Cookie & Server Action Replay)
+    checks.push(
+      await check("rigorous-z-103-mw-auth-gate: middleware auth gate across Direct SSR, soft <Link> (0 RSC leak + Set-Cookie), prefetch-before-login & SF replay block", async () => {
+        const SECRET_CANARY = "Z103_PROTECTED_SECRET_CANARY_7741";
+
+        // 1. Direct SSR & API auth gate (unauthenticated vs authenticated)
+        const unauthSsr = await fetch(`${base}/rigorous/z/mw-gate/protected`, { redirect: "manual" });
+        const unauthBody = await unauthSsr.text();
+        const unauthLoc = unauthSsr.headers.get("location") || "";
+        const unauthSetCookie =
+          typeof unauthSsr.headers.getSetCookie === "function"
+            ? unauthSsr.headers.getSetCookie().join("; ")
+            : unauthSsr.headers.get("set-cookie") || "";
+        assert(
+          unauthSsr.status === 302 || unauthSsr.status === 307,
+          `Unauthenticated Direct SSR expected 302/307, got ${unauthSsr.status}`
+        );
+        assert(
+          unauthLoc.includes("/rigorous/z/mw-gate/login?from=protected"),
+          `Direct SSR redirect Location mismatch: "${unauthLoc}"`
+        );
+        assert(
+          unauthSetCookie.includes("z103_gate_reason=unauth"),
+          `Direct SSR redirect missing Set-Cookie z103_gate_reason=unauth (got: "${unauthSetCookie}")`
+        );
+        assert(!unauthBody.includes(SECRET_CANARY), "Unauthenticated Direct SSR leaked protected secret in redirect body!");
+
+        const unauthApi = await timedFetch(`${base}/rigorous/z/mw-gate/api-denied`);
+        assert(
+          unauthApi.status === 401 && unauthApi.body.includes("Z103_ACCESS_DENIED"),
+          `Unauthenticated /api-denied expected 401 + Z103_ACCESS_DENIED, got ${unauthApi.status}`
+        );
+
+        const authSsr = await timedFetch(`${base}/rigorous/z/mw-gate/protected`, {
+          headers: { cookie: "z103_auth=valid-session-103" },
+        });
+        assert(
+          authSsr.status === 200 && authSsr.body.includes(SECRET_CANARY),
+          `Authenticated Direct SSR expected 200 + secret, got ${authSsr.status}`
+        );
+        const authApi = await timedFetch(`${base}/rigorous/z/mw-gate/api-denied`, {
+          headers: { cookie: "z103_auth=valid-session-103" },
+        });
+        assert(
+          authApi.status === 200 && authApi.body.includes("Z103_API_SECRET_OK"),
+          `Authenticated /api-denied expected 200 + Z103_API_SECRET_OK, got ${authApi.status}`
+        );
+
+        // 2. Soft <Link> navigation auth gate: zero RSC secret leak + lands on /login?from=protected + Set-Cookie applied
+        const gateCtx = await browser.newContext();
+        const gatePage = await gateCtx.newPage();
+        const gateGuards = attachStrictPageGuards(gatePage);
+        const leakedResponses = [];
+        gatePage.on("response", async (res) => {
+          try {
+            const ct = (res.headers()["content-type"] || "").toLowerCase();
+            if (ct.includes("javascript") || ct.includes("css") || ct.includes("image")) return;
+            const txt = await res.text();
+            if (txt.includes(SECRET_CANARY)) {
+              leakedResponses.push(`${res.status()} ${res.url()}`);
+            }
+          } catch {}
+        });
+        try {
+          await gatePage.goto(`${base}/rigorous/z/mw-gate/public`, { waitUntil: "networkidle" });
+          await gatePage.waitForFunction(() => Boolean(window.__BENCH_RIGOROUS__));
+          await gatePage.evaluate(() => window.__BENCH_RIGOROUS__.resetState());
+
+          await Promise.all([
+            gatePage.waitForURL(/\/rigorous\/z\/mw-gate\/login/, { timeout: 12_000 }),
+            gatePage.click("#link-z103-protected"),
+          ]);
+          await waitForText(gatePage, "#z103-login-from", "protected");
+          assert(
+            leakedResponses.length === 0,
+            `Unauthenticated soft <Link> leaked protected secret in responses: ${leakedResponses.join(", ")}`
+          );
+          const gateCookies = await gatePage.evaluate(() => document.cookie);
+          assert(
+            gateCookies.includes("z103_gate_reason=unauth"),
+            `Soft <Link> middleware redirect did not apply Set-Cookie z103_gate_reason=unauth (got: "${gateCookies}")`
+          );
+          gateGuards.assertClean("z103-soft-gate");
+        } finally {
+          await gateCtx.close();
+        }
+
+        // 3. Prefetch-before-login poisoning guard + authenticated Server Action + unauthenticated replay block
+        const prefCtx = await browser.newContext();
+        const prefPage = await prefCtx.newPage();
+        const prefGuards = attachStrictPageGuards(prefPage);
+        let leakedDuringPrefetch = false;
+        let allowSecretNow = false;
+        prefPage.on("response", async (res) => {
+          if (allowSecretNow) return;
+          try {
+            const ct = (res.headers()["content-type"] || "").toLowerCase();
+            if (ct.includes("javascript") || ct.includes("css") || ct.includes("image")) return;
+            const txt = await res.text();
+            if (txt.includes(SECRET_CANARY)) leakedDuringPrefetch = true;
+          } catch {}
+        });
+        try {
+          await prefPage.goto(`${base}/rigorous/z/mw-gate/public`, { waitUntil: "networkidle" });
+          // Trigger prefetch while unauthenticated
+          await prefPage.hover("#link-z103-protected-prefetch");
+          await delayMs(400);
+          assert(!leakedDuringPrefetch, "Protected secret leaked during unauthenticated <Link prefetch>!");
+
+          // Sign in via Server Action on /login
+          await prefPage.click("#link-z103-login");
+          await prefPage.waitForSelector("#z103-login-view", { timeout: 10_000 });
+          await prefPage.click("#btn-z103-login");
+          await waitForText(prefPage, "#z103-login-status", "signed-in");
+
+          // Return to /public and click the previously prefetched link -> MUST enter /protected cleanly!
+          allowSecretNow = true;
+          await prefPage.click("#link-z103-back-public");
+          await prefPage.waitForSelector("#z103-public-page", { timeout: 10_000 });
+          await Promise.all([
+            prefPage.waitForURL(/\/rigorous\/z\/mw-gate\/protected/, { timeout: 12_000 }),
+            prefPage.click("#link-z103-protected-prefetch"),
+          ]);
+          await waitForText(prefPage, "#z103-protected-secret", SECRET_CANARY);
+
+          // 4. Capture authenticated Server Action POST, confirm mutation 0->1, then replay without auth cookie
+          let capturedAction = null;
+          const onActionReq = (req) => {
+            if (req.method() !== "POST") return;
+            const u = req.url();
+            const hdrs = req.headers();
+            if (u.includes("/____server_function____") || hdrs["next-action"]) {
+              capturedAction = {
+                url: u,
+                headers: { ...hdrs },
+                body: req.postData() ?? "",
+              };
+            }
+          };
+          prefPage.on("request", onActionReq);
+          await prefPage.click("#btn-z103-protected-mutate");
+          await waitForText(prefPage, "#z103-protected-live-count", "1");
+          prefPage.off("request", onActionReq);
+
+          assert(capturedAction, "Failed to capture protected Server Action POST request");
+          const stateAfterAuth = await prefPage.evaluate(() => window.__BENCH_RIGOROUS__.getState());
+          assert(
+            stateAfterAuth.z103ProtectedCount === 1,
+            `Expected z103ProtectedCount === 1 after authenticated action, got ${stateAfterAuth.z103ProtectedCount}`
+          );
+
+          // Replay exact Server Action POST with Cookie stripped (unauthenticated replay!)
+          const replayHeaders = {};
+          for (const [k, v] of Object.entries(capturedAction.headers)) {
+            const lk = k.toLowerCase();
+            if (lk === "cookie" || lk === "content-length" || lk === "host" || lk === "connection") continue;
+            replayHeaders[k] = v;
+          }
+          const replayRes = await fetch(capturedAction.url, {
+            method: "POST",
+            headers: replayHeaders,
+            body: capturedAction.body,
+            redirect: "manual",
+          });
+          await replayRes.text();
+          assert(
+            replayRes.status === 401 || replayRes.status === 403 || replayRes.status === 302 || replayRes.status === 307,
+            `Unauthenticated Server Action replay must be blocked (401/403/302/307), got HTTP ${replayRes.status}`
+          );
+          const stateAfterReplay = await prefPage.evaluate(() => window.__BENCH_RIGOROUS__.getState());
+          assert(
+            stateAfterReplay.z103ProtectedCount === 1,
+            `Unauthenticated Server Action replay mutated protected state! (count=${stateAfterReplay.z103ProtectedCount}, expected 1)`
+          );
+
+          prefGuards.assertClean("z103-prefetch-and-action");
+          await prefPage.evaluate(() => window.__BENCH_RIGOROUS__.resetState());
+          return `Direct SSR 302+Set-Cookie & 401 + soft <Link> 0 RSC leaks + prefetch-before-login clean + unauth SF replay blocked (${replayRes.status}, count=1) OK`;
+        } finally {
+          await prefCtx.close();
+        }
+      })
+    );
     } finally {
       await browser.close();
     }

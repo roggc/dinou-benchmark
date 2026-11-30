@@ -200,5 +200,43 @@ export default {
         }
       },
     },
+    {
+      name: "z103-mw-auth-gate",
+      onRequest(request, rootContext) {
+        const reqUrl = new URL(request.url);
+        const rawPath = reqUrl.pathname;
+        const logicalPath = rootContext?.req?.path || rawPath;
+        const rawCookie = request.headers.get("cookie") || "";
+        const isAuthed = /(?:^|;\s*)z103_auth=valid-session-103(?:;|$)/.test(rawCookie);
+
+        if (logicalPath === "/rigorous/z/mw-gate/api-denied") {
+          if (!isAuthed) {
+            return new Response("Z103_ACCESS_DENIED", { status: 401 });
+          }
+          return Response.json({ ok: true, secret: "Z103_API_SECRET_OK" });
+        }
+
+        if (rawPath === "/____server_function____" && request.method === "POST") {
+          const referer = request.headers.get("referer") || "";
+          let refPath = "";
+          try {
+            refPath = new URL(referer).pathname;
+          } catch {}
+          if (refPath.startsWith("/rigorous/z/mw-gate/protected") && !isAuthed) {
+            return Response.json({ error: "unauthorized" }, { status: 401 });
+          }
+          return;
+        }
+
+        if (logicalPath.startsWith("/rigorous/z/mw-gate/protected") && !isAuthed) {
+          const headers = new Headers({
+            Location: "/rigorous/z/mw-gate/login?from=protected",
+            "Cache-Control": "no-store, no-cache, must-revalidate",
+          });
+          headers.append("Set-Cookie", "z103_gate_reason=unauth; Path=/");
+          return new Response("", { status: 302, headers });
+        }
+      },
+    },
   ],
 };

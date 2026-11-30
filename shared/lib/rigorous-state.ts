@@ -572,6 +572,15 @@ export type RigorousState = {
   z93SfCallCount: number;
   z96CompilerSlotSeq: number;
 
+  // Series Z Extension (#101-#103)
+  z101PromiseSeq: number;
+  z101DelayMs: number;
+  z101ShouldReject: boolean;
+  z101PprShellSeq: number;
+  z102Seq: number;
+  z102PprShellSeq: number;
+  z103ProtectedCount: number;
+
   serverActionPingCount: number;
   [key: string]: any;
 };
@@ -1127,6 +1136,14 @@ export function createDefaultRigorousState(): RigorousState {
     z93PprShellSeq: 100,
     z93SfCallCount: 0,
     z96CompilerSlotSeq: 100,
+
+    z101PromiseSeq: 100,
+    z101DelayMs: 20,
+    z101ShouldReject: false,
+    z101PprShellSeq: 100,
+    z102Seq: 100,
+    z102PprShellSeq: 100,
+    z103ProtectedCount: 0,
 
     serverActionPingCount: 100,
   };
