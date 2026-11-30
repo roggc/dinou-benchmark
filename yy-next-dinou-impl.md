@@ -69,6 +69,7 @@ export async function DELETE(
   - Runs **after** `plugin.onRequest` (so Auth Gate / CORS / rate-limit middleware still protects API routes automatically) and **before** Step 7 Page SSR.
   - **Zero** changes to `client.jsx`, `client-webpack.jsx`, `ppr-runtime.js`, or any 3D Caching Cube logic.
 - **Typegen (`generate-route-types.js`):** Emit typed `RouteHandlerContext<TRoute>` parameter inference for `route.ts` files.
+- **Detailed Implementation Blueprint:** See **[`yy-route-handlers.md`](yy-route-handlers.md)** for exact file/line touchpoints, Step 5.05 ordering vs. progressive `<form action>` POSTs, RFC 9110 `HEAD`/`OPTIONS`/`405` rules, Dev HMR watcher update, and full unit/E2E test plan.
 
 ---
 
