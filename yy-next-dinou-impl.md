@@ -98,6 +98,7 @@ export default async function ProductPage({ params }: PageProps<"/products/[id]"
   2. `ppr-runtime.js` (PPR dynamic hole throwing `notFound()`) → render nearest `not_found.tsx` inside the hole boundary cleanly (preserving `#66` parity) without triggering generic `500` error logging or `error.tsx`.
   3. `ErrorBoundary` / `error.tsx` guards → ensure `notFound()` does not accidentally get swallowed as a `500` crash.
 - **Optional companion helpers:** `forbidden()` (`403`) and `unauthorized()` (`401`) can follow the exact same 10-line pattern if desired, or wait until needed.
+- **Detailed Implementation Blueprint:** See **[`yy-notFound-impl.md`](yy-notFound-impl.md)** for the `dinou/core/not-found.js` sentinel design, exact catch-site map across `get-jsx.js`, `handler.js`, `ppr-runtime.js`, `cache-revalidate.js`, `cache-slot.js`, and `build-static-pages.js`, PPR `noindex` SEO hygiene, and full test plan.
 
 ---
 
@@ -133,6 +134,7 @@ export default {
 - Add a tiny isolated helper `reportDinouError(cfg, error, info)` (~25 lines) wrapped in its own `try/catch` so a faulty telemetry plugin can never break error handling.
 - Invoke `reportDinouError()` from all server error boundaries (SSR, RSC page/layout, PPR hole error fallback, `<DinouCacheSlot>` throw/rollback, Server Functions, API route handlers), skipping benign control-flow sentinels (`$$dinouRedirect`, `$$dinouNotFound`) and benign client disconnect aborts (`AbortError`, `ECONNRESET`, `ERR_STREAM_PREMATURE_CLOSE`).
 - **Zero client-bundle footprint** and **zero risk** to existing `#1–#105` behavior.
+- **Detailed Implementation Blueprint:** See **[`yy-onError-impl.md`](yy-onError-impl.md)** for `dinou/core/error-reporter.js`, `WeakSet` deduplication, Edge `waitUntil`, the 10 audited instrumentation sites, and the critical Check `#91` `$$dinouAutoDigest` redaction safety rule.
 
 ---
 
