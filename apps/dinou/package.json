@@ -4,13 +4,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "dinou dev",
-    "build": "dinou build",
-    "start": "dinou start",
-    "eject": "dinou eject"
+    "dev": "node dinou/cli.js dev",
+    "build": "node dinou/cli.js build",
+    "start": "node dinou/cli.js start",
+    "build:vendors": "node dinou/cli.js build:vendors",
+    "uneject": "node dinou/cli.js uneject"
   },
   "dependencies": {
-    "dinou": "10.0.9",
+    "dinou": "file:./dinou",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
