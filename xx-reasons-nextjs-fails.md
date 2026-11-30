@@ -15,6 +15,8 @@ This living technical log tracks the concrete, verified root causes behind Next.
 | `#89` | `rigorous-cube-89-http-head-headers` | **FAIL** | Next.js overwrites/clobbers custom `Vary: Accept-Language` set in `proxy.ts` + no page-level `res.setHeader()` / `410` status API |
 | `#90` | `rigorous-cube-90-edge-races-slots-cache` | **FAIL** | Nested `not-found.tsx` ignored on unmatched URLs (falls back to global `/_not-found`) + `error.tsx` is Client-only (cannot host Server Component cache slots) |
 | `#91` | `rigorous-z-91-http-security` | **FAIL** | Spoofed `X-Forwarded-Host` & missing-`Origin` `Sec-Fetch-Site: cross-site` CSRF bypasses execute Server Actions (`200 OK`) + Open Redirects (`//`, `/\`) + `500` on `>1MB` body & unsatisfiable `Range` (`416`) |
+| `#94` | `rigorous-z-94-env-secret-isolation` | **FAIL** | Client Component Pass B SSR runs against live Node `process.env`, leaking private secrets into initial SSR HTML (`CANARY_PRIVATE_*`) and causing React `#418` hydration mismatch |
+| `#95` | `rigorous-z-95-router-ux-resilience` | **FAIL** | App Router does not observe/scroll to `#hash` anchors streamed inside async `<Suspense>` boundaries (`scrollY = 0`) + mid-SPA `503` triggers hard MPA reload wiping SPA state |
 
 ---
 
@@ -131,6 +133,44 @@ This living technical log tracks the concrete, verified root causes behind Next.
 1. Sending a `1.25 MB` Server Action payload exceeding Next.js's default `1 MB` `bodySizeLimit` prevents execution (`executed=false`), but returns HTTP **`500`** (with a Flight error digest) instead of RFC 9110 **`413 Payload Too Large`**.
 2. Sending an out-of-bounds `Range: bytes=99999-100000` header on `public/z-range-sample.txt` (100 bytes) returns HTTP **`500 Internal Server Error`** instead of RFC 9110 **`416 Range Not Satisfiable`**. (Valid `Range: bytes=0-9` does return `206`.)
 3. **Contrast with Dinou:** Dinou ignores untrusted `X-Forwarded-Host` unless `security.trustProxy: true` is explicitly configured, blocks `Sec-Fetch-Site: cross-site` even without `Origin`, returns RFC **`413 Payload Too Large`** with `Connection: close` (RFC 9112 §9.6), sanitizes `//`, `/\`, and `javascript:` redirects to `/`, and returns spec-compliant **`206`** and **`416`** responses for byte-range requests.
+
+---
+
+### Check `#94` — `rigorous-z-94-env-secret-isolation` (Series Z, Tanda Z-B: Env & Secret Isolation in Production)
+
+- **Observed Failure Output:**
+  `SECRET LEAKED in SSR HTML (Pass B client SSR leaked Node process.env!): CANARY_PRIVATE_9F8E7D6C`
+- **Relevant Fixtures & Verification Code:**
+  - `apps/next/.env`
+  - `apps/next/src/app/rigorous/z/env-isolation/env-client.tsx`
+  - `apps/next/src/app/rigorous/z/env-isolation/page.tsx`
+  - `scripts/verify.mjs` (Check `#94`)
+
+#### Root Cause — Client Component SSR Evaluates Against Live Node `process.env` (Secret Leak + React `#418`)
+1. Next.js `16.4.6` keeps `.next/static/` browser bundles free of private env vars (and passed all 8 anti-bot `.env` probes and `/rigorous/z/docs/env`).
+2. However, when server-rendering `"use client"` components (`Z94EnvClient`) to HTML during SSR, Next.js executes them against Node.js's live `process.env`. Any direct, destructured, bracket, or aliased `process.env` access to a non-`NEXT_PUBLIC_*` variable evaluates to the **real server secret** (`CANARY_PRIVATE_9F8E7D6C` and `CANARY_SECRET_1A2B3C`), embedding private secrets directly into the SSR HTML response!
+3. When the browser hydrates the same component, client `process.env` returns `undefined`, immediately triggering **`Minified React error #418`** hydration mismatch.
+4. **Contrast with Dinou:** Dinou's Dual-Engine compiles Pass B (`ssr-engine`) with `defineProcessEnvObject: true`, statically replacing `process.env` inside Client Component SSR with ONLY `DINOU_PUBLIC_*` keys — guaranteeing **0 private secret leaks in SSR HTML** and **0 `#418` hydration mismatches** across direct, destructured, bracket, and aliased reads, while Pass A Server Components (`rsc-engine`) still read full server secrets cleanly.
+
+---
+
+### Check `#95` — `rigorous-z-95-router-ux-resilience` (Series Z, Tanda Z-B: Advanced Client Router UX & Resilience)
+
+- **Observed Failure Output:**
+  `Async <Suspense> #hash failed to scroll down to #z95-anchor-bottom (scrollY=0)`
+- **Relevant Fixtures & Verification Code:**
+  - `apps/next/src/app/rigorous/z/router-ux/tall-a/tall-a-client.tsx`
+  - `apps/next/src/app/rigorous/z/router-ux/tall-b/page.tsx`
+  - `apps/next/src/app/rigorous/z/router-ux/flaky/page.tsx`
+  - `scripts/verify.mjs` (Check `#95`)
+
+#### Root Cause 1 — No Deferred `#hash` Anchor Scrolling for Async `<Suspense>` Boundaries
+1. Next.js `16.4.6` passed rapid slow-redirect cancellation, `<Link scroll={false}>`, `router.push({ scroll: false })`, and `Back`/`Forward` scroll restoration.
+2. However, when soft-navigating to `/rigorous/z/router-ux/tall-b#z95-anchor-bottom` where `#z95-anchor-bottom` streams in after `350ms` inside a `<Suspense>` boundary, App Router checks for the target anchor synchronously on commit before the boundary resolves and never retries on DOM insertion, leaving the user stranded at `window.scrollY === 0`.
+
+#### Root Cause 2 — Mid-SPA `503` Recovery Falls Back to Hard MPA Browser Reload
+1. In the mid-SPA outage sub-check (first soft-navigation fetch to `/rigorous/z/router-ux/flaky` returns HTTP `503`), Next.js's App Router abandons the SPA session and triggers a full MPA browser navigation, wiping in-memory SPA/layout state (`window.__Z95_SPA_ALIVE__ === undefined`).
+2. **Contrast with Dinou:** Dinou's `scheduleHashScroll()` observes async `<Suspense>` / PPR hole DOM insertions via a bounded `MutationObserver` and scrolls accurately to `#z95-anchor-bottom`, and mid-SPA `503`/network failures evict the failed cache entry without reloading the page so subsequent soft-navigations recover cleanly in-place with full SPA state intact.
 
 ---
 

@@ -1,6 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  reactCompiler: true,
   // Next 16 no longer exposes `experimental.ppr`: partial prerendering is enabled with
   // cacheComponents, which prerenders the static shell and defers dynamic holes
   // (those awaiting `connection()`) to request-time streaming.

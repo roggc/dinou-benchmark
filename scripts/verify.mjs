@@ -10046,6 +10046,409 @@ for (const fw of frameworks) {
         }
       })
     );
+
+    // Check 94 (Series Z Tanda Z-B — #Z6): Env & Secret Isolation in Production Bundles, SSR Pass B & Anti-Bot .env Shield
+    checks.push(
+      await check("rigorous-z-94-env-secret-isolation: zero private env canaries in client bundles/SSR/RSC/typegen (direct/destr/bracket/alias) & anti-bot .env shield", async () => {
+        const PRIVATE_CANARIES = ["CANARY_PRIVATE_9F8E7D6C", "CANARY_SECRET_1A2B3C"];
+        const PUBLIC_CANARY = "CANARY_PUBLIC_OK_94";
+
+        const walkFiles = async (dir) => {
+          const out = [];
+          if (!existsSync(dir)) return out;
+          const entries = await readdir(dir, { withFileTypes: true });
+          for (const ent of entries) {
+            const full = path.join(dir, ent.name);
+            if (ent.isDirectory()) {
+              out.push(...(await walkFiles(full)));
+            } else if (/\.(?:m?js|cjs|css|map|json|d\.ts)$/i.test(ent.name)) {
+              out.push(full);
+            }
+          }
+          return out;
+        };
+
+        const rawHttpGet = (reqPath) =>
+          new Promise((resolve, reject) => {
+            const parsedBase = new URL(base);
+            const req = http.request(
+              {
+                hostname: parsedBase.hostname,
+                port: Number(parsedBase.port),
+                path: reqPath,
+                method: "GET",
+              },
+              (res) => {
+                const chunks = [];
+                res.on("data", (c) => chunks.push(c));
+                res.on("end", () =>
+                  resolve({
+                    status: res.statusCode ?? 0,
+                    body: Buffer.concat(chunks).toString("utf8"),
+                  })
+                );
+              }
+            );
+            req.on("error", reject);
+            req.end();
+          });
+
+        // 1. Scan all emitted client bundle assets (+ Dinou routes.d.ts) for private canary leaks
+        const clientAssetsDir = fw.id.startsWith("dinou")
+          ? path.join(cwd, ".dinou", "dist3")
+          : path.join(cwd, ".next", "static");
+        const assetFiles = await walkFiles(clientAssetsDir);
+        assert(assetFiles.length > 0, `No emitted client assets found in ${clientAssetsDir}`);
+
+        let foundPublicInBundle = false;
+        for (const f of assetFiles) {
+          const content = await readFile(f, "utf8");
+          for (const secret of PRIVATE_CANARIES) {
+            assert(!content.includes(secret), `SECRET LEAKED in client asset ${path.relative(cwd, f)}: ${secret}`);
+          }
+          if (content.includes(PUBLIC_CANARY)) {
+            foundPublicInBundle = true;
+          }
+        }
+        assert(foundPublicInBundle, `Expected public canary ${PUBLIC_CANARY} in emitted client bundle (${clientAssetsDir})`);
+
+        if (fw.id.startsWith("dinou")) {
+          const routesDts = path.join(cwd, ".dinou", "types", "routes.d.ts");
+          if (existsSync(routesDts)) {
+            const dtsContent = await readFile(routesDts, "utf8");
+            for (const secret of PRIVATE_CANARIES) {
+              assert(!dtsContent.includes(secret), `SECRET LEAKED in .dinou/types/routes.d.ts: ${secret}`);
+            }
+          }
+        }
+
+        // 2. Direct SSR HTML audit (Pass A reads server secrets safely; Pass B MUST NOT leak private canaries!)
+        const ssrRes = await fetch(`${base}/rigorous/z/env-isolation`);
+        const ssrHtml = await ssrRes.text();
+        assert(ssrRes.status === 200, `GET /rigorous/z/env-isolation expected 200, got ${ssrRes.status}`);
+        assert(ssrHtml.includes("server-secrets:ok"), "SSR Pass A failed to read private server secrets");
+        assert(ssrHtml.includes(`pub:${PUBLIC_CANARY}`), "SSR Pass B missing public canary");
+        for (const secret of PRIVATE_CANARIES) {
+          assert(!ssrHtml.includes(secret), `SECRET LEAKED in SSR HTML (Pass B client SSR leaked Node process.env!): ${secret}`);
+        }
+
+        // 3. Browser hydration audit (strict zero-#418 guards; all 4 client secret patterns === "undefined")
+        const page = await browser.newPage();
+        const guards = attachStrictPageGuards(page);
+        try {
+          await page.goto(`${base}/rigorous/z/env-isolation`, { waitUntil: "networkidle" });
+          await waitForText(page, "#z94-server-secret-ok", "server-secrets:ok");
+          await waitForText(page, "#z94-client-pub", `pub:${PUBLIC_CANARY}`);
+          for (const sel of [
+            "#z94-client-direct-sec",
+            "#z94-client-destr-sec",
+            "#z94-client-bracket-sec",
+            "#z94-client-alias-sec",
+          ]) {
+            const val = (await page.locator(sel).innerText()).trim();
+            assert(val === "undefined", `${sel} expected "undefined", got ${JSON.stringify(val)}`);
+          }
+          const bodyText = await page.locator("body").innerText();
+          for (const secret of PRIVATE_CANARIES) {
+            assert(!bodyText.includes(secret), `SECRET LEAKED in hydrated DOM: ${secret}`);
+          }
+          guards.assertClean("z-94-env-secret-isolation");
+        } finally {
+          await page.close();
+        }
+
+        // 4. Anti-Bot .env probe shield (raw TCP paths) + legitimate /docs/env route (0 false positives)
+        const envProbes = [
+          "/.env",
+          "/%2eenv",
+          "/%252eenv",
+          "/.%65nv",
+          "/api/.env.local",
+          "/backup.env",
+          "/sub%5c.env",
+          "/.ENV.PRODUCTION",
+        ];
+        for (const probe of envProbes) {
+          const r = await rawHttpGet(probe);
+          assert(
+            r.status === 400 || r.status === 403 || r.status === 404,
+            `Anti-bot .env probe ${probe} expected 400/403/404, got ${r.status}`
+          );
+          for (const secret of PRIVATE_CANARIES) {
+            assert(!r.body.includes(secret), `Anti-bot probe ${probe} leaked private secret!`);
+          }
+        }
+        const legitDocs = await rawHttpGet("/rigorous/z/docs/env");
+        assert(
+          legitDocs.status === 200 && legitDocs.body.includes("z94-docs-env-ok"),
+          `Legitimate /rigorous/z/docs/env route failed (false positive?): status=${legitDocs.status}`
+        );
+
+        return `Scanned ${assetFiles.length} client assets + SSR Pass A/B + hydration (0 #418, 0 secret leaks) + 8 .env probes + /docs/env OK`;
+      })
+    );
+
+    // Check 95 (Series Z Tanda Z-B — #Z7): Advanced Client Router UX & Resilience
+    checks.push(
+      await check("rigorous-z-95-router-ux-resilience: slow-redirect race abort, scroll restoration Back/Forward, scroll={false}, async Suspense #hash & mid-SPA 503 recovery", async () => {
+        const page = await browser.newPage();
+        const guards = attachStrictPageGuards(page);
+        try {
+          // 1. Rapid Navigation Cancellation (Last-Click-Wins: 1.2s slow-redirect MUST NOT hijack fast-target)
+          await page.goto(`${base}/rigorous/z/router-ux/tall-a`, { waitUntil: "networkidle" });
+          await page.waitForSelector("#z95-tall-a");
+
+          await page.click("#link-z95-slow-redir");
+          await delayMs(120);
+          await page.click("#link-z95-fast-target");
+          await page.waitForSelector("#z95-fast-target", { timeout: 10000 });
+          assert(page.url().endsWith("/rigorous/z/router-ux/fast-target"), `Expected fast-target URL, got ${page.url()}`);
+
+          // Wait past the 1.2s slow-redirect duration to prove it did NOT hijack the user
+          await delayMs(1500);
+          assert(
+            page.url().endsWith("/rigorous/z/router-ux/fast-target"),
+            `Slow redirect hijacked user away from fast-target to ${page.url()}!`
+          );
+          assert((await page.locator("#z95-redirect-target").count()) === 0, "Slow redirect DOM appeared!");
+          assert(await page.locator("#z95-fast-target").isVisible(), "fast-target disappeared!");
+
+          // 2. Scroll Restoration (Back/Forward) & { scroll: false } (Link + router.push)
+          await page.click("#link-z95-back-talla");
+          await page.waitForSelector("#z95-tall-a", { timeout: 10000 });
+          await waitForText(page, "#z95-active-tab", "1");
+
+          await page.evaluate(() => window.scrollTo(0, 1000));
+          await delayMs(120);
+          const yBeforeScrollFalse = await page.evaluate(() => window.scrollY);
+          assert(yBeforeScrollFalse >= 900, `Failed to scroll tall-a to ~1000 (got ${yBeforeScrollFalse})`);
+
+          await page.click("#link-z95-scroll-false");
+          await waitForText(page, "#z95-active-tab", "2");
+          await delayMs(150);
+          const yAfterLinkScrollFalse = await page.evaluate(() => window.scrollY);
+          assert(
+            yAfterLinkScrollFalse >= 850,
+            `<Link scroll={false}> jumped scrollY from ${yBeforeScrollFalse} to ${yAfterLinkScrollFalse}`
+          );
+
+          await page.click("#btn-z95-push-scroll-false");
+          await waitForText(page, "#z95-active-tab", "3");
+          await delayMs(150);
+          const yAfterPushScrollFalse = await page.evaluate(() => window.scrollY);
+          assert(
+            yAfterPushScrollFalse >= 850,
+            `router.push({ scroll: false }) jumped scrollY from ${yAfterLinkScrollFalse} to ${yAfterPushScrollFalse}`
+          );
+
+          // Forward navigation to tall-b resets scroll to top (0)
+          await page.click("#link-z95-to-tall-b");
+          await page.waitForSelector("#z95-tall-b", { timeout: 10000 });
+          await page.waitForSelector("#z95-anchor-bottom", { timeout: 10000 });
+          await delayMs(150);
+          const yOnTallBTop = await page.evaluate(() => window.scrollY);
+          assert(yOnTallBTop <= 80, `Forward nav to tall-b did not reset scroll to top (scrollY=${yOnTallBTop})`);
+
+          // Scroll tall-b to 800, press Back (restores tall-a ~1000), press Forward (restores tall-b ~800)
+          await page.evaluate(() => window.scrollTo(0, 800));
+          await delayMs(120);
+          await page.goBack();
+          await page.waitForSelector("#z95-tall-a", { timeout: 10000 });
+          await waitForText(page, "#z95-active-tab", "3");
+          await delayMs(250);
+          const yBackTallA = await page.evaluate(() => window.scrollY);
+          assert(yBackTallA >= 750, `Back navigation failed to restore tall-a scrollY (~1000), got ${yBackTallA}`);
+
+          await page.goForward();
+          await page.waitForSelector("#z95-tall-b", { timeout: 10000 });
+          await delayMs(250);
+          const yFwdTallB = await page.evaluate(() => window.scrollY);
+          assert(yFwdTallB >= 600, `Forward navigation failed to restore tall-b scrollY (~800), got ${yFwdTallB}`);
+
+          // 3. Async <Suspense> #hash anchor scrolling & same-page #hash without RSC refetch
+          await page.goto(`${base}/rigorous/z/router-ux/tall-a`, { waitUntil: "networkidle" });
+          await page.waitForSelector("#z95-tall-a");
+          await page.evaluate(() => window.scrollTo(0, 0));
+          await page.click("#link-z95-to-hash");
+          await page.waitForSelector("#z95-anchor-bottom", { timeout: 10000 });
+          await delayMs(350);
+          const yAfterAsyncHash = await page.evaluate(() => window.scrollY);
+          assert(
+            yAfterAsyncHash >= 1200,
+            `Async <Suspense> #hash failed to scroll down to #z95-anchor-bottom (scrollY=${yAfterAsyncHash})`
+          );
+
+          let samePageRscFetches = 0;
+          const onSamePageReq = (req) => {
+            const u = req.url();
+            const hdrs = req.headers();
+            if (u.includes("____rsc_") || u.includes("_rsc=") || hdrs["rsc"] === "1") {
+              samePageRscFetches += 1;
+            }
+          };
+          page.on("request", onSamePageReq);
+          await page.click("#link-z95-samepage-hash");
+          await delayMs(300);
+          page.off("request", onSamePageReq);
+          const yAfterSamePageHash = await page.evaluate(() => window.scrollY);
+          assert(yAfterSamePageHash <= 250, `Same-page #z95-anchor-top failed to scroll to top (scrollY=${yAfterSamePageHash})`);
+          assert(samePageRscFetches === 0, `Same-page #hash triggered ${samePageRscFetches} unexpected RSC fetches`);
+
+          guards.assertClean("z-95-router-ux-main");
+        } finally {
+          await page.close();
+        }
+
+        // 4. Mid-SPA Network Failure (503) & Clean Recovery Without Full Browser Reload
+        const recoveryPage = await browser.newPage();
+        try {
+          await recoveryPage.goto(`${base}/rigorous/z/router-ux/tall-a`, { waitUntil: "networkidle" });
+          await recoveryPage.waitForSelector("#z95-tall-a");
+          await recoveryPage.evaluate(() => {
+            window.__Z95_SPA_ALIVE__ = "spa-session-95";
+          });
+
+          let interceptedCount = 0;
+          await recoveryPage.route("**/*flaky*", (route) => {
+            interceptedCount += 1;
+            if (interceptedCount === 1) {
+              route.fulfill({ status: 503, contentType: "text/plain", body: "Simulated 503 Outage" });
+            } else {
+              route.continue();
+            }
+          });
+
+          await recoveryPage.click("#link-z95-flaky");
+          await delayMs(600);
+          assert(interceptedCount >= 1, "Failed to intercept /flaky soft-nav request");
+          assert((await recoveryPage.locator("#z95-flaky-ok").count()) === 0, "flaky rendered despite 503");
+
+          await recoveryPage.unroute("**/*flaky*");
+
+          // Recover via SPA soft-nav (either clicking #link-z95-flaky directly if still mounted, or Back -> #link-z95-flaky)
+          const stillHasLink = await recoveryPage.locator("#link-z95-flaky").isVisible().catch(() => false);
+          if (!stillHasLink) {
+            await recoveryPage.goBack();
+            await recoveryPage.waitForSelector("#link-z95-flaky", { timeout: 10000 });
+          }
+          await recoveryPage.click("#link-z95-flaky");
+          await recoveryPage.waitForSelector("#z95-flaky-ok", { timeout: 10000 });
+          await waitForText(recoveryPage, "#z95-flaky-ok", "FLAKY_RECOVERED_OK");
+
+          const spaAlive = await recoveryPage.evaluate(() => window.__Z95_SPA_ALIVE__);
+          assert(
+            spaAlive === "spa-session-95",
+            `Mid-SPA 503 recovery triggered a full browser reload (window.__Z95_SPA_ALIVE__=${spaAlive})!`
+          );
+        } finally {
+          await recoveryPage.close();
+        }
+
+        return "Slow-redirect race abort + scroll={false} (Link+push) + Back/Forward scroll restoration + async Suspense #hash + same-page #hash (0 RSC) + mid-SPA 503 recovery OK";
+      })
+    );
+
+    // Check 96 (Series Z Tanda Z-B — #Z10): React Compiler Deep Interoperability (Active Memoization Proof, "use no memo", React 19 & CacheSlot)
+    checks.push(
+      await check("rigorous-z-96-react-compiler: active React Compiler memoization proof (renders===1), 'use no memo' opt-out, useOptimistic/useActionState/useSearchParams & live CacheSlot", async () => {
+        // 1. Inspect emitted client bundle for React Compiler memo-cache runtime output
+        const walkJs = async (dir) => {
+          const out = [];
+          if (!existsSync(dir)) return out;
+          const entries = await readdir(dir, { withFileTypes: true });
+          for (const ent of entries) {
+            const full = path.join(dir, ent.name);
+            if (ent.isDirectory()) out.push(...(await walkJs(full)));
+            else if (/\.(?:m?js|cjs)$/i.test(ent.name)) out.push(full);
+          }
+          return out;
+        };
+        const clientDir = fw.id.startsWith("dinou")
+          ? path.join(cwd, ".dinou", "dist3")
+          : path.join(cwd, ".next", "static");
+        const jsFiles = await walkJs(clientDir);
+        let foundCompilerRuntime = false;
+        for (const f of jsFiles) {
+          const content = await readFile(f, "utf8");
+          if (
+            content.includes("react.memo_cache_sentinel") ||
+            content.includes("compiler-runtime") ||
+            content.includes("useMemoCache")
+          ) {
+            foundCompilerRuntime = true;
+            break;
+          }
+        }
+        assert(foundCompilerRuntime, `React Compiler runtime (react.memo_cache_sentinel / compiler-runtime) not found in ${clientDir}`);
+
+        // 2. Live browser empirical memoization & React 19 interop verification
+        const page = await browser.newPage();
+        const guards = attachStrictPageGuards(page);
+        try {
+          await page.goto(`${base}/rigorous/z/react-compiler`, { waitUntil: "networkidle" });
+          await page.waitForFunction(() => Boolean(window.__BENCH_RIGOROUS__));
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.resetState();
+            await window.__BENCH_RIGOROUS__.revalidateTag("z96-compiler-slot-tag");
+          });
+          await page.reload({ waitUntil: "networkidle" });
+
+          await waitForText(page, "#z96-slot-seq", "100");
+          await waitForText(page, "#z96-memo-renders", "1");
+          await waitForText(page, "#z96-nomemo-renders", "1");
+
+          // Increment memoized parent 3 times -> child MUST stay at renders === 1 (without React.memo!)
+          for (let i = 1; i <= 3; i += 1) {
+            await page.click("#btn-z96-parent-inc");
+            await waitForText(page, "#z96-parent-count", String(i));
+          }
+          const memoRenders = (await page.locator("#z96-memo-renders").innerText()).trim();
+          assert(
+            memoRenders === "1",
+            `React Compiler failed to memoize <CompilerMemoChild>: expected renders===1 after 3 parent updates, got ${memoRenders}`
+          );
+
+          // Increment "use no memo" parent 3 times -> child MUST re-render each time (renders === 4)
+          for (let i = 1; i <= 3; i += 1) {
+            await page.click("#btn-z96-nomemo-inc");
+            await waitForText(page, "#z96-nomemo-count", String(i));
+          }
+          const noMemoRenders = (await page.locator("#z96-nomemo-renders").innerText()).trim();
+          assert(
+            noMemoRenders === "4",
+            `"use no memo" opt-out failed: expected renders===4 after 3 parent updates, got ${noMemoRenders}`
+          );
+
+          // React 19 useOptimistic + useActionState under React Compiler
+          await page.fill("#z96-action-input", "compiled-note");
+          await page.click("#btn-z96-action-submit");
+          await page.waitForFunction(() => {
+            const t = document.querySelector("#z96-action-out")?.textContent || "";
+            return t.includes("compiled-note(opt)");
+          }, { timeout: 5000 });
+          await waitForText(page, "#z96-action-out", "1:compiled-note");
+
+          // useSearchParams() under React Compiler
+          await page.click("#link-z96-query");
+          await waitForText(page, "#z96-search-q", "compiled96");
+
+          // useTransition + Server Action + live CacheSlot / refreshSlot() under React Compiler
+          await page.click("#btn-z96-slot-refresh");
+          await waitForText(page, "#z96-slot-seq", "961");
+
+          // Clean up state
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.resetState();
+            await window.__BENCH_RIGOROUS__.revalidateTag("z96-compiler-slot-tag");
+          });
+
+          guards.assertClean("z-96-react-compiler");
+          return "Bundle compiler-runtime verified + CompilerMemoChild renders===1 (3 parent updates) + 'use no memo' renders===4 + useOptimistic/useActionState/useSearchParams/CacheSlot OK";
+        } finally {
+          await page.close();
+        }
+      })
+    );
     } finally {
       await browser.close();
     }

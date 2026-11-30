@@ -1903,6 +1903,14 @@ export async function getZ93SharedCatalogState() {
   return { z93CatalogSeq: getRigorousState().z93CatalogSeq };
 }
 
+// #96: React Compiler interop CacheSlot
+export async function getZ96CompilerSlotState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("z96-compiler-slot-tag", "slot:z96-compiler-slot", "slot:*");
+  return { z96CompilerSlotSeq: getRigorousState().z96CompilerSlotSeq };
+}
+
 export async function warmNextUseCacheBaseline() {
   await Promise.all([
     getHsL1LayoutState(),
@@ -2137,9 +2145,10 @@ export async function warmNextUseCacheBaseline() {
     getCubeErRcShellState(),
     getCubeErRcPureShellState(),
     getCubeErRcSlotState(),
-    // Series Z Tanda Z-A 3600s baselines
+    // Series Z Tanda Z-A & Z-B 3600s baselines
     getZ91ErrPprShellState(),
     getZ93PprShellState(),
     getZ93SharedCatalogState(),
+    getZ96CompilerSlotState(),
   ]);
 }
