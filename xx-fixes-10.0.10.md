@@ -28,24 +28,31 @@ src/rigorous/cube/parallel-asym/
 
 ### Observed Behavior in Dinou `10.0.9`
 
-| Navigation Mode | Target URL | `@panel` Rendered | Expected |
+Dinou `10.0.9` was originally designed for **layout-scoped slots** (`@slot/page.tsx`, plus zero-segment `(group)` and `[[optional]]` wrappers) rather than sub-routed `@slot/<subpath>/page.tsx` trees:
+
+| Navigation Mode | Target URL | `@panel` Rendered in `10.0.9` | Desired with Sub-Routed `@slot` |
 | --- | --- | --- | --- |
 | Direct SSR / Hard reload (`F5`) | `/.../dyn-l2` | `"main"` (`@panel/page.tsx`) | `"main"` ✅ |
-| Direct SSR / Hard reload (`F5`) | `/.../dyn-l2/tab-b` | `"tab-b"` (`@panel/tab-b/page.tsx`) | `"tab-b"` ✅ |
-| Soft `<Link>` navigation | `/.../dyn-l2` → `/.../dyn-l2/tab-b` | **`"main"` (STALE!)** | `"tab-b"` ❌ |
-| Direct SSR on a **static/PPR** layout (`revalidate = 3600`) | `/.../static-l2` then `/.../static-l2/tab-b` | **`"main"` (CACHED COLLISION!)** | `"tab-b"` ❌ |
+| Direct SSR / Hard reload (`F5`) | `/.../dyn-l2/tab-b` | **`"main"` (`getSlots()` ignores `/tab-b`!)** | `"tab-b"` ❌ |
+| Soft `<Link>` navigation | `/.../dyn-l2` → `/.../dyn-l2/tab-b` | **`"main"` (layout cache reused + stripped URL)** | `"tab-b"` ❌ |
+| Direct SSR on a **static/PPR** layout (`revalidate = 3600`) | `/.../static-l2` then `/.../static-l2/tab-b` | **`"main"` (shared `cleanLayoutKey` cache collision)** | `"tab-b"` ❌ |
 
-### Why This Happens (Two Coupled Root Causes)
+### Why This Happens (Three Coupled Layers)
 
-1. **Client Router (`client.jsx` / `client-webpack.jsx`) + Discovery (`discover-layouts.js`):**
+1. **Server Slot Matcher (`get-file-path-and-dynamic-params.js`) & Typegen (`generate-route-types.js`):**
+   - `getSlots(currentPath, reqSegments, query, dParams)` (`get-file-path-and-dynamic-params.js:182–192`) invokes `getFilePathAndDynamicParams(reqSegments, query, path.join(currentPath, entry.name), "page", true, true, undefined, reqSegments.length, dParams)`.
+   - Because it passes `index = reqSegments.length` (instead of the owning layout's `step.index`), `matchRouteTree()` sees zero remaining URL segments and **only** resolves `@panel/page.tsx` (or zero-segment `(group)` / `[[opt]]`), never descending into `@panel/tab-b/page.tsx` even on direct SSR.
+   - Similarly, `inspectSlotDirectory()` (`generate-route-types.js:156–174`) only traverses `(group)` and `[[opt]]` inside `@slot/`, ignoring static/dynamic subroutes.
+
+2. **Client Router (`client.jsx` / `client-webpack.jsx`) + Discovery (`discover-layouts.js`):**
    - `discoverLayoutsFromFs()` (`discover-layouts.js:198`) skips all `@`-prefixed directories (`if (entry.name.startsWith("_") || entry.name.startsWith("@")) continue;`).
    - Therefore `window.__DINOU_LAYOUTS__` emits the **same** layout depth rule for both routes (`=.../dyn-l2:4` and `=.../dyn-l2/tab-b:4`), making `getLayoutKey("/.../dyn-l2") === getLayoutKey("/.../dyn-l2/tab-b") === "/.../dyn-l2"`.
    - On `<Link href="/.../dyn-l2/tab-b">`:
-     - **Issue 1A (Cache reuse):** Because `nextLayoutKey === prevLayoutKey`, `client.jsx:1995` never re-evaluates `layoutPromise` (`0` layout fetches). `{children}` updates to `Page B`, while `{panel}` stays frozen on `"main"`.
-     - **Issue 1B (Wrong fetch URL):** Even if a layout refresh were forced (`<Link fresh>` or `router.refresh({ layout: true })`), `getLayoutPayload()` (`client.jsx:1096–1101`) requests `/____rsc_layout____${cleanKey}` (`/.../dyn-l2`), stripping `/tab-b`. The server never receives `/tab-b` and resolves `@panel/page.tsx` (`"main"`) again.
+     - **Issue 2A (Cache reuse):** Because `nextLayoutKey === prevLayoutKey`, `client.jsx:1995` never re-evaluates `layoutPromise` (`0` layout fetches). `{children}` updates to `Page B`, while `{panel}` stays frozen on `"main"`.
+     - **Issue 2B (Wrong fetch URL):** Even if a layout refresh were forced (`<Link fresh>` or `router.refresh({ layout: true })`), `getLayoutPayload()` (`client.jsx:1096–1101`) requests `/____rsc_layout____${cleanKey}` (`/.../dyn-l2`), stripping `/tab-b`. The server never receives `/tab-b` and resolves `@panel/page.tsx` (`"main"`) again.
 
-2. **Server Layout Cache Keying (`handler.js`, `layout-composition.js`, `ppr-runtime.js`, `generate-static.js`, `cache-revalidate.js`):**
-   - Even after fixing the client to request `/____rsc_layout____/.../static-l2/tab-b`, **static and PPR layouts** (`revalidate > 0` or `ppr = true`) store their per-level cache artifacts strictly under `entry.cleanLayoutKey` (`static-l2/layout.rsc`, `static-l2/shell.layout.own.json`, `static-l2/shell.layout.json`, `static-l2/layout.metadata.json`).
+3. **Server Layout Cache Keying (`handler.js`, `layout-composition.js`, `ppr-runtime.js`, `generate-static.js`, `cache-revalidate.js`):**
+   - Even after fixing server slot matching and client fetch URLs, **static and PPR layouts** (`revalidate > 0` or `ppr = true`) store their per-level cache artifacts strictly under `entry.cleanLayoutKey` (`static-l2/layout.rsc`, `static-l2/shell.layout.own.json`, `static-l2/shell.layout.json`, `static-l2/layout.metadata.json`).
    - Because `/static-l2` and `/static-l2/tab-b` share `entry.cleanLayoutKey === "static-l2"`, caching one overwrites or shadows the `@panel` variant of the other!
 
 ---
@@ -77,6 +84,27 @@ A layout directory `L` is classified as **`hasSubroutedSlots = true`** if and on
 Conversely, if `L/@sidebar/` contains **only** `@sidebar/page.tsx` (and optionally `error.tsx` / `not_found.tsx` / helpers), then `L` has **`hasSubroutedSlots = false`** — it renders the exact same `@sidebar` for every child route, so it stays on the fast `0`-layout-fetch Horizontal Segmentation path!
 
 > **Note on dynamic layouts:** Notice that a dynamic layout (`revalidate = 0`) with `@panel/tab-b/page.tsx` still needs `hasSubroutedSlots = true` so the **client router** knows to use the full pathname as the layout fetch URL during soft navigation!
+
+---
+
+### 3.1b. Layer 0 — Server Slot Resolution & Route Typegen (`get-file-path-and-dynamic-params.js`, `generate-route-types.js`)
+
+**Files:**
+- `dinou/core/get-file-path-and-dynamic-params.js`
+- `dinou/core/generate-route-types.js`
+
+**Changes:**
+1. **`getSlots(currentPath, reqSegments, query, dParams, layoutSegIndex)` (`get-file-path-and-dynamic-params.js:173–211`):**
+   - Pass the owning layout's segment index `layoutSegIndex` (e.g. `step.index` at line 756, `index` at lines 247/252/327/453/849) into `getSlots(...)`.
+   - For each `@<slotName>` directory:
+     1. **Exact subroute match first:** call `getFilePathAndDynamicParams(reqSegments, query, slotDir, "page", true, true, undefined, layoutSegIndex, dParams)` so remaining URL segments after the owning layout (e.g. `["tab-b"]` or `["items", "42"]`) match `@panel/tab-b/page.tsx` or `@panel/items/[id]/page.tsx`!
+     2. **Fallback policy when no exact subroute matches** *(design decision to confirm before implementing)*:
+        - **Option 1 (Dinou-ergonomic fallback — no mandatory `default.tsx` boilerplate):** If exact match fails, check for `@slot/default.*` (if present), else fall back to root `@slot/page.*` (`index = reqSegments.length`) **only when** the slot has no subroutes or root `page.*` is meant as persistent default — OR distinguish:
+          - `@slot/default.tsx` = fallback for unmatched subroutes (e.g. `@modal/default.tsx` returns `null`, `@sidebar/default.tsx` renders persistent sidebar).
+          - If no `default.*` exists and the slot **has** subroutes (e.g. `@modal/login/page.tsx` only), return `undefined` (`null` in JSX) instead of a Next.js-style hard 404!
+          - If the slot has **only** root `@slot/page.*` (zero subroutes), keep today's exact behavior (`index = reqSegments.length`) so **100% of existing Dinou apps continue working identically without needing `default.tsx`!**
+2. **`inspectSlotDirectory()` (`generate-route-types.js:135–194`):**
+   - Traverse static and dynamic subdirectories inside `@slot/` (not only `(group)` and `[[opt]]`) so `./dinou` typed `PageProps` (`params`, `searchParams`) work inside `@panel/tab-b/page.tsx` and `@panel/[tab]/page.tsx`.
 
 ---
 
@@ -293,6 +321,8 @@ In `getActiveLayoutChain(reqSegments, queryObj, srcFolder)`:
 
 | File | Change Summary | Risk Level |
 | --- | --- | :---: |
+| `dinou/core/get-file-path-and-dynamic-params.js` | Pass owning layout's `layoutSegIndex` into `getSlots()` to match `@slot/<subpath>/page.*` first, with backwards-compatible fallback for `@slot/default.*` and root-only `@slot/page.*` | Medium |
+| `dinou/core/generate-route-types.js` | Extend `inspectSlotDirectory()` to traverse static/dynamic subdirs inside `@slot/` for typed `./dinou` shims | Low |
 | `dinou/core/discover-layouts.js` | Scan `@slot` subdirs for nested `page.*`, emit `spec = "@"` on affected `pageRules` + `@<owner>` markers | Low |
 | `dinou/core/client.jsx` & `client-webpack.jsx` | Handle `spec === "@"` and `@<owner>` fallback in `getLayoutKey()` | Low |
 | `dinou/core/layout-functions.js` | Add `hasSubroutedSlots` & `getLayoutOwnStorageKeys(entry)` (VFS-safe) | Medium |
