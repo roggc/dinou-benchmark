@@ -33,6 +33,7 @@ import {
   requestStorage,
   setCurrentContext,
   copyCustomContextProperties,
+  hasCustomContextProperties,
 } from "./request-context.js";
 import {
   createUnifiedEnv,
@@ -5538,20 +5539,24 @@ async function handleRequestInner(request, platformContext = {}) {
     const isCfWorkers =
       typeof navigator !== "undefined" &&
       navigator.userAgent === "Cloudflare-Workers";
+    const hasCustomPluginContext = hasCustomContextProperties(rootContext);
     const canUseInFlight =
       !isDevelopment &&
       !isHeadRequest &&
       !isCfWorkers &&
       !hasCookies &&
       !hasPluginMutation &&
+      !hasCustomPluginContext &&
       !isDynamicConfig &&
+      !hasDynamicLayoutConfig &&
+      !hasStaticDynamicConfig &&
+      !dynamicState.value &&
+      !isPprConfig &&
       !isPathBlocked &&
       allowISGValue !== false &&
       Object.keys(queryObj).length === 0;
     const inFlightKey = canUseInFlight ? (simReq.url || reqPath) : null;
-    let isgPromise = inFlightKey ? inFlightGenerations.get(inFlightKey) : null;
-    if (!isgPromise) {
-      isgPromise = (async () => {
+    const runEdgeIsgRender = async () => {
         if (!platformContext?.isSSG || process.env.DINOU_DEBUG) {
           console.log(`[Edge ISG] Processing page for ${reqPath}...`);
         }
@@ -6981,15 +6986,29 @@ async function handleRequestInner(request, platformContext = {}) {
         throw new Error(
           "[Dinou Edge] platformContext.renderHtmlStream is required for Edge rendering. Ensure your adapter is using the dual-bundle architecture with edge-ssr."
         );
-      })();
+      };
 
+    let isgPromise = inFlightKey ? inFlightGenerations.get(inFlightKey) : null;
+    let isInFlightOwner = false;
+    if (!isgPromise) {
+      isInFlightOwner = true;
+      isgPromise = runEdgeIsgRender();
       if (inFlightKey) {
         inFlightGenerations.set(inFlightKey, isgPromise);
       }
     }
 
     try {
-      const result = await isgPromise;
+      let result = await isgPromise;
+      if (
+        result &&
+        result.type === "stream" &&
+        (!isInFlightOwner || result.stream?.locked)
+      ) {
+        // Coalesced follower received a single-consumer dynamic stream (e.g. cold implicit bailout);
+        // execute an independent per-request render rather than consuming an already-locked stream.
+        result = await runEdgeIsgRender();
+      }
       if (result.type === "redirect") {
         bridge.status(result.status || 302);
         if (result.headers) {
@@ -7053,7 +7072,11 @@ async function handleRequestInner(request, platformContext = {}) {
       bridge.end(isHeadRequest ? undefined : result.html);
       return bridge.toResponse();
     } finally {
-      if (inFlightKey) {
+      if (
+        inFlightKey &&
+        isInFlightOwner &&
+        inFlightGenerations.get(inFlightKey) === isgPromise
+      ) {
         inFlightGenerations.delete(inFlightKey);
       }
     }

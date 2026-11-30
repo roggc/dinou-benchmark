@@ -394,6 +394,10 @@ for (const fw of frameworks) {
       if (!_browser) _browser = await chromium.launch();
       return _browser.newPage(...args);
     },
+    async newContext(...args) {
+      if (!_browser) _browser = await chromium.launch();
+      return _browser.newContext(...args);
+    },
     async close() {
       if (_browser) await _browser.close();
     },

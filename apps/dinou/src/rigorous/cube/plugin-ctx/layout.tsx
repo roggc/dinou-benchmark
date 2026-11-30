@@ -29,6 +29,20 @@ function PlugL1DynSlotContent() {
   );
 }
 
+async function PlugL1DynSlotHost() {
+  const ctx = getContext();
+  void ctx?.req?.headers;
+  return (
+    <DinouCacheSlot
+      id="cube-plug-l1-dyn-slot"
+      tags={["cube-plug-l1-dyn-slot-tag"]}
+      revalidate={0}
+    >
+      <PlugL1DynSlotContent />
+    </DinouCacheSlot>
+  );
+}
+
 async function PlugL1PprHole() {
   const ctx = getContext();
   void ctx?.req?.headers;
@@ -64,13 +78,9 @@ export default function CubePluginCtxL1Layout({ children }: { children: ReactNod
             Asym Dyn L2
           </Link>
         </nav>
-        <DinouCacheSlot
-          id="cube-plug-l1-dyn-slot"
-          tags={["cube-plug-l1-dyn-slot-tag"]}
-          revalidate={0}
-        >
-          <PlugL1DynSlotContent />
-        </DinouCacheSlot>
+        <Suspense fallback={<div>Loading L1 dyn slot...</div>}>
+          <PlugL1DynSlotHost />
+        </Suspense>
         <Suspense fallback={<div>Loading L1 plugin hole...</div>}>
           <PlugL1PprHole />
         </Suspense>
