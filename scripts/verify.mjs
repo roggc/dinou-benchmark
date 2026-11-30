@@ -13,12 +13,14 @@
  * results/verify.json is NOT overwritten (protecting full-suite reports).
  */
 import { existsSync } from "node:fs";
-import { cp, rm } from "node:fs/promises";
+import { cp, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import http from "node:http";
+import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 import { ROOT, setup, frameworks as allFrameworks, selectedFrameworks } from "./config.mjs";
-import { startServer, timedFetch, writeJson, readJson, round } from "./lib.mjs";
+import { runCommand, startServer, timedFetch, writeJson, readJson, round } from "./lib.mjs";
 
 const skipBuild = process.argv.includes("--skip-build");
 const runsArg = process.argv.find((a) => a.startsWith("--runs="));
@@ -5822,6 +5824,798 @@ for (const fw of frameworks) {
           return "staggered Fast<Slow OK · mid-stream HTTP abort healthy · mid-stream soft-nav abort (L1 preserved, 0 $RB leaks) · mid-stream refreshSlot(841) + Slow Hole B OK · 0 errors";
         } finally {
           await page.close();
+        }
+      })
+    );
+
+    // =========================================================================
+    // Phase 5 — Remaining Orthogonal Attack Angles & Runtime Parity (#73–#78)
+    // =========================================================================
+
+    // Check 73 (Phase 5 — Stage 1): Unbundled Classic Node Runtime (isEdgeRuntime() === false) & revalidating.js 3D Cube Parity
+    checks.push(
+      await check("rigorous-cube-73-classic-node-reval: unbundled classic Node runtime (isEdgeRuntime=false) & revalidating.js 3D PPR/HS parity", async () => {
+        // 1. Live 3D route parity check on production server (both frameworks)
+        const probeRoutes = [
+          "/rigorous/cube/triple-asym/dyn-l2/l3",
+          "/rigorous/cube/group-collision/promo",
+          "/rigorous/cube/sf-in-cube",
+        ];
+        for (const r of probeRoutes) {
+          const res = await timedFetch(`${base}${r}`);
+          assert(res.status === 200, `${r} returned HTTP ${res.status}`);
+        }
+
+        if (!fw.id.startsWith("dinou")) {
+          // Next.js runs unbundled Node natively via `next start`; verify 1s L1 TTL preserves L2/Page shells
+          const page = await browser.newPage();
+          const guards = attachStrictPageGuards(page);
+          try {
+            await page.goto(`${base}/rigorous/cube/pair-xz-ttl/l2`, { waitUntil: "networkidle" });
+            await page.waitForFunction(() => Boolean(window.__BENCH_RIGOROUS__));
+            await page.evaluate(async () => {
+              await window.__BENCH_RIGOROUS__.resetState();
+            });
+            await delayMs(1150);
+            await page.reload({ waitUntil: "networkidle" });
+            await waitForText(page, "#cube-xzttl-l1-shell-seq", "100");
+            await waitForText(page, "#cube-xzttl-l2-shell-seq", "100");
+            await waitForText(page, "#cube-xzttl-page-shell-seq", "100");
+            await page.evaluate(async () => {
+              await window.__BENCH_RIGOROUS__.mutateState({
+                cubeXzTtlL1ShellSeq: 851,
+                cubeXzTtlL2ShellSeq: 999,
+                cubeXzTtlPageShellSeq: 999,
+              });
+            });
+            await delayMs(1150);
+            await page.reload({ waitUntil: "networkidle" });
+            await waitForText(page, "#cube-xzttl-l1-shell-seq", "851");
+            await waitForText(page, "#cube-xzttl-l2-shell-seq", "100");
+            await waitForText(page, "#cube-xzttl-page-shell-seq", "100");
+            guards.assertClean("cube-73-classic-node-next");
+            await page.evaluate(() => window.__BENCH_RIGOROUS__.resetState());
+            return "Next.js unbundled Node server serves 3D routes & 1s L1 TTL cleanly (L1=851, L2/Page=100)";
+          } finally {
+            await page.close();
+          }
+        }
+
+        // 2. Dinou classic unbundled Node path (DINOU_RUNTIME unset -> isEdgeRuntime() === false):
+        //    Verify revalidating.js inspects per-level layout.metadata.json (ownGeneratedAt) & metadata.json (pageRevalidate),
+        //    regenerates expired 1s L1 layout & 1s PPR page WITHOUT wiping shell.layout.own.json / shell.page.json / PPR holes.
+        const dinouCoreDir = resolveDinouCoreDir(fw.dir);
+        const rscRendererUrl = pathToFileURL(path.join(dinouCoreDir, "rsc-renderer.js")).href;
+        const revalUrl = pathToFileURL(path.join(dinouCoreDir, "revalidating.js")).href;
+        const script = `
+          import fs from "node:fs";
+          import path from "node:path";
+          const { isEdgeRuntime } = await import(${JSON.stringify(rscRendererUrl)});
+          const { revalidating } = await import(${JSON.stringify(revalUrl)});
+          if (isEdgeRuntime() !== false) {
+            throw new Error("Expected isEdgeRuntime() === false when DINOU_RUNTIME is unset");
+          }
+          const dist2 = path.resolve(process.cwd(), ".dinou/dist2");
+          const l1MetaPath = path.join(dist2, "rigorous/cube/pair-xz-ttl/layout.metadata.json");
+          const l2OwnPath = path.join(dist2, "rigorous/cube/pair-xz-ttl/l2/shell.layout.own.json");
+          const pageShellPath = path.join(dist2, "rigorous/cube/pair-xz-ttl/l2/shell.page.json");
+          const pprPageMetaPath = path.join(dist2, "rigorous/cube/ppr-stampede/metadata.json");
+          const pprPageShellPath = path.join(dist2, "rigorous/cube/ppr-stampede/shell.page.json");
+          if (!fs.existsSync(l1MetaPath) || !fs.existsSync(l2OwnPath) || !fs.existsSync(pageShellPath)) {
+            throw new Error("Missing expected 3D dist2 artifacts for pair-xz-ttl");
+          }
+          // Backdate L1 layout ownGeneratedAt by 5s so revalidating() triggers surgical 1s L1 expiration
+          const origL1Meta = JSON.parse(fs.readFileSync(l1MetaPath, "utf8"));
+          const oldTs = Date.now() - 5000;
+          fs.writeFileSync(l1MetaPath, JSON.stringify({ ...origL1Meta, generatedAt: oldTs, layoutGeneratedAt: oldTs, ownGeneratedAt: oldTs }));
+          const l2MtimeBefore = fs.statSync(l2OwnPath).mtimeMs;
+          const ranTtl = await revalidating("/rigorous/cube/pair-xz-ttl/l2", { value: false });
+          if (!ranTtl) throw new Error("revalidating() did not regenerate expired 1s L1 layout");
+          const afterL1Meta = JSON.parse(fs.readFileSync(l1MetaPath, "utf8"));
+          if (Number(afterL1Meta.ownGeneratedAt || afterL1Meta.generatedAt || 0) <= oldTs) {
+            throw new Error("L1 ownGeneratedAt did not advance after classic Node revalidating()");
+          }
+          if (!fs.existsSync(l2OwnPath) || !fs.existsSync(pageShellPath)) {
+            throw new Error("classic Node revalidating() wiped L2 shell.layout.own.json or page shell.page.json!");
+          }
+          if (fs.statSync(l2OwnPath).mtimeMs !== l2MtimeBefore) {
+            throw new Error("classic Node revalidating() unnecessarily re-wrote frozen 3600s L2 shell.layout.own.json");
+          }
+          // Backdate 1s PPR page metadata and verify revalidating() preserves shell.page.json & ppr=true
+          const origPprMeta = JSON.parse(fs.readFileSync(pprPageMetaPath, "utf8"));
+          fs.writeFileSync(pprPageMetaPath, JSON.stringify({ ...origPprMeta, generatedAt: oldTs, pageGeneratedAt: oldTs }));
+          const ranPpr = await revalidating("/rigorous/cube/ppr-stampede", { value: false });
+          if (!ranPpr) throw new Error("revalidating() did not regenerate expired 1s PPR page");
+          const afterPprMeta = JSON.parse(fs.readFileSync(pprPageMetaPath, "utf8"));
+          if (!afterPprMeta.ppr || !fs.existsSync(pprPageShellPath)) {
+            throw new Error("classic Node revalidating() downgraded PPR metadata or wiped shell.page.json");
+          }
+          console.log("CLASSIC_NODE_OK");
+        `;
+        const childEnv = { ...process.env, NODE_ENV: "production" };
+        delete childEnv.DINOU_RUNTIME;
+        const tmpScriptPath = path.join(os.tmpdir(), `dinou-classic-node-73-${Date.now()}.mjs`);
+        await writeFile(tmpScriptPath, script, "utf8");
+        try {
+          const run = await runCommand({
+            cwd,
+            cmd: process.execPath,
+            args: [tmpScriptPath],
+            env: childEnv,
+            timeoutMs: 60_000,
+          });
+          assert(
+            run.code === 0 && run.stdout.includes("CLASSIC_NODE_OK"),
+            `classic Node revalidating.js parity failed (code=${run.code}): ${run.stderr || run.stdout}`
+          );
+        } finally {
+          await rm(tmpScriptPath, { force: true }).catch(() => {});
+        }
+        return "isEdgeRuntime()=false verified · revalidating.js surgical 1s L1 & PPR regen preserved L2 & shell.*.json";
+      })
+    );
+
+    // Check 74 (Phase 5 — Stage 2): Static Site Export (dinou export-static) Under Full 3D Cube Topologies
+    checks.push(
+      await check("rigorous-cube-74-static-export: dinou export-static with (group), [[...slug]], CacheSlot, zero-hole PPR, reset_layout & no_layout", async () => {
+        if (!fw.id.startsWith("dinou")) {
+          assert(
+            false,
+            "Next.js output:'export' is mutually exclusive with cacheComponents/PPR, Proxy, and Server Actions — cannot export static 3D Cube topologies alongside dynamic/PPR app routes"
+          );
+        }
+
+        const outDir = path.join(cwd, "out");
+        const exportScript = path.join(resolveDinouCoreDir(fw.dir), "export-static.js");
+        let staticServer = null;
+        const page = await browser.newPage();
+        const guards = attachStrictPageGuards(page);
+        try {
+          // 1. Run export-static.js against existing .dinou/dist2 & .dinou/dist3
+          const expRun = await runCommand({
+            cwd,
+            cmd: process.execPath,
+            args: [exportScript],
+            env: { ...process.env, NODE_ENV: "production", DINOU_BUILD_TOOL: "esbuild" },
+            timeoutMs: 60_000,
+          });
+          assert(expRun.code === 0, `export-static.js failed (code=${expRun.code}): ${expRun.stderr || expRun.stdout}`);
+
+          // 2. Artifact completeness & hygiene in out/
+          const mustExist = [
+            "rigorous/cube/static-export/a/index.html",
+            "rigorous/cube/static-export/a/page.rsc",
+            "rigorous/cube/static-export/(alpha)/layout.rsc",
+            "rigorous/cube/static-export/b/index.html",
+            "rigorous/cube/static-export/b/page.rsc",
+            "rigorous/cube/static-export/(beta)/layout.rsc",
+            "rigorous/cube/static-export/ca/index.html",
+            "rigorous/cube/static-export/ca/page.rsc",
+            "rigorous/cube/static-export/ca/[[...slug]]/layout.rsc",
+            "rigorous/cube/static-export/ca/guide/index.html",
+            "rigorous/cube/static-export/ca/guide/page.rsc",
+            "rigorous/cube/static-export/ca/guide/layout.rsc",
+            "rigorous/cube/static-export/ca/guide/intro/index.html",
+            "rigorous/cube/static-export/ca/guide/intro/page.rsc",
+            "rigorous/cube/static-export/ca/guide/intro/layout.rsc",
+            "rigorous/cube/static-export/reset-branch/index.html",
+            "rigorous/cube/static-export/reset-branch/layout.rsc",
+            "rigorous/cube/static-export/no-layout-branch/index.html",
+            "rigorous/cube/static-export/no-layout-branch/page.rsc",
+          ];
+          for (const rel of mustExist) {
+            assert(existsSync(path.join(outDir, rel)), `Missing exported static file in out/: ${rel}`);
+          }
+
+          // Walk out/ to verify zero server-only internal files leaked
+          const leaked = [];
+          const walkOut = async (dir, rel = "") => {
+            const entries = await readdir(dir, { withFileTypes: true });
+            for (const e of entries) {
+              const r = rel ? `${rel}/${e.name}` : e.name;
+              if (e.isDirectory()) {
+                if (e.name === "slots") {
+                  leaked.push(r);
+                  continue;
+                }
+                await walkOut(path.join(dir, e.name), r);
+              } else if (
+                e.name === "metadata.json" ||
+                e.name === "layout.metadata.json" ||
+                e.name === "slot.metadata.json" ||
+                e.name === "shell.page.json" ||
+                e.name === "shell.layout.json" ||
+                e.name === "shell.layout.own.json" ||
+                e.name === "slot.json"
+              ) {
+                leaked.push(r);
+              }
+            }
+          };
+          await walkOut(outDir);
+          assert(leaked.length === 0, `Server-only internal artifacts leaked into out/: ${leaked.slice(0, 5).join(", ")}`);
+
+          // 3. Boot a dumb zero-logic static file HTTP server over out/ (ephemeral port)
+          const mimeTypes = {
+            ".html": "text/html; charset=utf-8",
+            ".js": "application/javascript; charset=utf-8",
+            ".mjs": "application/javascript; charset=utf-8",
+            ".css": "text/css; charset=utf-8",
+            ".rsc": "text/x-component; charset=utf-8",
+            ".json": "application/json; charset=utf-8",
+            ".svg": "image/svg+xml",
+            ".png": "image/png",
+          };
+          const static404s = [];
+          staticServer = http.createServer(async (req, res) => {
+            try {
+              const u = new URL(req.url || "/", "http://127.0.0.1");
+              const decodedPath = decodeURIComponent(u.pathname).replace(/^\/+/, "");
+              let target = path.join(outDir, decodedPath);
+              if (!target.startsWith(outDir)) {
+                res.statusCode = 403;
+                res.end("Forbidden");
+                return;
+              }
+              if (existsSync(target) && (await readdir(target).then(() => true).catch(() => false))) {
+                target = path.join(target, "index.html");
+              } else if (!existsSync(target) && existsSync(path.join(target, "index.html"))) {
+                target = path.join(target, "index.html");
+              }
+              if (!existsSync(target)) {
+                static404s.push(u.pathname);
+                res.statusCode = 404;
+                res.end("Not Found");
+                return;
+              }
+              const ext = path.extname(target).toLowerCase();
+              res.statusCode = 200;
+              res.setHeader("Content-Type", mimeTypes[ext] || "application/octet-stream");
+              res.end(await readFile(target));
+            } catch (err) {
+              res.statusCode = 500;
+              res.end(String(err));
+            }
+          });
+          await new Promise((resolve) => staticServer.listen(0, "127.0.0.1", resolve));
+          const { port } = staticServer.address();
+          const staticBase = `http://127.0.0.1:${port}`;
+
+          // 4. Browser E2E soft-nav across (alpha)/a -> (beta)/b -> ca(0/1/2) -> reset -> no_layout -> (alpha)/a
+          await page.goto(`${staticBase}/rigorous/cube/static-export/a`, { waitUntil: "networkidle" });
+          const isStaticFlag = await page.evaluate(() => window.__DINOU_STATIC_EXPORT__ === true);
+          assert(isStaticFlag, "window.__DINOU_STATIC_EXPORT__ must be true in exported HTML");
+          await waitForText(page, "#cube-se-outer-shell-seq", "100");
+          await waitForText(page, "#cube-se-outer-slot-seq", "100");
+          await waitForText(page, "#cube-se-alpha-slot-seq", "100");
+          await page.waitForSelector("#cube-se-page-a", { timeout: 10_000 });
+
+          await page.click("#se-outer-btn");
+          await waitForText(page, "#se-outer-count", "1");
+          const outerMount = await readText(page, "#se-outer-mount");
+
+          // Soft-nav to sibling route group (beta)/b — outer probe must survive!
+          await page.click("#link-se-beta");
+          await page.waitForSelector("#cube-se-page-b", { timeout: 10_000 });
+          await waitForText(page, "#cube-se-beta-slot-seq", "100");
+          assert((await readText(page, "#se-outer-mount")) === outerMount, "outer mount must persist (alpha)->(beta) on static export");
+          assert((await readText(page, "#se-outer-count")) === "1", "outer state must persist (alpha)->(beta) on static export");
+
+          // Soft-nav across [[...slug]] 0, 1, 2 segments
+          await page.click("#link-se-ca0");
+          await waitForText(page, "#cube-se-ca-slug", "root");
+          await waitForText(page, "#cube-se-ca-page-slug", "root");
+          assert((await readText(page, "#se-outer-mount")) === outerMount, "outer mount must persist to ca 0-seg");
+
+          await page.click("#link-se-ca1");
+          await waitForText(page, "#cube-se-ca-slug", "guide");
+          await waitForText(page, "#cube-se-ca-page-slug", "guide");
+          assert((await readText(page, "#se-outer-mount")) === outerMount, "outer mount must persist to ca 1-seg");
+
+          await page.click("#link-se-ca2");
+          await waitForText(page, "#cube-se-ca-slug", "guide/intro");
+          await waitForText(page, "#cube-se-ca-page-slug", "guide/intro");
+          assert((await readText(page, "#se-outer-mount")) === outerMount, "outer mount must persist to ca 2-seg");
+
+          // Soft-nav to reset_layout -> no_layout -> back to (alpha)/a
+          await page.click("#link-se-reset");
+          await page.waitForSelector("#cube-se-reset-page", { timeout: 10_000 });
+          await page.click("#link-se-reset-to-nolayout");
+          await page.waitForSelector("#cube-se-nolayout-page", { timeout: 10_000 });
+          await page.click("#link-se-nolayout-to-alpha");
+          await page.waitForSelector("#cube-se-page-a", { timeout: 10_000 });
+          await waitForText(page, "#cube-se-alpha-slot-seq", "100");
+
+          assert(static404s.length === 0, `Static export soft-nav hit 404 on dumb server: ${static404s.join(", ")}`);
+          guards.assertClean("cube-74-static-export");
+
+          return "export-static 0 leaked internals · dumb static server 0 404s · (alpha)<->(beta)<->[[...slug]](0/1/2)<->reset<->no_layout · outer state preserved · 0 errors";
+        } finally {
+          await page.close();
+          if (staticServer) {
+            await new Promise((r) => staticServer.close(r));
+          }
+          await rm(outDir, { recursive: true, force: true });
+        }
+      })
+    );
+
+    // Check 75 (Phase 5 — Stage 3): Perimeter Guard Contracts (validateParams, allowISG=false, getProps redirect(), 404) Inside 3D PPR
+    checks.push(
+      await check("rigorous-cube-75-perimeter-guards: validateParams, allowISG=false, getProps redirect() & 404 isolation under cached PPR L1", async () => {
+        const page = await browser.newPage();
+        const guards = attachStrictPageGuards(page);
+        try {
+          await page.goto(`${base}/rigorous/cube/guards/item/allowed-1`, { waitUntil: "networkidle" });
+          await page.waitForFunction(() => Boolean(window.__BENCH_RIGOROUS__));
+          await page.evaluate(() => window.__BENCH_RIGOROUS__.resetState());
+          await page.reload({ waitUntil: "networkidle" });
+
+          await waitForText(page, "#cube-guards-l1-shell-seq", "100");
+          await waitForText(page, "#cube-guards-l1-slot-seq", "100");
+          await waitForText(page, "#cube-guards-item-id", "allowed-1");
+          await waitForText(page, "#cube-guards-item-label", "item:allowed-1");
+
+          await page.click("#guards-l1-btn");
+          await waitForText(page, "#guards-l1-count", "1");
+          const l1Mount = await readText(page, "#guards-l1-mount");
+
+          // Poison L1 shell & slot so any re-execution is caught immediately
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeGuardsL1ShellSeq: 999,
+              cubeGuardsL1SlotSeq: 999,
+              cubeGuardsLandedHoleSeq: 855,
+            });
+          });
+
+          // 1. validateParams() === false: direct SSR 404 + soft-nav 404 + zero dist2 artifacts
+          const forbRes = await timedFetch(`${base}/rigorous/cube/guards/item/forbidden`);
+          assert(forbRes.status === 404, `forbidden direct SSR expected 404, got ${forbRes.status}`);
+          const badCharRes = await timedFetch(`${base}/rigorous/cube/guards/item/bad$char`);
+          assert(badCharRes.status === 404, `bad$char direct SSR expected 404, got ${badCharRes.status}`);
+
+          await page.click("#link-guards-forbidden");
+          await page.waitForSelector("#cube-guards-404", { timeout: 12_000 });
+          await waitForText(page, "#cube-guards-l1-shell-seq", "100");
+          await waitForText(page, "#cube-guards-l1-slot-seq", "100");
+
+          if (fw.id.startsWith("dinou")) {
+            const forbDir = path.join(cwd, ".dinou", "dist2", "rigorous", "cube", "guards", "item", "forbidden");
+            assert(!existsSync(forbDir), `Rejected validateParams route wrote cache artifacts to ${forbDir}`);
+          }
+
+          // 2. allowISG = false: /strict/known (200) vs /strict/unknown-id (404)
+          const knownRes = await timedFetch(`${base}/rigorous/cube/guards/strict/known`);
+          assert(knownRes.status === 200, `/strict/known expected 200, got ${knownRes.status}`);
+          const unknownRes = await timedFetch(`${base}/rigorous/cube/guards/strict/unknown-id`);
+          assert(unknownRes.status === 404, `/strict/unknown-id expected 404, got ${unknownRes.status}`);
+
+          await page.click("#link-guards-known");
+          await waitForText(page, "#cube-guards-strict-id", "known");
+          await waitForText(page, "#cube-guards-strict-hole", "live-ok");
+          await waitForText(page, "#cube-guards-l1-shell-seq", "100");
+
+          await page.click("#link-guards-unknown");
+          await page.waitForSelector("#cube-guards-404", { timeout: 12_000 });
+          await waitForText(page, "#cube-guards-l1-shell-seq", "100");
+
+          if (fw.id.startsWith("dinou")) {
+            const unkDir = path.join(cwd, ".dinou", "dist2", "rigorous", "cube", "guards", "strict", "unknown-id");
+            assert(!existsSync(unkDir), `allowISG=false cold miss wrote cache artifacts to ${unkDir}`);
+          }
+
+          // 3. getProps redirect(): direct SSR 302/307 + soft <Link> following redirect while preserving L1 probe
+          const bounceRes = await fetch(`${base}/rigorous/cube/guards/item/bounce`, { redirect: "manual" });
+          assert(
+            bounceRes.status === 302 || bounceRes.status === 307 || bounceRes.status === 303,
+            `bounce SSR expected 302/307 redirect, got ${bounceRes.status}`
+          );
+          const loc = bounceRes.headers.get("location") || "";
+          assert(loc.includes("/rigorous/cube/guards/landed"), `bounce redirect Location mismatch: "${loc}"`);
+
+          await page.click("#link-guards-allowed");
+          await waitForText(page, "#cube-guards-item-id", "allowed-1");
+          const preBounceMount = await readText(page, "#guards-l1-mount");
+          const preBounceCount = await readText(page, "#guards-l1-count");
+
+          await Promise.all([
+            page.waitForURL(/\/rigorous\/cube\/guards\/landed/, { timeout: 15_000 }),
+            page.click("#link-guards-bounce"),
+          ]);
+          await waitForText(page, "#cube-guards-landed-shell-seq", "100");
+          await waitForText(page, "#cube-guards-landed-hole-seq", "855");
+          await waitForText(page, "#cube-guards-l1-shell-seq", "100");
+          await waitForText(page, "#cube-guards-l1-slot-seq", "100");
+          assert((await readText(page, "#guards-l1-mount")) === preBounceMount, "L1 mount must persist across soft-nav getProps redirect");
+          assert((await readText(page, "#guards-l1-count")) === preBounceCount, "L1 counter must persist across soft-nav getProps redirect");
+          assert(l1Mount.length > 0, "initial mount captured");
+
+          if (fw.id.startsWith("dinou")) {
+            const bounceDir = path.join(cwd, ".dinou", "dist2", "rigorous", "cube", "guards", "item", "bounce");
+            assert(!existsSync(path.join(bounceDir, "index.html")), `redirect route persisted index.html in ${bounceDir}`);
+          }
+
+          guards.assertClean("cube-75-perimeter-guards");
+
+          await page.evaluate(() => window.__BENCH_RIGOROUS__.resetState());
+          return "validateParams 404 (0 dist2 leaks) · allowISG=false 404 · getProps 302/307 & soft x-rsc-redirect preserved L1(100) · 0 errors";
+        } finally {
+          await page.close();
+        }
+      })
+    );
+
+    // Check 76 (Phase 5 — Stage 4): React 19 useId() Global Uniqueness & Label-Input Focus Integrity Across 9 3D Cube Regions
+    checks.push(
+      await check("rigorous-cube-76-use-id: React 19 useId() uniqueness, 0 duplicate DOM IDs & accessible label->input focus across 9 3D Cube regions", async () => {
+        const page = await browser.newPage();
+        const guards = attachStrictPageGuards(page);
+        const owners = [
+          "l1-shell",
+          "l1-slot",
+          "l1-inner",
+          "l1-hole",
+          "l2-host",
+          "l2-slot",
+          "page-shell",
+          "page-slot",
+          "page-hole",
+        ];
+
+        const assertAllUniqueAndFocusable = async (stageLabel) => {
+          for (const owner of owners) {
+            await page.waitForSelector(`[data-uid-owner="${owner}"]`, { timeout: 12_000 });
+          }
+          const report = await page.evaluate((ownerList) => {
+            const uidMap = {};
+            for (const owner of ownerList) {
+              const el = document.querySelector(`[data-uid-owner="${owner}"]`);
+              uidMap[owner] = el?.getAttribute("data-uid-value") || "";
+            }
+            const allIdEls = Array.from(document.querySelectorAll("[id]"));
+            const seen = new Set();
+            const duplicates = [];
+            for (const el of allIdEls) {
+              const id = el.getAttribute("id");
+              if (!id) continue;
+              if (seen.has(id)) duplicates.push(id);
+              seen.add(id);
+            }
+            return { uidMap, duplicates };
+          }, owners);
+
+          const vals = owners.map((o) => report.uidMap[o]);
+          assert(
+            vals.every((v) => typeof v === "string" && v.length > 0),
+            `[${stageLabel}] empty useId() value detected: ${JSON.stringify(report.uidMap)}`
+          );
+          assert(
+            new Set(vals).size === owners.length,
+            `[${stageLabel}] colliding useId() values across 9 regions: ${JSON.stringify(report.uidMap)}`
+          );
+          assert(
+            report.duplicates.length === 0,
+            `[${stageLabel}] duplicate DOM id attributes found: ${JSON.stringify(report.duplicates)}`
+          );
+
+          // Click every <label htmlFor={uid}> and assert it focuses its exact paired <input data-uid-input={owner}>
+          for (const owner of owners) {
+            await page.click(`#lbl-${owner}`);
+            const activeOwner = await page.evaluate(() =>
+              document.activeElement?.getAttribute("data-uid-input")
+            );
+            assert(
+              activeOwner === owner,
+              `[${stageLabel}] clicking #lbl-${owner} focused "${activeOwner}" instead of "${owner}"`
+            );
+          }
+        };
+
+        try {
+          // 1. Cold SSR + reset + F5 reload
+          await page.goto(`${base}/rigorous/cube/use-id-cube/dyn-l2`, { waitUntil: "networkidle" });
+          await page.waitForFunction(() => Boolean(window.__BENCH_RIGOROUS__));
+          await page.evaluate(() => window.__BENCH_RIGOROUS__.resetState());
+          await page.reload({ waitUntil: "networkidle" });
+          await assertAllUniqueAndFocusable("SSR+F5");
+
+          // 2. Soft <Link> navigation from hub -> dyn-l2
+          await page.click("#link-uid-hub");
+          await page.waitForSelector("#cube-uid-hub", { timeout: 10_000 });
+          await page.click("#link-uid-route");
+          await assertAllUniqueAndFocusable("soft-nav");
+
+          // 3. Live refreshSlot on L1 outer slot (861) and Page slot (862), then revalidateLayout + revalidatePage + F5
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeUidL1SlotSeq: 861,
+              cubeUidPageSlotSeq: 862,
+            });
+            await window.__BENCH_RIGOROUS__.refreshSlot("cube-uid-l1-slot", true);
+            await window.__BENCH_RIGOROUS__.refreshSlot("cube-uid-page-slot", true);
+          });
+          await waitForText(page, "#uid-seq-l1-slot", "861");
+          await waitForText(page, "#uid-seq-page-slot", "862");
+          await assertAllUniqueAndFocusable("post-refreshSlot");
+
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeUidL1ShellSeq: 863,
+              cubeUidPageShellSeq: 864,
+            });
+            await window.__BENCH_RIGOROUS__.revalidateLayout("/rigorous/cube/use-id-cube");
+            await window.__BENCH_RIGOROUS__.revalidatePage("/rigorous/cube/use-id-cube/dyn-l2");
+          });
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#uid-seq-l1-shell", "863");
+          await waitForText(page, "#uid-seq-page-shell", "864");
+          await assertAllUniqueAndFocusable("post-revalidate+F5");
+
+          guards.assertClean("cube-76-use-id");
+
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.resetState();
+            if (window.__BENCH_RIGOROUS__.framework === "dinou") {
+              await window.__BENCH_RIGOROUS__.revalidateLayout("/rigorous/cube/use-id-cube");
+              await window.__BENCH_RIGOROUS__.revalidatePage("/rigorous/cube/use-id-cube/dyn-l2");
+              await window.__BENCH_RIGOROUS__.revalidateTag("cube-uid-l1-slot-tag");
+              await window.__BENCH_RIGOROUS__.revalidateTag("cube-uid-page-slot-tag");
+            }
+          });
+          return "9/9 useId() regions globally unique & label->input focus verified across SSR, F5, soft-nav, refreshSlot & reval · 0 errors";
+        } finally {
+          await page.close();
+        }
+      })
+    );
+
+    // Check 77 (Phase 5 — Stage 5): error.tsx & Client ErrorBoundary Fault Isolation, reset(), and Soft-Nav Recovery Inside Asymmetric 3D PPR
+    checks.push(
+      await check("rigorous-cube-77-error-cube: error.tsx & ErrorBoundary fault isolation, reset(), soft-nav recovery & zero dist2 poisoning", async () => {
+        const page = await browser.newPage();
+        const guards = attachStrictPageGuards(page, { allowErrorBoundary: true });
+        try {
+          await page.goto(`${base}/rigorous/cube/error-cube/healthy`, { waitUntil: "networkidle" });
+          await page.waitForFunction(() => Boolean(window.__BENCH_RIGOROUS__));
+          await page.evaluate(() => window.__BENCH_RIGOROUS__.resetState());
+          await page.reload({ waitUntil: "networkidle" });
+
+          await waitForText(page, "#cube-err-l1-shell-seq", "100");
+          await waitForText(page, "#cube-err-l1-slot-seq", "100");
+          await waitForText(page, "#cube-err-healthy-seq", "100");
+
+          await page.click("#err-l1-btn");
+          await waitForText(page, "#err-l1-count", "1");
+          const l1Mount = await readText(page, "#err-l1-mount");
+
+          // Poison L1 shell & slot + enable throw-page
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeErrL1ShellSeq: 999,
+              cubeErrL1SlotSeq: 999,
+              cubeErrThrowPage: true,
+              cubeErrThrowPageSeq: 871,
+            });
+          });
+
+          // 1. Soft-nav /healthy -> /throw-page: error.tsx catches while L1 shell, slot & probe survive!
+          await page.click("#link-err-throw-page");
+          await page.waitForSelector("#cube-err-boundary", { timeout: 12_000 });
+          await waitForText(page, "#cube-err-l1-shell-seq", "100");
+          await waitForText(page, "#cube-err-l1-slot-seq", "100");
+          assert((await readText(page, "#err-l1-mount")) === l1Mount, "L1 mount must survive error.tsx catch");
+          assert((await readText(page, "#err-l1-count")) === "1", "L1 counter must survive error.tsx catch");
+
+          // Soft-nav recovery back to /healthy while cubeErrThrowPage is STILL true -> error boundary unmounts cleanly
+          await page.click("#link-err-recover");
+          await page.locator("#cube-err-boundary").waitFor({ state: "hidden", timeout: 12_000 });
+          await page.locator("#cube-err-healthy-seq").waitFor({ state: "visible", timeout: 12_000 });
+          await waitForText(page, "#cube-err-healthy-seq", "100");
+          assert(!(await page.locator("#cube-err-boundary").isVisible()), "error boundary must clear after navigating to /healthy");
+          assert((await readText(page, "#err-l1-mount")) === l1Mount, "L1 mount must survive soft-nav recovery");
+
+          // Trigger /throw-page again, clear fault, and click #btn-err-reset -> in-place recovery without full reload
+          await page.click("#link-err-throw-page");
+          await page.waitForSelector("#cube-err-boundary", { timeout: 12_000 });
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({ cubeErrThrowPage: false });
+          });
+          await page.click("#btn-err-reset");
+          await waitForText(page, "#cube-err-throw-page-seq", "871");
+          await waitForText(page, "#cube-err-l1-shell-seq", "100");
+          assert((await readText(page, "#err-l1-mount")) === l1Mount, "L1 mount must survive error.tsx reset()");
+
+          // 2. Throwing inside a PPR dynamic hole (/throw-hole): cached shell stays frozen & uncorrupted
+          await page.goto(`${base}/rigorous/cube/error-cube/throw-hole`, { waitUntil: "networkidle" });
+          await waitForText(page, "#cube-err-throw-hole-shell-seq", "100");
+          await waitForText(page, "#cube-err-throw-hole-seq", "100");
+
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeErrThrowHoleShellSeq: 999,
+              cubeErrThrowHole: true,
+              cubeErrThrowHoleSeq: 872,
+            });
+          });
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-err-throw-hole-shell-seq", "100");
+          const holePageText = await readText(page, "#cube-err-throw-hole-page");
+          assert(
+            /PPR Error|Isolated Hole Error|CUBE_ERR_HOLE_BOOM/i.test(holePageText),
+            `Throwing PPR hole not cleanly isolated inside #cube-err-throw-hole-page (got: ${holePageText})`
+          );
+          assert((await page.locator("#cube-err-throw-hole-ok").count()) === 0, "Healthy hole must not render while failing");
+
+          // Clear fault & reload -> cached shell STILL 100 (never overwritten by hole error!) and hole recovers to 872
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({ cubeErrThrowHole: false });
+          });
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-err-throw-hole-shell-seq", "100");
+          await waitForText(page, "#cube-err-throw-hole-seq", "872");
+
+          // 3. Throwing inside Dynamic L2 (/throw-l2/sub): L1 frozen & sub's cached page shell never corrupted
+          await page.goto(`${base}/rigorous/cube/error-cube/throw-l2/sub`, { waitUntil: "networkidle" });
+          await waitForText(page, "#cube-err-l2-sub-shell-seq", "100");
+
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeErrL2SubShellSeq: 999,
+              cubeErrThrowL2: true,
+              cubeErrL2HostSeq: 873,
+            });
+          });
+          await page.reload({ waitUntil: "networkidle" });
+          await page.waitForSelector("#cube-err-boundary", { timeout: 12_000 });
+          await waitForText(page, "#cube-err-l1-shell-seq", "100");
+
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({ cubeErrThrowL2: false });
+          });
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-err-l2-host-seq", "873");
+          await waitForText(page, "#cube-err-l2-sub-shell-seq", "100");
+          await waitForText(page, "#cube-err-l1-shell-seq", "100");
+
+          guards.assertClean("cube-77-error-cube");
+
+          await page.evaluate(() => window.__BENCH_RIGOROUS__.resetState());
+          return "throw-page caught + soft-nav & reset() recovery (L1 intact) · throw-hole shell=100 uncorrupted -> 872 · throw-l2 recovered (sub=100) · 0 hydration errors";
+        } finally {
+          await page.close();
+        }
+      })
+    );
+
+    // Check 78 (Phase 5 — Stage 6): Standalone Compiled Single-File Binaries (Node × Bun × Deno) Under Full 3D Cube Topologies
+    checks.push(
+      await check("rigorous-cube-78-compiled-binaries: standalone single-file executables (Node/Bun/Deno compile) serving embedded 3D Cube topologies", async () => {
+        if (!fw.id.startsWith("dinou")) {
+          assert(
+            false,
+            "single-file standalone binary compilation (Node/Bun/Deno compile with embedded 3D Cube assets) is not built into Next.js core"
+          );
+        }
+
+        const isWin = process.platform === "win32";
+        const ext = isWin ? ".exe" : "";
+        const distDir = path.join(cwd, "dist");
+        const dinouRoot = path.dirname(resolveDinouCoreDir(fw.dir));
+        const tempWorkDir = await mkdtemp(path.join(os.tmpdir(), "dinou-bench-bin-"));
+        const binSpecs = [
+          {
+            label: "node-compile",
+            prepare: null, // .dinou/node/server.mjs already compiled by build!
+            compileCmd: "bun",
+            compileArgs: ["build", "--compile", ".dinou/node/server.mjs", "--outfile", `dist/bench-node${ext}`],
+            binPath: path.join(distDir, `bench-node${ext}`),
+            port: 3181,
+          },
+          {
+            label: "bun-compile",
+            prepare: { cmd: process.execPath, args: [path.join(dinouRoot, "bun", "build.js")] },
+            compileCmd: "bun",
+            compileArgs: ["build", "--compile", ".dinou/bun/server.js", "--outfile", `dist/bench-bun${ext}`],
+            binPath: path.join(distDir, `bench-bun${ext}`),
+            port: 3182,
+          },
+          {
+            label: "deno-compile",
+            prepare: { cmd: process.execPath, args: [path.join(dinouRoot, "deno", "build.js")] },
+            compileCmd: "deno",
+            compileArgs: [
+              "compile",
+              "--unstable-kv",
+              "--no-check",
+              "--no-config",
+              "--allow-net",
+              "--allow-read",
+              "--allow-write",
+              "--allow-env",
+              "--allow-sys",
+              "--output",
+              `dist/bench-deno${ext}`,
+              ".dinou/deno/main.js",
+            ],
+            binPath: path.join(distDir, `bench-deno${ext}`),
+            port: 3183,
+          },
+        ];
+
+        const verifiedLabels = [];
+        try {
+          for (const spec of binSpecs) {
+            if (spec.prepare) {
+              const prep = await runCommand({
+                cwd,
+                cmd: spec.prepare.cmd,
+                args: spec.prepare.args,
+                env: { ...process.env, NODE_ENV: "production", DINOU_BUILD_TOOL: "esbuild" },
+                timeoutMs: 180_000,
+              });
+              assert(prep.code === 0, `[${spec.label}] build prep failed (code=${prep.code}): ${(prep.stderr || prep.stdout).slice(-1000)}`);
+            }
+
+            const comp = await runCommand({
+              cwd,
+              cmd: spec.compileCmd,
+              args: spec.compileArgs,
+              env: { ...process.env, NODE_ENV: "production" },
+              timeoutMs: 180_000,
+            });
+            assert(comp.code === 0, `[${spec.label}] compile failed (code=${comp.code}): ${(comp.stderr || comp.stdout).slice(-1000)}`);
+            assert(existsSync(spec.binPath), `[${spec.label}] expected binary missing at ${spec.binPath}`);
+
+            // Boot standalone binary from an EMPTY temp directory so it MUST serve embedded .dinou/dist2 assets!
+            const binCwd = await mkdtemp(path.join(tempWorkDir, `${spec.label}-`));
+            const binServer = await startServer({
+              cwd: binCwd,
+              cmd: spec.binPath,
+              args: [],
+              port: spec.port,
+              readyPath: "/",
+              timeoutMs: 45_000,
+            });
+            try {
+              const binBase = binServer.url;
+              // 1. Asymmetric 3D Triple Synergy (SSR + layout RSC + page RSC)
+              const asymHtml = await timedFetch(`${binBase}/rigorous/cube/triple-asym/dyn-l2/l3`);
+              assert(asymHtml.status === 200 && asymHtml.body.includes("cube-ta-l1-shell-seq"), `[${spec.label}] triple-asym SSR failed (${asymHtml.status})`);
+              const asymLay = await timedFetch(`${binBase}/____rsc_layout____/rigorous/cube/triple-asym/dyn-l2/l3`);
+              assert(asymLay.status === 200 && asymLay.body.length > 50, `[${spec.label}] triple-asym layout RSC failed (${asymLay.status})`);
+              const asymPage = await timedFetch(`${binBase}/____rsc_page____/rigorous/cube/triple-asym/dyn-l2/l3`);
+              assert(asymPage.status === 200 && asymPage.body.length > 50, `[${spec.label}] triple-asym page RSC failed (${asymPage.status})`);
+
+              // 2. Sibling Route Groups (alpha)/(beta)
+              const grpA = await timedFetch(`${binBase}/rigorous/cube/group-collision/promo`);
+              const grpB = await timedFetch(`${binBase}/rigorous/cube/group-collision/settings`);
+              assert(grpA.status === 200 && grpA.body.includes('data-group="alpha"'), `[${spec.label}] group (alpha) failed (${grpA.status})`);
+              assert(grpB.status === 200 && grpB.body.includes('data-group="beta"'), `[${spec.label}] group (beta) failed (${grpB.status})`);
+
+              // 3. Optional Catch-All Cold On-Demand ISG (0 & 2 segments)
+              const ca0 = await timedFetch(`${binBase}/rigorous/cube/catchall-isg`);
+              const ca2 = await timedFetch(`${binBase}/rigorous/cube/catchall-isg/docs/v2`);
+              assert(ca0.status === 200 && ca0.body.includes("root"), `[${spec.label}] catchall 0-seg failed (${ca0.status})`);
+              assert(ca2.status === 200 && ca2.body.includes("docs/v2"), `[${spec.label}] catchall 2-seg failed (${ca2.status})`);
+
+              // 4. Live <DinouCacheSlot> endpoint & embedded Server Function route
+              const slotRes = await timedFetch(`${binBase}/____rsc_slot____/cube-ta-l1-slot?fresh=true`);
+              assert(slotRes.status === 200 && slotRes.body.length > 20, `[${spec.label}] /____rsc_slot____ failed (${slotRes.status})`);
+              const sfRes = await timedFetch(`${binBase}/rigorous/cube/sf-in-cube`);
+              assert(sfRes.status === 200 && sfRes.body.includes("cube-sf-l1-shell-seq"), `[${spec.label}] sf-in-cube failed (${sfRes.status})`);
+
+              verifiedLabels.push(spec.label);
+            } finally {
+              await binServer.stop();
+            }
+          }
+          return `3/3 compiled standalone binaries (${verifiedLabels.join(" + ")}) booted from empty cwd & passed all embedded 3D Cube probes`;
+        } finally {
+          for (const spec of binSpecs) {
+            await rm(spec.binPath, { force: true }).catch(() => {});
+          }
+          await rm(tempWorkDir, { recursive: true, force: true }).catch(() => {});
         }
       })
     );

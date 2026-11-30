@@ -1265,6 +1265,122 @@ export async function getCubeStagHubState() {
   return { ...getRigorousState() };
 }
 
+// Phase 5 (#75, #76, #77)
+// #75: Perimeter Guards
+export async function getCubeGuardsL1ShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-guards-l1", "layout:/rigorous/cube/guards");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeGuardsL1SlotState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-guards-l1-slot-tag", "slot:cube-guards-l1-slot", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeGuardsItemShellState(id: string) {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag(`cube-guards-item-${id}`, `page:/rigorous/cube/guards/item/${id}`);
+  return { ...getRigorousState() };
+}
+
+export async function getCubeGuardsStrictShellState(id: string) {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag(`cube-guards-strict-${id}`, `page:/rigorous/cube/guards/strict/${id}`);
+  return { ...getRigorousState() };
+}
+
+export async function getCubeGuardsLandedShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-guards-landed", "page:/rigorous/cube/guards/landed");
+  return { ...getRigorousState() };
+}
+
+// #76: React 19 useId() across 3D Cube
+export async function getCubeUidL1ShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-uid-l1", "layout:/rigorous/cube/use-id-cube");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeUidL1SlotState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-uid-l1-slot-tag", "slot:cube-uid-l1-slot", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeUidL1InnerState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-uid-l1-inner-tag", "slot:cube-uid-l1-inner", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeUidL2SlotState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-uid-l2-slot-tag", "slot:cube-uid-l2-slot", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeUidPageShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-uid-page", "page:/rigorous/cube/use-id-cube/dyn-l2");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeUidPageSlotState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-uid-page-slot-tag", "slot:cube-uid-page-slot", "slot:*");
+  return { ...getRigorousState() };
+}
+
+// #77: error.tsx & ErrorBoundary Fault Isolation
+export async function getCubeErrL1ShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-err-l1", "layout:/rigorous/cube/error-cube");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeErrL1SlotState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-err-l1-slot-tag", "slot:cube-err-l1-slot", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeErrHealthyState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-err-healthy", "page:/rigorous/cube/error-cube/healthy");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeErrThrowHoleShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-err-throw-hole", "page:/rigorous/cube/error-cube/throw-hole");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeErrL2SubShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-err-l2-sub", "page:/rigorous/cube/error-cube/throw-l2/sub");
+  return { ...getRigorousState() };
+}
+
 export async function warmNextUseCacheBaseline() {
   await Promise.all([
     getHsL1LayoutState(),
@@ -1420,5 +1536,22 @@ export async function warmNextUseCacheBaseline() {
     getCubeStagShellSlotState(),
     getCubeStagSlowSlotState(),
     getCubeStagHubState(),
+    // Phase 5 3600s baselines
+    getCubeGuardsL1ShellState(),
+    getCubeGuardsL1SlotState(),
+    getCubeGuardsItemShellState("allowed-1"),
+    getCubeGuardsStrictShellState("known"),
+    getCubeGuardsLandedShellState(),
+    getCubeUidL1ShellState(),
+    getCubeUidL1SlotState(),
+    getCubeUidL1InnerState(),
+    getCubeUidL2SlotState(),
+    getCubeUidPageShellState(),
+    getCubeUidPageSlotState(),
+    getCubeErrL1ShellState(),
+    getCubeErrL1SlotState(),
+    getCubeErrHealthyState(),
+    getCubeErrThrowHoleShellState(),
+    getCubeErrL2SubShellState(),
   ]);
 }

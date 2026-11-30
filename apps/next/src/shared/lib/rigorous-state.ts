@@ -413,6 +413,42 @@ export type RigorousState = {
   cubeStagSlowDelayMs: number;
   cubeStagHubSeq: number;
 
+  // Phase 5 — Remaining Orthogonal Attack Angles & Runtime Parity (#74-#77)
+  cubeSeOuterShellSeq: number;
+  cubeSeOuterSlotSeq: number;
+  cubeSeAlphaSlotSeq: number;
+  cubeSeBetaSlotSeq: number;
+
+  cubeGuardsL1ShellSeq: number;
+  cubeGuardsL1SlotSeq: number;
+  cubeGuardsL1HoleSeq: number;
+  cubeGuardsItemShellSeq: number;
+  cubeGuardsStrictShellSeq: number;
+  cubeGuardsLandedShellSeq: number;
+  cubeGuardsLandedHoleSeq: number;
+
+  cubeUidL1ShellSeq: number;
+  cubeUidL1SlotSeq: number;
+  cubeUidL1InnerSeq: number;
+  cubeUidL1HoleSeq: number;
+  cubeUidL2HostSeq: number;
+  cubeUidL2SlotSeq: number;
+  cubeUidPageShellSeq: number;
+  cubeUidPageSlotSeq: number;
+  cubeUidPageHoleSeq: number;
+
+  cubeErrL1ShellSeq: number;
+  cubeErrL1SlotSeq: number;
+  cubeErrHealthySeq: number;
+  cubeErrThrowPage: boolean;
+  cubeErrThrowPageSeq: number;
+  cubeErrThrowHole: boolean;
+  cubeErrThrowHoleShellSeq: number;
+  cubeErrThrowHoleSeq: number;
+  cubeErrThrowL2: boolean;
+  cubeErrL2HostSeq: number;
+  cubeErrL2SubShellSeq: number;
+
   serverActionPingCount: number;
   [key: string]: any;
 };
@@ -814,6 +850,42 @@ export function createDefaultRigorousState(): RigorousState {
     cubeStagSlowSlotSeq: 100,
     cubeStagSlowDelayMs: 450,
     cubeStagHubSeq: 100,
+
+    // Phase 5 (#74-#77)
+    cubeSeOuterShellSeq: 100,
+    cubeSeOuterSlotSeq: 100,
+    cubeSeAlphaSlotSeq: 100,
+    cubeSeBetaSlotSeq: 100,
+
+    cubeGuardsL1ShellSeq: 100,
+    cubeGuardsL1SlotSeq: 100,
+    cubeGuardsL1HoleSeq: 100,
+    cubeGuardsItemShellSeq: 100,
+    cubeGuardsStrictShellSeq: 100,
+    cubeGuardsLandedShellSeq: 100,
+    cubeGuardsLandedHoleSeq: 100,
+
+    cubeUidL1ShellSeq: 100,
+    cubeUidL1SlotSeq: 100,
+    cubeUidL1InnerSeq: 100,
+    cubeUidL1HoleSeq: 100,
+    cubeUidL2HostSeq: 100,
+    cubeUidL2SlotSeq: 100,
+    cubeUidPageShellSeq: 100,
+    cubeUidPageSlotSeq: 100,
+    cubeUidPageHoleSeq: 100,
+
+    cubeErrL1ShellSeq: 100,
+    cubeErrL1SlotSeq: 100,
+    cubeErrHealthySeq: 100,
+    cubeErrThrowPage: false,
+    cubeErrThrowPageSeq: 100,
+    cubeErrThrowHole: false,
+    cubeErrThrowHoleShellSeq: 100,
+    cubeErrThrowHoleSeq: 100,
+    cubeErrThrowL2: false,
+    cubeErrL2HostSeq: 100,
+    cubeErrL2SubShellSeq: 100,
 
     serverActionPingCount: 100,
   };

@@ -1,6 +1,6 @@
 "use client";
 
-import { Component, useEffect, useState, type ReactNode } from "react";
+import { Component, useEffect, useId, useState, type ReactNode } from "react";
 
 let clientMountCounter = 0;
 
@@ -182,4 +182,33 @@ export class RigorousHoleErrorBoundary extends Component<
     }
     return this.props.children;
   }
+}
+
+/**
+ * React 19 `useId()` probe rendered across independently serialized 3D Cube segments
+ * (static shells, nested cache slots, dynamic L2, and staggered PPR holes) to assert
+ * global uniqueness, 0 hydration mismatches, and accessible `<label htmlFor>` focus wiring.
+ */
+export function UseIdProbe({ owner, seq }: { owner: string; seq: number }) {
+  const uid = useId();
+  return (
+    <div
+      id={`uid-box-${owner}`}
+      data-uid-owner={owner}
+      data-uid-value={uid}
+      style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 4 }}
+    >
+      <label htmlFor={uid} id={`lbl-${owner}`}>
+        {owner} (seq=<span id={`uid-seq-${owner}`}>{seq}</span>):{" "}
+        <code id={`uid-text-${owner}`}>{uid}</code>
+      </label>
+      <input
+        id={uid}
+        data-uid-input={owner}
+        type="text"
+        defaultValue={owner}
+        style={{ width: 120, padding: "2px 6px", fontSize: 12 }}
+      />
+    </div>
+  );
 }
