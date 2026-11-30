@@ -6,7 +6,7 @@ This document tracks the **5 high-signal production test scenarios** identified 
   - `#101` (`use(promise)` Server → Client streaming — caught & fixed a real Dinou PPR `#419` bug in `ppr-runtime.js`), `#102` (`React.lazy()` code-splitting), and `#103` (Middleware/Plugin Auth Gate) — **Dinou PASS (`3 / 3`), Next.js PASS (`3 / 3`)**.
   - `#104` (Deployment Skew, Malformed Flight/Multipart Fuzzing & SSE Abort Hygiene — caught & fixed `.formData()` `500 → 400` in `handler.js` and `request.signal` disconnect propagation in `http-adapter.js` / `node/build.js` / `node/dev.js`) — **Dinou PASS, Next.js FAIL (`RC-10`: `handleAction()` returns HTTP `500` on `4/4` malformed Server Action payloads)**.
   - `#105` (Strict Per-Request CSP `nonce` over Cached PPR & Streaming SSR — implemented native per-request CSP nonce stamping in `dinou/core/csp-nonce.js` + `handler.js` + `request-context.js` + `edge-ssr.js`) — **Dinou PASS (`9/9` PPR & `10/10` SSR scripts `100%`, `0` Chromium violations, 3/3 negative XSS vectors blocked), Next.js FAIL (`RC-16`: `11/17` static-shell `<script>` tags missing nonce on PPR `◐`, `18/18` on Static `○`, `11` Chromium violations & unhydrated page)**.
-- **Remaining Future Backlog:** Only Middleware transparent URL `rewrite()` (second half of Scenario 3).
+- **Remaining Future Backlog (`10.2.0`):** Only Middleware transparent URL `rewrite()` (second half of Scenario 3) — see the dedicated architectural implementation guide in [`yy-rewrite-impl.md`](yy-rewrite-impl.md).
 
 ---
 
