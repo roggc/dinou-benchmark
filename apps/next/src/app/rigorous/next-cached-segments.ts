@@ -1714,6 +1714,172 @@ export async function getCubeMcRouteBShellState() {
   return { ...getRigorousState() };
 }
 
+// Phase 8 — Final Seal (#87-#90)
+// #87: Client Router Cache Coherence
+export async function getCubeRcL1ShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("rc-l1", "layout:/rigorous/cube/router-coherence");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeRcPprAShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("rc-ppr-a", "page:/rigorous/cube/router-coherence/ppr-a");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeRcStaticBState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("rc-static-b", "page:/rigorous/cube/router-coherence/static-b");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeRcSubL2State() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("rc-sub-l2", "layout:/rigorous/cube/router-coherence/sub-layout");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeRcSubPageState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("rc-sub-page", "page:/rigorous/cube/router-coherence/sub-layout");
+  return { ...getRigorousState() };
+}
+
+// #88: Unicode, Spaces & Percent-Encoded Dynamic Parameters
+export async function getCubeEncL1ShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("enc-l1", "layout:/rigorous/cube/encoded-params");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeEncCategoryState(category: string) {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag(`enc-cat-${category}`, `layout:/rigorous/cube/encoded-params/${category}`);
+  return { ...getRigorousState() };
+}
+
+export async function getCubeEncPageState(category: string, slug: string) {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag(
+    `enc-page-${category}-${slug}`,
+    `page:/rigorous/cube/encoded-params/${category}/${slug}`
+  );
+  return { ...getRigorousState() };
+}
+
+export async function getCubeEncSlotState(category: string, slug: string) {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag(
+    `enc-slot-tag-${slug}`,
+    `slot:enc-slot-${category}-${slug}`,
+    "slot:*"
+  );
+  return { ...getRigorousState() };
+}
+
+// #89: HTTP HEAD Method Semantics & Custom Headers
+export async function getCubeHhhStaticState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("hhh-static", "page:/rigorous/cube/http-head-headers/static-cached");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeHhhPprShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("hhh-ppr", "page:/rigorous/cube/http-head-headers/ppr-pure");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeHhhAsymL1State() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("hhh-asym-l1", "layout:/rigorous/cube/http-head-headers/asym");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeHhhAsymPageState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("hhh-asym-page", "page:/rigorous/cube/http-head-headers/asym/dyn-l2");
+  return { ...getRigorousState() };
+}
+
+// #90: Cross-Primitive Edge Races, Multi-Slot Tag Resolution, Slot Edge Placements & React.cache()
+export async function getCubeErL1ShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("er-l1", "layout:/rigorous/cube/edge-races");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeErMultiPageShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("er-multi-page", "page:/rigorous/cube/edge-races/multi-slots");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeErMultiSlotAState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("er-multi-shared", "er-slot-a-only", "slot:cube-er-slot-a", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeErMultiSlotBState() {
+  "use cache";
+  cacheLife({ stale: 0, revalidate: 1, expire: 1 });
+  cacheTag("er-multi-shared", "er-slot-b-only", "slot:cube-er-slot-b", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeErPermSlotState() {
+  "use cache";
+  cacheLife("max");
+  cacheTag("er-perm-tag", "slot:cube-er-perm-slot", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeErNfSlotState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("er-nf-slot-tag", "slot:cube-er-nf-slot", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeErRcShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("er-rc-page", "page:/rigorous/cube/edge-races/react-cache");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeErRcPureShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("er-rc-pure-page", "page:/rigorous/cube/edge-races/react-cache-pure");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeErRcSlotState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("er-rc-slot-tag", "slot:cube-er-rc-slot", "slot:*");
+  return { ...getRigorousState() };
+}
+
 export async function warmNextUseCacheBaseline() {
   await Promise.all([
     getHsL1LayoutState(),
@@ -1923,5 +2089,30 @@ export async function warmNextUseCacheBaseline() {
     getCubeMcRouteAShellState(),
     getCubeMcPageSlotState(),
     getCubeMcRouteBShellState(),
+    // Phase 8 3600s baselines
+    getCubeRcL1ShellState(),
+    getCubeRcPprAShellState(),
+    getCubeRcStaticBState(),
+    getCubeRcSubL2State(),
+    getCubeRcSubPageState(),
+    getCubeEncL1ShellState(),
+    getCubeEncCategoryState("café"),
+    getCubeEncCategoryState("hello world"),
+    getCubeEncPageState("café", "crème brûlée"),
+    getCubeEncPageState("hello world", "c++ guide"),
+    getCubeEncSlotState("café", "crème brûlée"),
+    getCubeEncSlotState("hello world", "c++ guide"),
+    getCubeHhhStaticState(),
+    getCubeHhhPprShellState(),
+    getCubeHhhAsymL1State(),
+    getCubeHhhAsymPageState(),
+    getCubeErL1ShellState(),
+    getCubeErMultiPageShellState(),
+    getCubeErMultiSlotAState(),
+    getCubeErPermSlotState(),
+    getCubeErNfSlotState(),
+    getCubeErRcShellState(),
+    getCubeErRcPureShellState(),
+    getCubeErRcSlotState(),
   ]);
 }

@@ -11,6 +11,9 @@ This living technical log tracks the concrete, verified root causes behind Next.
 | Check | Suite / Test Name | Status on Next.js `16.4.6` | Primary Root Cause Category |
 |---|---|---|---|
 | `#85` | `rigorous-cube-85-mid-isr-status` | **FAIL** | Streaming PPR `<Suspense>` `200 OK` status lock on short-TTL `notFound()` + missing custom HTTP status (`410`) API in App Router pages |
+| `#88` | `rigorous-cube-88-encoded-params` | **FAIL** | App Router passes undecoded percent-encoded `params` (`caf%C3%A9`) + cache-tag/path drift + no relative `revalidatePath("./")` |
+| `#89` | `rigorous-cube-89-http-head-headers` | **FAIL** | Next.js overwrites/clobbers custom `Vary: Accept-Language` set in `proxy.ts` + no page-level `res.setHeader()` / `410` status API |
+| `#90` | `rigorous-cube-90-edge-races-slots-cache` | **FAIL** | Nested `not-found.tsx` ignored on unmatched URLs (falls back to global `/_not-found`) + `error.tsx` is Client-only (cannot host Server Component cache slots) |
 
 ---
 
@@ -37,6 +40,69 @@ This living technical log tracks the concrete, verified root causes behind Next.
 2. Next.js App Router Server Component pages (`page.tsx`) do **not** expose a response status mutation API (no `res.status(410)` equivalent — `next/navigation` only exposes `notFound()` for `404` and `redirect()` / `permanentRedirect()` for `307`/`308`, while `forbidden()` / `unauthorized()` are experimental auth-specific helpers for `403`/`401`).
 3. Consequently, an App Router page rendering a retired-product view cannot emit a real HTTP **`410 Gone`** status code mid-ISR; it returns **`200 OK`** unless offloaded outside React page rendering to a Route Handler or Proxy/Middleware rewrite that duplicates application data/state logic.
 4. **Contrast with Dinou:** `getContext().res.status(410)` works directly inside a Server Component page; `cache-revalidate.js` detects any non-200 status (`hasNon200Status`), transitions the cached route to a dynamic tombstone so the `410` response is never mistakenly cached as `200 OK`, serves real HTTP `410` on subsequent requests, and recovers cleanly back to cached `200 OK` once the route is re-enabled and revalidated.
+
+---
+
+### Check `#88` — `rigorous-cube-88-encoded-params` (Phase 8, Stage 2: Unicode, Spaces & Percent-Encoded Dynamic Parameters)
+
+- **Observed Failure Output:**
+  `Encoded SSR café/crème brûlée expected 200 + decoded params, got status=200`
+- **Relevant Fixtures & Verification Code:**
+  - `apps/next/src/app/rigorous/cube/encoded-params/[category]/layout.tsx`
+  - `apps/next/src/app/rigorous/cube/encoded-params/[category]/[slug]/page.tsx`
+  - `apps/next/src/app/rigorous/cube/encoded-params/actions.ts`
+  - `scripts/verify.mjs` (Check `#88`)
+
+#### Root Cause 1 — App Router Passes Undecoded Percent-Encoded Strings in `params`
+1. When requesting `GET /rigorous/cube/encoded-params/caf%C3%A9/cr%C3%A8me%20br%C3%BBl%C3%A9e`, Next.js `16.4.6` passes raw percent-encoded strings to both `layout.tsx` and `page.tsx` via `await params`:
+   - `params.category === "caf%C3%A9"` (instead of `"café"`)
+   - `params.slug === "cr%C3%A8me%20br%C3%BBl%C3%A9e"` (instead of `"crème brûlée"`)
+2. This directly contradicts the decoded UTF-8 values returned by `generateStaticParams()` (`{ category: "café", slug: "crème brûlée" }`), forcing every page, layout, and cached helper to manually call `decodeURIComponent()` on every param.
+
+#### Root Cause 2 — Cache Tag / Revalidation Key Drift & No Relative `revalidatePath("./")`
+1. Because runtime `params` remain percent-encoded, tags derived from `params` (e.g., `enc-cat-${category}`, `page:/.../caf%C3%A9/...`) do not match decoded invalidation calls (`enc-cat-café`, `page:/.../café/...`) unless developers manually normalize every segment.
+2. Additionally, Next.js `revalidatePath("./")` does not resolve relative paths against the active request URL inside Server Actions.
+3. **Contrast with Dinou:** Dinou decodes dynamic route segments canonically across SSG, ISG, Direct SSR, `/____rsc_page____`, `/____rsc_layout____`, `/____rsc_slot____`, and `normalizeRevalidatePath()` — supporting encoded, decoded, trailing-slash, and relative `"./"` revalidations identically with zero duplicate shadow cache directories.
+
+---
+
+### Check `#89` — `rigorous-cube-89-http-head-headers` (Phase 8, Stage 3: HTTP `HEAD` Semantics & Custom Headers)
+
+- **Observed Failure Output:**
+  `GET dynamic-vary missing Vary: Accept-Language, got "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch, Accept-Encoding"`
+- **Relevant Fixtures & Verification Code:**
+  - `apps/next/src/proxy.ts` (`res.headers.set("Vary", "Accept-Language")`)
+  - `apps/next/src/app/rigorous/cube/http-head-headers/dynamic-vary/page.tsx`
+  - `scripts/verify.mjs` (Check `#89`)
+
+#### Root Cause 1 — Next.js Clobbers Custom `Vary` Headers Set in `proxy.ts`
+1. In `apps/next/src/proxy.ts`, the proxy explicitly sets `res.headers.set("Vary", "Accept-Language")` on `/rigorous/cube/http-head-headers/dynamic-vary` (while successfully preserving `X-Cube-Plugin-Hdr`, `X-Cube-Dyn-Hdr`, and `Cache-Control` on sibling routes).
+2. During App Router rendering, Next.js `16.4.6` unconditionally **overwrites** the `Vary` header with its internal RSC negotiation list (`"rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch, Accept-Encoding"`), silently dropping `Accept-Language` instead of merging it.
+
+#### Root Cause 2 — Missing Server Component Response Header / `410` Status APIs
+1. Next.js App Router pages (`page.tsx`) have no `res.setHeader(...)` primitive to emit route-specific response headers (like `X-Cube-Page-Dyn` or `Vary`) directly from server-rendered page logic.
+2. In the tombstoned `HEAD` sub-cases of `#89`, Next.js also cannot return HTTP `410` for `HEAD /rigorous/cube/mid-isr-status/to-gone-410` (same App Router limitation documented in Check `#85`).
+3. **Contrast with Dinou:** Dinou preserves custom `Cache-Control`, `Vary`, and `X-*` headers set in both `plugin.onRequest` and `getContext().res.setHeader(...)` across static cache hits, Pure PPR streaming (`handlePprResume`), dynamic routes, and `revalidatePage()`, and serves RFC 9110-compliant empty-body `HEAD` responses across Static, Pure PPR (without executing dynamic holes), Asymmetric 3D PPR, Dynamic, `404`, `410`, and `302` routes.
+
+---
+
+### Check `#90` — `rigorous-cube-90-edge-races-slots-cache` (Phase 8, Stage 4: Edge Races, Multi-Slot Tags, Slot Edge Placements & `React.cache()`)
+
+- **Observed Failure Output:**
+  `not_found.tsx slot baseline expected 404 + slot seq 100, got status=404 seq=null`
+- **Relevant Fixtures & Verification Code:**
+  - `apps/next/src/app/rigorous/cube/edge-races/not-found.tsx`
+  - `apps/next/src/app/rigorous/cube/edge-races/error.tsx`
+  - `scripts/verify.mjs` (Check `#90`)
+
+#### Root Cause 1 — Nested `not-found.tsx` Ignored on Unmatched URLs
+1. Requesting `GET /rigorous/cube/edge-races/missing-leaf` (an unmatched URL inside the `/rigorous/cube/edge-races/` layout segment) returns HTTP `404` rendered by the **global root `/_not-found`**, completely bypassing `apps/next/src/app/rigorous/cube/edge-races/not-found.tsx` (`has cube-er-404-view: false`, `has cube-er-nf-slot-seq: false`).
+2. In Next.js App Router, segment-scoped `not-found.tsx` boundaries are only invoked when a matched `page.tsx` explicitly calls `notFound()` — unmatched sub-paths under a nested route tree cannot render their segment's `not-found.tsx` without introducing a catch-all `[...notFound]` workaround.
+
+#### Root Cause 2 — `error.tsx` Must Be a Client Component (Cannot Host Server-Cached Slots)
+1. Even if Check `#90` progressed past `not-found.tsx`, the next sub-case verifies a cached server slot rendered inside `error.tsx` and invalidated via `revalidateTag("er-err-slot-tag")`.
+2. Next.js enforces `"use client"` on every `error.tsx` boundary, making it structurally impossible to render a Server Component (`"use cache"` slot) directly inside `error.tsx`.
+3. **Contrast with Dinou:** Dinou resolves the nearest segment `not_found.tsx` automatically for any unmatched sub-path AND supports Server Component `error.tsx` boundaries — allowing `<DinouCacheSlot>` inside both `not_found.tsx` and `error.tsx` with full `revalidateTag()` support and zero tag leakage into healthy sibling routes.
 
 ---
 

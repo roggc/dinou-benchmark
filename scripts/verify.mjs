@@ -8397,6 +8397,853 @@ for (const fw of frameworks) {
         }
       })
     );
+
+    // Check 87 (Phase 8 — Stage 1): Client Router Cache Coherence Across revalidate*() Server Functions, <Link prefetch>, redirect() & PPR/Dynamic Re-Visits
+    checks.push(
+      await check("rigorous-cube-87-router-coherence: client pageCache/layoutCache coherence after SF revalidate*, <Link prefetch>, redirect() & PPR/dyn A->B->A re-visits", async () => {
+        const page = await browser.newPage();
+        const guards = attachStrictPageGuards(page);
+        const pprAPath = "/rigorous/cube/router-coherence/ppr-a";
+        const staticBPath = "/rigorous/cube/router-coherence/static-b";
+        const dynCPath = "/rigorous/cube/router-coherence/dyn-c";
+        const subLayoutPath = "/rigorous/cube/router-coherence/sub-layout";
+
+        try {
+          // 0. Baseline warm & clean reset
+          await page.goto(`${base}${staticBPath}`, { waitUntil: "networkidle" });
+          await page.waitForFunction(() => Boolean(window.__BENCH_RIGOROUS__ && window.__CUBE_RC_ACTIONS__));
+          await page.evaluate(async ({ pA, sB, sub }) => {
+            await window.__BENCH_RIGOROUS__.resetState();
+            await window.__BENCH_RIGOROUS__.revalidateLayout("/rigorous/cube/router-coherence");
+            await window.__BENCH_RIGOROUS__.revalidateLayout(sub);
+            await window.__BENCH_RIGOROUS__.revalidatePage(pA);
+            await window.__BENCH_RIGOROUS__.revalidatePage(sB);
+            await window.__BENCH_RIGOROUS__.revalidatePage(sub);
+          }, { pA: pprAPath, sB: staticBPath, sub: subLayoutPath });
+          await page.reload({ waitUntil: "networkidle" });
+
+          await waitForText(page, "#cube-rc-l1-shell-seq", "100");
+          await waitForText(page, "#cube-rc-static-b-seq", "100");
+
+          // Mount interactive L1 client probe + poison L1 shell
+          await page.click("#cube-rc-l1-probe-btn");
+          await waitForText(page, "#cube-rc-l1-probe-count", "1");
+          const l1Mount = await readText(page, "#cube-rc-l1-probe-mount");
+          await page.evaluate(() => window.__BENCH_RIGOROUS__.mutateState({ cubeRcL1ShellSeq: 999 }));
+
+          // 1. Server Function revalidatePage + normal <Link> (NO fresh prop)
+          //    static-b=100 is already in client pageCache; go to ppr-a, mutate+revalidatePage(static-b)=871, click normal link back
+          await page.click("#link-rc-ppr-a");
+          await waitForText(page, "#cube-rc-ppr-a-shell-seq", "100");
+          await waitForText(page, "#cube-rc-ppr-a-hole-seq", "100");
+
+          await page.evaluate(async (sB) => {
+            await window.__CUBE_RC_ACTIONS__.mutateAndRevalPage(sB, { cubeRcStaticBSeq: 871 });
+          }, staticBPath);
+
+          await page.click("#link-rc-static-b");
+          await waitForText(page, "#cube-rc-static-b-seq", "871");
+          await waitForText(page, "#cube-rc-l1-shell-seq", "100");
+          assert((await readText(page, "#cube-rc-l1-probe-mount")) === l1Mount, "L1 unmounted on SF revalidatePage -> Link");
+          assert((await readText(page, "#cube-rc-l1-probe-count")) === "1", "L1 state lost on SF revalidatePage -> Link");
+
+          // 2. Hovered <Link prefetch> staleness after SF revalidateTag
+          await page.click("#link-rc-ppr-a");
+          await waitForText(page, "#cube-rc-ppr-a-shell-seq", "100");
+          await page.hover("#link-rc-static-b");
+          await delayMs(300);
+
+          await page.evaluate(async () => {
+            await window.__CUBE_RC_ACTIONS__.mutateAndRevalTag("rc-static-b", { cubeRcStaticBSeq: 872 });
+          });
+
+          await page.click("#link-rc-static-b");
+          await waitForText(page, "#cube-rc-static-b-seq", "872");
+          await waitForText(page, "#cube-rc-l1-shell-seq", "100");
+
+          // 3. Server Function revalidatePage + redirect() to previously visited route
+          await page.click("#link-rc-ppr-a");
+          await waitForText(page, "#cube-rc-ppr-a-shell-seq", "100");
+
+          await page.evaluate(async (sB) => {
+            try {
+              await window.__CUBE_RC_ACTIONS__.mutateRevalAndRedirect(sB, { cubeRcStaticBSeq: 873 });
+            } catch {}
+          }, staticBPath);
+
+          await page.waitForFunction((p) => window.location.pathname === p, staticBPath, { timeout: 12_000 });
+          await waitForText(page, "#cube-rc-static-b-seq", "873");
+          await waitForText(page, "#cube-rc-l1-shell-seq", "100");
+          assert((await readText(page, "#cube-rc-l1-probe-mount")) === l1Mount, "L1 unmounted on SF revalidatePage+redirect");
+
+          // 4. Server Function revalidateLayout + layoutCache coherence
+          await page.click("#link-rc-sub-layout");
+          await waitForText(page, "#cube-rc-sub-l2-seq", "100");
+          await waitForText(page, "#cube-rc-sub-page-seq", "100");
+
+          await page.click("#link-rc-ppr-a");
+          await waitForText(page, "#cube-rc-ppr-a-shell-seq", "100");
+
+          await page.evaluate(async (sub) => {
+            await window.__CUBE_RC_ACTIONS__.mutateAndRevalLayout(sub, {
+              cubeRcL1ShellSeq: 999,
+              cubeRcSubPageSeq: 999,
+              cubeRcSubL2Seq: 874,
+            });
+          }, subLayoutPath);
+
+          await page.click("#link-rc-sub-layout");
+          await waitForText(page, "#cube-rc-sub-l2-seq", "874");
+          await waitForText(page, "#cube-rc-sub-page-seq", "100");
+          await waitForText(page, "#cube-rc-l1-shell-seq", "100");
+
+          // 5. PPR Dynamic Hole & revalidate=0 Re-Visit Freshness (A -> B -> A via normal <Link>)
+          await page.click("#link-rc-ppr-a");
+          await waitForText(page, "#cube-rc-ppr-a-shell-seq", "100");
+          await waitForText(page, "#cube-rc-ppr-a-hole-seq", "100");
+
+          await page.click("#link-rc-static-b");
+          await waitForText(page, "#cube-rc-static-b-seq", "873");
+
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeRcPprAShellSeq: 999,
+              cubeRcPprAHoleSeq: 875,
+            });
+          });
+
+          await page.click("#link-rc-ppr-a");
+          await waitForText(page, "#cube-rc-ppr-a-shell-seq", "100");
+          await waitForText(page, "#cube-rc-ppr-a-hole-seq", "875");
+
+          // Pure dynamic (revalidate=0) re-visit C -> B -> C
+          await page.click("#link-rc-dyn-c");
+          await waitForText(page, "#cube-rc-dyn-c-seq", "100");
+          await page.click("#link-rc-static-b");
+          await waitForText(page, "#cube-rc-static-b-seq", "873");
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({ cubeRcDynCSeq: 876 });
+          });
+          await page.click("#link-rc-dyn-c");
+          await waitForText(page, "#cube-rc-dyn-c-seq", "876");
+
+          guards.assertClean("cube-87-router-coherence");
+
+          // Restore clean state
+          await page.evaluate(async ({ pA, sB, sub }) => {
+            await window.__BENCH_RIGOROUS__.resetState();
+            await window.__BENCH_RIGOROUS__.revalidateLayout("/rigorous/cube/router-coherence");
+            await window.__BENCH_RIGOROUS__.revalidateLayout(sub);
+            await window.__BENCH_RIGOROUS__.revalidatePage(pA);
+            await window.__BENCH_RIGOROUS__.revalidatePage(sB);
+            await window.__BENCH_RIGOROUS__.revalidatePage(sub);
+          }, { pA: pprAPath, sB: staticBPath, sub: subLayoutPath });
+
+          return "SF revalidatePage+Link (871) + prefetched Link+revalidateTag (872) + SF redirect (873) + layoutCache revalidateLayout (874, subPage=100) + PPR hole re-visit (875, shell=100) + dyn re-visit (876) OK";
+        } finally {
+          await page.close();
+        }
+      })
+    );
+
+    // Check 88 (Phase 8 — Stage 2): Unicode, Spaces & Percent-Encoded Dynamic Parameters Across 3D Cube SSG/ISG, RSC, CacheSlot & revalidate*()
+    checks.push(
+      await check("rigorous-cube-88-encoded-params: Unicode/space/+ encoded dynamic params (café, hello world, 東京) across SSR/ISG, trailing slash, CacheSlot & revalidate*()", async () => {
+        const page = await browser.newPage();
+        const guards = attachStrictPageGuards(page);
+        const cafeEnc = "/rigorous/cube/encoded-params/caf%C3%A9/cr%C3%A8me%20br%C3%BBl%C3%A9e";
+        const cafeDec = "/rigorous/cube/encoded-params/café/crème brûlée";
+        const helloEnc = "/rigorous/cube/encoded-params/hello%20world/c%2B%2B%20guide";
+        const tokyoEnc = "/rigorous/cube/encoded-params/%E6%9D%B1%E4%BA%AC/ramen%20bowl";
+
+        try {
+          // 0. Baseline warm & clean reset
+          await page.goto(`${base}${cafeEnc}`, { waitUntil: "networkidle" });
+          await page.waitForFunction(() => Boolean(window.__BENCH_RIGOROUS__ && window.__CUBE_ENC_ACTIONS__));
+          await page.evaluate(async ({ cDec, hEnc }) => {
+            await window.__BENCH_RIGOROUS__.resetState();
+            await window.__BENCH_RIGOROUS__.revalidateLayout("/rigorous/cube/encoded-params");
+            await window.__BENCH_RIGOROUS__.revalidateTag("enc-cat-café");
+            await window.__BENCH_RIGOROUS__.revalidateTag("enc-cat-hello world");
+            await window.__BENCH_RIGOROUS__.revalidateTag("enc-slot-tag-crème brûlée");
+            await window.__BENCH_RIGOROUS__.revalidatePage(cDec);
+            await window.__BENCH_RIGOROUS__.revalidatePage(hEnc);
+          }, { cDec: cafeDec, hEnc: helloEnc });
+
+          // 1. Direct SSR & trailing-slash & on-demand ISG decoded param parity
+          const ssrCafe = await timedFetch(`${base}${cafeEnc}`);
+          assert(
+            ssrCafe.status === 200 &&
+              ssrCafe.body.includes(">café<") &&
+              ssrCafe.body.includes(">crème brûlée<"),
+            `Encoded SSR café/crème brûlée expected 200 + decoded params, got status=${ssrCafe.status}`
+          );
+
+          const ssrCafeSlash = await timedFetch(`${base}${cafeEnc}/`);
+          assert(
+            ssrCafeSlash.status === 200 &&
+              ssrCafeSlash.body.includes(">café<") &&
+              ssrCafeSlash.body.includes(">crème brûlée<"),
+            `Trailing-slash encoded SSR café/crème brûlée/ expected 200 + decoded params, got status=${ssrCafeSlash.status}`
+          );
+
+          const ssrHello = await timedFetch(`${base}${helloEnc}`);
+          assert(
+            ssrHello.status === 200 &&
+              ssrHello.body.includes(">hello world<") &&
+              ssrHello.body.includes(">c++ guide<"),
+            `Encoded SSR hello world/c++ guide expected 200 + decoded params, got status=${ssrHello.status}`
+          );
+
+          const ssrTokyo = await timedFetch(`${base}${tokyoEnc}`);
+          assert(
+            ssrTokyo.status === 200 &&
+              ssrTokyo.body.includes(">東京<") &&
+              ssrTokyo.body.includes(">ramen bowl<"),
+            `On-demand ISG SSR 東京/ramen bowl expected 200 + decoded params, got status=${ssrTokyo.status}`
+          );
+
+          // 2. Browser hydration + soft-nav across encoded routes (0 #418)
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-enc-l1-shell-seq", "100");
+          await waitForText(page, "#cube-enc-cat-param", "café");
+          await waitForText(page, "#cube-enc-page-cat", "café");
+          await waitForText(page, "#cube-enc-page-slug", "crème brûlée");
+          await waitForText(page, "#cube-enc-hole-slug", "crème brûlée");
+          await waitForText(page, "#cube-enc-slot-seq", "100");
+
+          await page.click("#cube-enc-l1-probe-btn");
+          await waitForText(page, "#cube-enc-l1-probe-count", "1");
+          const l1Mount = await readText(page, "#cube-enc-l1-probe-mount");
+
+          await page.click("#link-enc-hello");
+          await waitForText(page, "#cube-enc-cat-param", "hello world");
+          await waitForText(page, "#cube-enc-page-slug", "c++ guide");
+          await waitForText(page, "#cube-enc-hole-slug", "c++ guide");
+
+          await page.click("#link-enc-tokyo");
+          await waitForText(page, "#cube-enc-cat-param", "東京");
+          await waitForText(page, "#cube-enc-page-slug", "ramen bowl");
+          await waitForText(page, "#cube-enc-hole-slug", "ramen bowl");
+
+          await page.click("#link-enc-cafe");
+          await waitForText(page, "#cube-enc-cat-param", "café");
+          await waitForText(page, "#cube-enc-page-slug", "crème brûlée");
+          assert((await readText(page, "#cube-enc-l1-probe-mount")) === l1Mount, "Enc L1 probe unmounted on soft-nav");
+
+          // 3. Revalidation parity: encoded vs decoded vs trailing-slash vs relative "./" + layout tag + Unicode CacheSlot
+          await page.evaluate(() =>
+            window.__BENCH_RIGOROUS__.mutateState({
+              cubeEncL1ShellSeq: 999,
+              cubeEncCatHelloSeq: 999,
+              cubeEncPageHelloSeq: 999,
+            })
+          );
+
+          // 3a. Encoded path revalidatePage
+          await page.evaluate(async (p) => {
+            await window.__BENCH_RIGOROUS__.mutateState({ cubeEncPageCafeSeq: 881 });
+            await window.__BENCH_RIGOROUS__.revalidatePage(p);
+          }, cafeEnc);
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-enc-page-seq", "881");
+          await waitForText(page, "#cube-enc-l1-shell-seq", "100");
+
+          // 3b. Decoded path revalidatePage
+          await page.evaluate(async (p) => {
+            await window.__BENCH_RIGOROUS__.mutateState({ cubeEncPageCafeSeq: 882 });
+            await window.__BENCH_RIGOROUS__.revalidatePage(p);
+          }, cafeDec);
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-enc-page-seq", "882");
+
+          // 3c. Trailing-slash path revalidatePage
+          await page.evaluate(async (p) => {
+            await window.__BENCH_RIGOROUS__.mutateState({ cubeEncPageCafeSeq: 883 });
+            await window.__BENCH_RIGOROUS__.revalidatePage(p);
+          }, `${cafeDec}/`);
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-enc-page-seq", "883");
+
+          // 3d. Relative "./" from Server Function on encoded pathname
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({ cubeEncPageCafeSeq: 884 });
+            await window.__CUBE_ENC_ACTIONS__.revalidateRelPage();
+          });
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-enc-page-seq", "884");
+
+          // 3e. Dynamic category layout tag ("enc-cat-café") while sibling hello world stays frozen
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({ cubeEncCatCafeSeq: 885 });
+            await window.__BENCH_RIGOROUS__.revalidateTag("enc-cat-café");
+          });
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-enc-cat-seq", "885");
+          const ssrHelloFrozen = await timedFetch(`${base}${helloEnc}`);
+          assert(
+            ssrHelloFrozen.status === 200 &&
+              !ssrHelloFrozen.body.includes(">999<"),
+            "Sibling hello world was unexpectedly recomputed during café revalidation"
+          );
+
+          // 3f. Parameterized Unicode+space <DinouCacheSlot> refreshSlot + revalidateTag + F5 persistence
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeEncPageCafeSeq: 999,
+              cubeEncSlotCafeSeq: 886,
+            });
+            await window.__BENCH_RIGOROUS__.refreshSlot("enc-slot-café-crème brûlée", true);
+          });
+          await waitForText(page, "#cube-enc-slot-seq", "886");
+          await waitForText(page, "#cube-enc-page-seq", "884");
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-enc-slot-seq", "886");
+          await waitForText(page, "#cube-enc-page-seq", "884");
+
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({ cubeEncSlotCafeSeq: 887 });
+            await window.__BENCH_RIGOROUS__.revalidateTag("enc-slot-tag-crème brûlée");
+          });
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-enc-slot-seq", "887");
+          await waitForText(page, "#cube-enc-page-seq", "884");
+
+          // 4. Zero duplicate encoded shadow directories & traversal rejection (%2e%2e)
+          const travRes = await timedFetch(`${base}/rigorous/cube/encoded-params/%2e%2e/secret`);
+          assert(
+            travRes.status === 400 || travRes.status === 404,
+            `Path traversal %2e%2e expected 400/404, got ${travRes.status}`
+          );
+
+          if (fw.id.startsWith("dinou")) {
+            const shadowDir = path.join(cwd, ".dinou", "dist2", "rigorous", "cube", "encoded-params", "caf%C3%A9");
+            const canonicalDir = path.join(cwd, ".dinou", "dist2", "rigorous", "cube", "encoded-params", "café");
+            assert(!existsSync(shadowDir), `Duplicate percent-encoded shadow cache dir written: ${shadowDir}`);
+            assert(existsSync(canonicalDir), `Canonical decoded cache dir missing: ${canonicalDir}`);
+          }
+
+          guards.assertClean("cube-88-encoded-params");
+
+          // Restore clean state
+          await page.evaluate(async ({ cDec, hEnc }) => {
+            await window.__BENCH_RIGOROUS__.resetState();
+            await window.__BENCH_RIGOROUS__.revalidateLayout("/rigorous/cube/encoded-params");
+            await window.__BENCH_RIGOROUS__.revalidateTag("enc-cat-café");
+            await window.__BENCH_RIGOROUS__.revalidateTag("enc-cat-hello world");
+            await window.__BENCH_RIGOROUS__.revalidateTag("enc-slot-tag-crème brûlée");
+            await window.__BENCH_RIGOROUS__.revalidatePage(cDec);
+            await window.__BENCH_RIGOROUS__.revalidatePage(hEnc);
+          }, { cDec: cafeDec, hEnc: helloEnc });
+
+          return "café/crème brûlée + trailing slash + hello world/c++ guide + ISG 東京/ramen bowl + encoded/decoded/slash/relative(./) reval + Unicode CacheSlot + 0 shadow dirs OK";
+        } finally {
+          await page.close();
+        }
+      })
+    );
+
+    // Check 89 (Phase 8 — Stage 3): HTTP HEAD Method Semantics & Custom HTTP Headers Preservation Across 3D Cube
+    checks.push(
+      await check("rigorous-cube-89-http-head-headers: RFC 9110 HEAD (empty body, exact status, 0 spurious PPR hole execs) & custom Cache-Control/Vary/X-* header preservation", async () => {
+        const page = await browser.newPage();
+        const guards = attachStrictPageGuards(page);
+        const staticPath = "/rigorous/cube/http-head-headers/static-cached";
+        const pprPath = "/rigorous/cube/http-head-headers/ppr-pure";
+        const asymPath = "/rigorous/cube/http-head-headers/asym/dyn-l2";
+        const dynPath = "/rigorous/cube/http-head-headers/dynamic-vary";
+        const misNfPath = "/rigorous/cube/mid-isr-status/to-not-found/promo-2026";
+        const mis410Path = "/rigorous/cube/mid-isr-status/to-gone-410";
+        const misRedirPath = "/rigorous/cube/mid-isr-status/to-redirect";
+        const misTargetPath = "/rigorous/cube/mid-isr-status/target";
+
+        const headFetch = async (p, extraHeaders = {}) => {
+          const res = await fetch(`${base}${p}`, {
+            method: "HEAD",
+            redirect: "manual",
+            headers: extraHeaders,
+            signal: AbortSignal.timeout(15_000),
+          });
+          const body = await res.text();
+          return { status: res.status, headers: res.headers, body };
+        };
+
+        try {
+          // 0. Baseline warm & reset
+          await page.goto(`${base}${staticPath}`, { waitUntil: "networkidle" });
+          await page.waitForFunction(() => Boolean(window.__BENCH_RIGOROUS__));
+          await page.evaluate(async ({ sP, pP, aP }) => {
+            await window.__BENCH_RIGOROUS__.resetState();
+            await window.__BENCH_RIGOROUS__.revalidatePage(sP);
+            await window.__BENCH_RIGOROUS__.revalidatePage(pP);
+            await window.__BENCH_RIGOROUS__.revalidatePage(aP);
+          }, { sP: staticPath, pP: pprPath, aP: asymPath });
+
+          // Warm GETs for static, PPR, asym, dynamic
+          const getStatic1 = await timedFetch(`${base}${staticPath}`);
+          assert(getStatic1.status === 200 && getStatic1.body.includes(">100<"), `GET static-cached baseline failed: ${getStatic1.status}`);
+          assert(getStatic1.headers.get("x-cube-plugin-hdr") === "cube-plugin-ok", `GET static-cached missing X-Cube-Plugin-Hdr`);
+          assert(getStatic1.headers.get("x-cube-static-hdr") === "static-hdr-v1", `GET static-cached missing X-Cube-Static-Hdr`);
+          assert((getStatic1.headers.get("cache-control") || "").includes("max-age=60"), `GET static-cached Cache-Control clobbered: "${getStatic1.headers.get("cache-control")}"`);
+
+          const getPpr1 = await timedFetch(`${base}${pprPath}`);
+          assert(getPpr1.status === 200 && getPpr1.body.includes("cube-hhh-ppr-hole"), `GET ppr-pure baseline failed: ${getPpr1.status}`);
+          assert(getPpr1.headers.get("x-cube-plugin-hdr") === "cube-plugin-ok", `GET ppr-pure missing X-Cube-Plugin-Hdr`);
+          assert(getPpr1.headers.get("x-cube-ppr-hdr") === "ppr-hdr-v1", `GET ppr-pure missing X-Cube-Ppr-Hdr`);
+          assert((getPpr1.headers.get("cache-control") || "").includes("max-age=30"), `GET ppr-pure Cache-Control clobbered: "${getPpr1.headers.get("cache-control")}"`);
+
+          const getDyn1 = await timedFetch(`${base}${dynPath}`);
+          assert(getDyn1.status === 200 && getDyn1.body.includes("cube-hhh-dyn"), `GET dynamic-vary baseline failed: ${getDyn1.status}`);
+          assert(getDyn1.headers.get("x-cube-dyn-hdr") === "dyn-hdr-v1", `GET dynamic-vary missing X-Cube-Dyn-Hdr`);
+          assert((getDyn1.headers.get("vary") || "").toLowerCase().includes("accept-language"), `GET dynamic-vary missing Vary: Accept-Language, got "${getDyn1.headers.get("vary")}"`);
+          if (fw.id.startsWith("dinou")) {
+            assert(getDyn1.headers.get("x-cube-page-dyn") === "page-dyn-ok", `GET dynamic-vary missing page res.setHeader X-Cube-Page-Dyn`);
+          }
+
+          // Record PPR hole execution count BEFORE sending HEAD requests
+          const preHeadExecs = (await page.evaluate(() => window.__BENCH_RIGOROUS__.getState())).cubeHhhPprHoleExecCount;
+
+          // 1. RFC 9110 HEAD checks across Static, Pure PPR, Asymmetric 3D PPR, Dynamic
+          const headStatic = await headFetch(staticPath);
+          assert(headStatic.status === 200 && headStatic.body.length === 0, `HEAD static-cached expected 200 + empty body, got status=${headStatic.status} len=${headStatic.body.length}`);
+          assert((headStatic.headers.get("content-type") || "").includes("text/html"), `HEAD static-cached Content-Type mismatch: ${headStatic.headers.get("content-type")}`);
+          assert(headStatic.headers.get("x-cube-plugin-hdr") === "cube-plugin-ok", `HEAD static-cached missing X-Cube-Plugin-Hdr`);
+          assert(headStatic.headers.get("x-cube-static-hdr") === "static-hdr-v1", `HEAD static-cached missing X-Cube-Static-Hdr`);
+          assert((headStatic.headers.get("cache-control") || "").includes("max-age=60"), `HEAD static-cached Cache-Control mismatch: "${headStatic.headers.get("cache-control")}"`);
+
+          const headPpr = await headFetch(pprPath);
+          assert(headPpr.status === 200 && headPpr.body.length === 0, `HEAD ppr-pure expected 200 + empty body, got status=${headPpr.status} len=${headPpr.body.length}`);
+          assert((headPpr.headers.get("content-type") || "").includes("text/html"), `HEAD ppr-pure Content-Type mismatch: ${headPpr.headers.get("content-type")}`);
+          assert(headPpr.headers.get("x-cube-plugin-hdr") === "cube-plugin-ok", `HEAD ppr-pure missing X-Cube-Plugin-Hdr`);
+          assert(headPpr.headers.get("x-cube-ppr-hdr") === "ppr-hdr-v1", `HEAD ppr-pure missing X-Cube-Ppr-Hdr`);
+          assert((headPpr.headers.get("cache-control") || "").includes("max-age=30"), `HEAD ppr-pure Cache-Control clobbered: "${headPpr.headers.get("cache-control")}"`);
+
+          const postHeadExecs = (await page.evaluate(() => window.__BENCH_RIGOROUS__.getState())).cubeHhhPprHoleExecCount;
+          assert(
+            postHeadExecs === preHeadExecs,
+            `HEAD on warm Pure PPR route unnecessarily executed dynamic PPR hole (before=${preHeadExecs}, after=${postHeadExecs})`
+          );
+
+          const headAsym = await headFetch(asymPath);
+          assert(headAsym.status === 200 && headAsym.body.length === 0, `HEAD asym/dyn-l2 expected 200 + empty body, got status=${headAsym.status} len=${headAsym.body.length}`);
+          assert(headAsym.headers.get("x-cube-plugin-hdr") === "cube-plugin-ok", `HEAD asym/dyn-l2 missing X-Cube-Plugin-Hdr`);
+
+          const headDyn = await headFetch(dynPath);
+          assert(headDyn.status === 200 && headDyn.body.length === 0, `HEAD dynamic-vary expected 200 + empty body, got status=${headDyn.status} len=${headDyn.body.length}`);
+          assert(headDyn.headers.get("x-cube-dyn-hdr") === "dyn-hdr-v1", `HEAD dynamic-vary missing X-Cube-Dyn-Hdr`);
+          assert((headDyn.headers.get("vary") || "").toLowerCase().includes("accept-language"), `HEAD dynamic-vary missing Vary: Accept-Language`);
+
+          // 2. Post-revalidatePage header & HEAD preservation
+          await page.evaluate(async ({ sP, pP }) => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeHhhStaticSeq: 891,
+              cubeHhhPprShellSeq: 892,
+            });
+            await window.__BENCH_RIGOROUS__.revalidatePage(sP);
+            await window.__BENCH_RIGOROUS__.revalidatePage(pP);
+          }, { sP: staticPath, pP: pprPath });
+
+          const getStatic2 = await timedFetch(`${base}${staticPath}`);
+          assert(
+            getStatic2.status === 200 &&
+              getStatic2.body.includes(">891<") &&
+              getStatic2.headers.get("x-cube-static-hdr") === "static-hdr-v1" &&
+              (getStatic2.headers.get("cache-control") || "").includes("max-age=60"),
+            `Post-revalidatePage GET static-cached failed header/content check`
+          );
+          const headStatic2 = await headFetch(staticPath);
+          assert(
+            headStatic2.status === 200 &&
+              headStatic2.body.length === 0 &&
+              headStatic2.headers.get("x-cube-static-hdr") === "static-hdr-v1",
+            `Post-revalidatePage HEAD static-cached failed`
+          );
+
+          const getPpr2 = await timedFetch(`${base}${pprPath}`);
+          assert(
+            getPpr2.status === 200 &&
+              getPpr2.body.includes(">892<") &&
+              getPpr2.headers.get("x-cube-ppr-hdr") === "ppr-hdr-v1" &&
+              (getPpr2.headers.get("cache-control") || "").includes("max-age=30"),
+            `Post-revalidatePage GET ppr-pure failed header/content check`
+          );
+
+          // 3. HEAD on Mid-ISR tombstoned 404, 410, and 302/307 redirect routes
+          await page.evaluate(async ({ nf, g410, rd }) => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeMisTriggerNotFound: true,
+              cubeMisTriggerGone410: true,
+              cubeMisRedirectMode: "redirect",
+            });
+            await window.__BENCH_RIGOROUS__.revalidatePage(nf);
+            await window.__BENCH_RIGOROUS__.revalidatePage(g410);
+            await window.__BENCH_RIGOROUS__.revalidatePage(rd);
+          }, { nf: misNfPath, g410: mis410Path, rd: misRedirPath });
+
+          const head404 = await headFetch(misNfPath, { "x-cube-head-probe": "1" });
+          assert(
+            head404.status === 404 &&
+              head404.body.length === 0 &&
+              head404.headers.get("x-cube-plugin-hdr") === "cube-plugin-ok",
+            `HEAD tombstoned 404 expected status=404 + empty body + plugin header, got status=${head404.status} len=${head404.body.length} hdr=${head404.headers.get("x-cube-plugin-hdr")}`
+          );
+
+          const head410 = await headFetch(mis410Path, { "x-cube-head-probe": "1" });
+          assert(
+            head410.status === 410 &&
+              head410.body.length === 0 &&
+              head410.headers.get("x-cube-plugin-hdr") === "cube-plugin-ok",
+            `HEAD tombstoned 410 expected status=410 + empty body + plugin header, got status=${head410.status} len=${head410.body.length}`
+          );
+
+          const head302 = await headFetch(misRedirPath, { "x-cube-head-probe": "1" });
+          const headLoc = head302.headers.get("location") || "";
+          assert(
+            (head302.status === 302 || head302.status === 307 || head302.status === 301) &&
+              head302.body.length === 0 &&
+              headLoc.endsWith(misTargetPath) &&
+              head302.headers.get("x-cube-plugin-hdr") === "cube-plugin-ok",
+            `HEAD tombstoned redirect expected 302/307 -> ${misTargetPath} + empty body + plugin header, got status=${head302.status} loc="${headLoc}" len=${head302.body.length}`
+          );
+
+          guards.assertClean("cube-89-http-head-headers");
+
+          return "HEAD RFC 9110 (Static/Pure PPR/Asym/Dynamic/404/410/302 empty body + 0 spurious PPR hole execs) + custom Cache-Control/Vary/X-* preservation across cache hits & revalidation OK";
+        } finally {
+          try {
+            await page.evaluate(async ({ sP, pP, nf, g410, rd }) => {
+              if (!window.__BENCH_RIGOROUS__) return;
+              await window.__BENCH_RIGOROUS__.resetState();
+              await window.__BENCH_RIGOROUS__.revalidatePage(sP);
+              await window.__BENCH_RIGOROUS__.revalidatePage(pP);
+              await window.__BENCH_RIGOROUS__.revalidatePage(nf);
+              await window.__BENCH_RIGOROUS__.revalidatePage(g410);
+              await window.__BENCH_RIGOROUS__.revalidatePage(rd);
+            }, { sP: staticPath, pP: pprPath, nf: misNfPath, g410: mis410Path, rd: misRedirPath });
+          } catch {}
+          await page.close();
+        }
+      })
+    );
+
+    // Check 90 (Phase 8 — Stage 4): Cross-Primitive CF Edge Races, Multi-Slot Tag Resolution, Slot Edge Placements & React.cache() Isolation
+    checks.push(
+      await check("rigorous-cube-90-edge-races-slots-cache: CF Workers concurrent reval races, multi-slot shared-tag TTL, revalidate=false/0.5/-1, not_found/error slots & React.cache() isolation", async () => {
+        const page = await browser.newPage();
+        const guards = attachStrictPageGuards(page);
+        const multiPath = "/rigorous/cube/edge-races/multi-slots";
+        const rcAsymPath = "/rigorous/cube/edge-races/react-cache";
+        const rcPurePath = "/rigorous/cube/edge-races/react-cache-pure";
+        const nfPath = "/rigorous/cube/edge-races/missing-leaf";
+        const errPath = "/rigorous/cube/edge-races/trigger-err";
+
+        const extractSpan = (html, id) => {
+          const re = new RegExp(`id="${id}"[^>]*>([^<]+)<`);
+          const m = re.exec(html);
+          return m ? m[1].trim() : null;
+        };
+
+        try {
+          // 0. Baseline warm & reset
+          await page.goto(`${base}${multiPath}`, { waitUntil: "networkidle" });
+          await page.waitForFunction(() => Boolean(window.__BENCH_RIGOROUS__));
+          await page.evaluate(async (mp) => {
+            await window.__BENCH_RIGOROUS__.resetState();
+            await window.__BENCH_RIGOROUS__.revalidateLayout("/rigorous/cube/edge-races");
+            await window.__BENCH_RIGOROUS__.revalidateTag("er-multi-shared");
+            await window.__BENCH_RIGOROUS__.revalidateTag("er-perm-tag");
+            await window.__BENCH_RIGOROUS__.revalidateTag("er-nf-slot-tag");
+            await window.__BENCH_RIGOROUS__.revalidateTag("er-err-slot-tag");
+            await window.__BENCH_RIGOROUS__.revalidatePage(mp);
+          }, multiPath);
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-er-l1-shell-seq", "100");
+          await waitForText(page, "#cube-er-page-shell-seq", "100");
+          await waitForText(page, "#cube-er-slot-a-seq", "100");
+          await waitForText(page, "#cube-er-slot-b-seq", "100");
+          await waitForText(page, "#cube-er-perm-slot-seq", "100");
+          await waitForText(page, "#cube-er-frac-slot-seq", "100");
+          await waitForText(page, "#cube-er-neg-slot-seq", "100");
+
+          // 1. Multi-slot shared tag (slot-a=3600s, slot-b=1s) + permanent (revalidate=false) + 0.5 / -1 non-caching
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeErL1ShellSeq: 999,
+              cubeErPageShellSeq: 999,
+              cubeErMultiSlotASeq: 999,
+              cubeErPermSlotSeq: 999,
+              cubeErMultiSlotBSeq: 901,
+              cubeErFracSlotSeq: 902,
+              cubeErNegSlotSeq: 903,
+            });
+          });
+          await delayMs(1250);
+          await page.reload({ waitUntil: "networkidle" });
+          // SWR may settle on second load for 1s TTL slot-b
+          if ((await readText(page, "#cube-er-slot-b-seq")) !== "901") {
+            await delayMs(350);
+            await page.reload({ waitUntil: "networkidle" });
+          }
+          await waitForText(page, "#cube-er-slot-b-seq", "901");
+          await waitForText(page, "#cube-er-frac-slot-seq", "902");
+          await waitForText(page, "#cube-er-neg-slot-seq", "903");
+          // Untouched / permanent / 3600s siblings MUST remain frozen at 100
+          await waitForText(page, "#cube-er-slot-a-seq", "100");
+          await waitForText(page, "#cube-er-perm-slot-seq", "100");
+          await waitForText(page, "#cube-er-page-shell-seq", "100");
+          await waitForText(page, "#cube-er-l1-shell-seq", "100");
+
+          // Shared-tag refresh MUST update BOTH slot-a AND slot-b simultaneously without touching perm-slot or page shell
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeErMultiSlotASeq: 904,
+              cubeErMultiSlotBSeq: 905,
+              cubeErPermSlotSeq: 906,
+              cubeErPageShellSeq: 999,
+            });
+            await window.__BENCH_RIGOROUS__.revalidateTag("er-multi-shared");
+            await window.__BENCH_RIGOROUS__.refreshSlot("er-multi-shared", true);
+          });
+          await waitForText(page, "#cube-er-slot-a-seq", "904");
+          await waitForText(page, "#cube-er-slot-b-seq", "905");
+          await waitForText(page, "#cube-er-perm-slot-seq", "100");
+          await waitForText(page, "#cube-er-page-shell-seq", "100");
+
+          // On-demand revalidateTag on permanent revalidate={false} slot updates it cleanly
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.revalidateTag("er-perm-tag");
+          });
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-er-perm-slot-seq", "906");
+          await waitForText(page, "#cube-er-page-shell-seq", "100");
+
+          // 2. <DinouCacheSlot> inside not_found.tsx AND error.tsx (without corrupting healthy sibling!)
+          const nf1 = await timedFetch(`${base}${nfPath}`);
+          assert(
+            nf1.status === 404 && nf1.body.includes("cube-er-404-view") && extractSpan(nf1.body, "cube-er-nf-slot-seq") === "100",
+            `not_found.tsx slot baseline expected 404 + slot seq 100, got status=${nf1.status} seq=${extractSpan(nf1.body, "cube-er-nf-slot-seq")}`
+          );
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({ cubeErNfSlotSeq: 907 });
+            await window.__BENCH_RIGOROUS__.revalidateTag("er-nf-slot-tag");
+          });
+          const nf2 = await timedFetch(`${base}${nfPath}`);
+          assert(
+            nf2.status === 404 && extractSpan(nf2.body, "cube-er-nf-slot-seq") === "907",
+            `not_found.tsx slot after revalidateTag expected 907, got ${extractSpan(nf2.body, "cube-er-nf-slot-seq")}`
+          );
+
+          // error.tsx slot check
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({ cubeErTriggerErr: true });
+          });
+          const errPage = await browser.newPage();
+          try {
+            await errPage.goto(`${base}${errPath}`, { waitUntil: "networkidle" });
+            await errPage.waitForSelector("#cube-er-err-view", { timeout: 12_000 });
+            const hasErrSlot = (await errPage.locator("#cube-er-err-slot-seq").count()) > 0;
+            assert(hasErrSlot, "error.tsx cannot render a server-side CacheSlot (missing #cube-er-err-slot-seq)");
+            await waitForText(errPage, "#cube-er-err-slot-seq", "100");
+            await page.evaluate(async () => {
+              await window.__BENCH_RIGOROUS__.mutateState({ cubeErErrSlotSeq: 908 });
+              await window.__BENCH_RIGOROUS__.revalidateTag("er-err-slot-tag");
+            });
+            await errPage.reload({ waitUntil: "networkidle" });
+            await waitForText(errPage, "#cube-er-err-slot-seq", "908");
+          } finally {
+            await errPage.close();
+          }
+          await page.evaluate(() => window.__BENCH_RIGOROUS__.mutateState({ cubeErTriggerErr: false }));
+
+          // Healthy sibling must remain uncorrupted
+          const healthyCheck = await timedFetch(`${base}${multiPath}`);
+          assert(
+            healthyCheck.status === 200 &&
+              extractSpan(healthyCheck.body, "cube-er-page-shell-seq") === "100" &&
+              extractSpan(healthyCheck.body, "cube-er-perm-slot-seq") === "906",
+            "Healthy sibling /multi-slots was corrupted after not_found/error slot revalidations"
+          );
+
+          // 3. React.cache() per-request deduplication & concurrent multi-tenant isolation (Asymmetric + Pure PPR)
+          await page.evaluate(() => window.__BENCH_RIGOROUS__.mutateState({ cubeErReactCacheCalls: 0 }));
+
+          const [asymAlice, asymBob] = await Promise.all([
+            timedFetch(`${base}${rcAsymPath}?tenant=alice`, { headers: { "x-er-tenant": "alice" } }),
+            timedFetch(`${base}${rcAsymPath}?tenant=bob`, { headers: { "x-er-tenant": "bob" } }),
+          ]);
+          assert(asymAlice.status === 200 && asymBob.status === 200, `React.cache asymmetric requests failed: ${asymAlice.status}/${asymBob.status}`);
+          const aL2T = extractSpan(asymAlice.body, "cube-er-rc-l2-tenant");
+          const aH1T = extractSpan(asymAlice.body, "cube-er-rc-hole1-tenant");
+          const aH2T = extractSpan(asymAlice.body, "cube-er-rc-hole2-tenant");
+          const aL2C = extractSpan(asymAlice.body, "cube-er-rc-l2-call");
+          const aH1C = extractSpan(asymAlice.body, "cube-er-rc-hole1-call");
+          const aH2C = extractSpan(asymAlice.body, "cube-er-rc-hole2-call");
+
+          const bL2T = extractSpan(asymBob.body, "cube-er-rc-l2-tenant");
+          const bH1T = extractSpan(asymBob.body, "cube-er-rc-hole1-tenant");
+          const bH2T = extractSpan(asymBob.body, "cube-er-rc-hole2-tenant");
+          const bL2C = extractSpan(asymBob.body, "cube-er-rc-l2-call");
+          const bH1C = extractSpan(asymBob.body, "cube-er-rc-hole1-call");
+          const bH2C = extractSpan(asymBob.body, "cube-er-rc-hole2-call");
+
+          assert(
+            aL2T === "alice" && aH1T === "alice" && aH2T === "alice",
+            `React.cache asymmetric Alice tenant leak: L2=${aL2T} H1=${aH1T} H2=${aH2T}`
+          );
+          assert(
+            bL2T === "bob" && bH1T === "bob" && bH2T === "bob",
+            `React.cache asymmetric Bob tenant leak: L2=${bL2T} H1=${bH1T} H2=${bH2T}`
+          );
+          assert(
+            aL2C && aL2C === aH1C && aH1C === aH2C,
+            `React.cache asymmetric Alice did not deduplicate across L2+Hole1+Hole2: L2=${aL2C} H1=${aH1C} H2=${aH2C}`
+          );
+          assert(
+            bL2C && bL2C === bH1C && bH1C === bH2C,
+            `React.cache asymmetric Bob did not deduplicate across L2+Hole1+Hole2: L2=${bL2C} H1=${bH1C} H2=${bH2C}`
+          );
+          assert(aL2C !== bL2C, `React.cache leaked callId across concurrent requests: alice=${aL2C} bob=${bL2C}`);
+
+          const [pureAlice, pureBob] = await Promise.all([
+            timedFetch(`${base}${rcPurePath}?tenant=alice`, { headers: { "x-er-tenant": "alice" } }),
+            timedFetch(`${base}${rcPurePath}?tenant=bob`, { headers: { "x-er-tenant": "bob" } }),
+          ]);
+          assert(pureAlice.status === 200 && pureBob.status === 200, `React.cache pure PPR requests failed: ${pureAlice.status}/${pureBob.status}`);
+          const paH1T = extractSpan(pureAlice.body, "cube-er-rc-pure-hole1-tenant");
+          const paH2T = extractSpan(pureAlice.body, "cube-er-rc-pure-hole2-tenant");
+          const paH1C = extractSpan(pureAlice.body, "cube-er-rc-pure-hole1-call");
+          const paH2C = extractSpan(pureAlice.body, "cube-er-rc-pure-hole2-call");
+          const pbH1T = extractSpan(pureBob.body, "cube-er-rc-pure-hole1-tenant");
+          const pbH2T = extractSpan(pureBob.body, "cube-er-rc-pure-hole2-tenant");
+          const pbH1C = extractSpan(pureBob.body, "cube-er-rc-pure-hole1-call");
+          const pbH2C = extractSpan(pureBob.body, "cube-er-rc-pure-hole2-call");
+
+          assert(paH1T === "alice" && paH2T === "alice" && pbH1T === "bob" && pbH2T === "bob", `React.cache pure PPR tenant leak: alice=(${paH1T},${paH2T}) bob=(${pbH1T},${pbH2T})`);
+          assert(paH1C && paH1C === paH2C, `React.cache pure PPR Alice sibling holes did not deduplicate: H1=${paH1C} H2=${paH2C}`);
+          assert(pbH1C && pbH1C === pbH2C, `React.cache pure PPR Bob sibling holes did not deduplicate: H1=${pbH1C} H2=${pbH2C}`);
+          assert(paH1C !== pbH1C, `React.cache pure PPR leaked callId across concurrent requests: alice=${paH1C} bob=${pbH1C}`);
+
+          // 4. Cloudflare Workers Cross-Primitive Concurrent Revalidation Race Burst (Dinou)
+          if (fw.id.startsWith("dinou")) {
+            const dinouCoreDir = resolveDinouCoreDir(fw.dir);
+            const storageUrl = pathToFileURL(path.join(dinouCoreDir, "storage-adapter.js")).href;
+            const cacheRevalUrl = pathToFileURL(path.join(dinouCoreDir, "cache-revalidate.js")).href;
+            const ssrEngineUrl = pathToFileURL(path.join(cwd, ".dinou", "node", "ssr-engine.mjs")).href;
+            const rscEngineUrl = pathToFileURL(path.join(cwd, ".dinou", "node", "rsc-engine.mjs")).href;
+
+            const cfRaceScript = `
+              Object.defineProperty(globalThis, "navigator", {
+                value: { userAgent: "Cloudflare-Workers" },
+                configurable: true,
+              });
+              import { CloudflareKVStorage, setStorageAdapter } from ${JSON.stringify(storageUrl)};
+              import { revalidateLayout, revalidatePage, revalidateTag } from ${JSON.stringify(cacheRevalUrl)};
+
+              await import(${JSON.stringify(ssrEngineUrl)});
+              await import(${JSON.stringify(rscEngineUrl)});
+
+              const cfMap = new Map();
+              const mockCfKv = {
+                async get(k) { return cfMap.has(k) ? cfMap.get(k).value : null; },
+                async getWithMetadata(k) {
+                  const e = cfMap.get(k);
+                  return e ? { value: e.value, metadata: e.metadata } : { value: null, metadata: null };
+                },
+                async put(k, v, opts) { cfMap.set(k, { value: v, metadata: opts?.metadata ?? null }); },
+                async delete(k) { cfMap.delete(k); },
+                async list(opts = {}) {
+                  const pfx = opts?.prefix || "";
+                  const keys = [];
+                  for (const [name, entry] of cfMap.entries()) {
+                    if (!pfx || name.startsWith(pfx)) keys.push({ name, metadata: entry.metadata });
+                  }
+                  return { keys, list_complete: true };
+                },
+              };
+
+              const kvStorage = new CloudflareKVStorage(mockCfKv, { hydrateFromDisk: true });
+              setStorageAdapter(kvStorage);
+
+              const STATE_SYM = Symbol.for("bench.rigorous.state.v1");
+              const setRigState = (patch) => {
+                globalThis[STATE_SYM] = { ...(globalThis[STATE_SYM] || {}), ...patch };
+              };
+
+              let prevPageGen = 0;
+              for (let burst = 1; burst <= 3; burst += 1) {
+                const vL1 = 910 + burst;
+                const vPage = 920 + burst;
+                const vSlotA = 930 + burst;
+                const vSlotB = 940 + burst;
+                setRigState({
+                  cubeErL1ShellSeq: vL1,
+                  cubeErPageShellSeq: vPage,
+                  cubeErMultiSlotASeq: vSlotA,
+                  cubeErMultiSlotBSeq: vSlotB,
+                });
+
+                await Promise.all([
+                  revalidateLayout("/rigorous/cube/edge-races"),
+                  revalidatePage("/rigorous/cube/edge-races/multi-slots"),
+                  revalidateTag("er-multi-shared"),
+                  revalidateTag("er-perm-tag"),
+                ]);
+
+                const lMetaItem = await kvStorage.get("rigorous/cube/edge-races/layout.metadata.json");
+                const pMetaItem = await kvStorage.get("rigorous/cube/edge-races/multi-slots/metadata.json");
+                const lMeta = lMetaItem?.content ? JSON.parse(lMetaItem.content) : lMetaItem?.metadata;
+                const pMeta = pMetaItem?.content ? JSON.parse(pMetaItem.content) : pMetaItem?.metadata;
+                if (!lMeta || !Number(lMeta.generatedAt)) {
+                  throw new Error("Burst " + burst + ": missing/corrupt layout.metadata.json");
+                }
+                if (!pMeta || !Number(pMeta.generatedAt)) {
+                  throw new Error("Burst " + burst + ": missing/corrupt page metadata.json");
+                }
+                if (Number(pMeta.generatedAt) < prevPageGen) {
+                  throw new Error("Burst " + burst + ": non-monotonic page generatedAt " + pMeta.generatedAt + " < " + prevPageGen);
+                }
+                prevPageGen = Number(pMeta.generatedAt);
+              }
+              console.log("CF_RACES_OK");
+            `;
+            const tmpRacePath = path.join(os.tmpdir(), `dinou-cf-races-90-${Date.now()}.mjs`);
+            await writeFile(tmpRacePath, cfRaceScript, "utf8");
+            try {
+              const run = await runCommand({
+                cwd,
+                cmd: process.execPath,
+                args: [tmpRacePath],
+                env: { ...process.env, NODE_ENV: "production", DINOU_RUNTIME: "edge" },
+                timeoutMs: 60_000,
+              });
+              assert(
+                run.code === 0 && run.stdout.includes("CF_RACES_OK"),
+                `Cloudflare Workers concurrent race burst failed (code=${run.code}): ${run.stderr || run.stdout}`
+              );
+            } finally {
+              await rm(tmpRacePath, { force: true }).catch(() => {});
+            }
+          }
+
+          guards.assertClean("cube-90-edge-races-slots-cache");
+
+          // Restore clean state
+          await page.evaluate(async (mp) => {
+            await window.__BENCH_RIGOROUS__.resetState();
+            await window.__BENCH_RIGOROUS__.revalidateLayout("/rigorous/cube/edge-races");
+            await window.__BENCH_RIGOROUS__.revalidateTag("er-multi-shared");
+            await window.__BENCH_RIGOROUS__.revalidateTag("er-perm-tag");
+            await window.__BENCH_RIGOROUS__.revalidateTag("er-nf-slot-tag");
+            await window.__BENCH_RIGOROUS__.revalidateTag("er-err-slot-tag");
+            await window.__BENCH_RIGOROUS__.revalidatePage(mp);
+          }, multiPath);
+
+          return "Multi-slot shared-tag (3600s+1s unmasked) + revalidate=false/0.5/-1 + not_found/error CacheSlots + React.cache() dedup & multi-tenant isolation (Asym+Pure PPR) + CF Workers concurrent races OK";
+        } finally {
+          await page.close();
+        }
+      })
+    );
     } finally {
       await browser.close();
     }

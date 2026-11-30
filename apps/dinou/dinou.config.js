@@ -174,5 +174,31 @@ export default {
         }
       },
     },
+    {
+      name: "cube-http-head-headers",
+      onRequest(request, rootContext) {
+        const pathname = new URL(request.url).pathname;
+        const isHeadProbe = request.headers.get("x-cube-head-probe") === "1";
+        const isHhh = pathname.includes("/rigorous/cube/http-head-headers");
+        const isMisProbe = isHeadProbe && pathname.includes("/rigorous/cube/mid-isr-status");
+        if (!isHhh && !isMisProbe) {
+          return;
+        }
+        rootContext?.res?.setHeader?.("X-Cube-Plugin-Hdr", "cube-plugin-ok");
+        if (pathname.endsWith("/http-head-headers/static-cached")) {
+          rootContext?.res?.setHeader?.("X-Cube-Static-Hdr", "static-hdr-v1");
+          rootContext?.res?.setHeader?.(
+            "Cache-Control",
+            "public, max-age=60, stale-while-revalidate=300"
+          );
+        } else if (pathname.endsWith("/http-head-headers/ppr-pure")) {
+          rootContext?.res?.setHeader?.("X-Cube-Ppr-Hdr", "ppr-hdr-v1");
+          rootContext?.res?.setHeader?.("Cache-Control", "public, max-age=30");
+        } else if (pathname.endsWith("/http-head-headers/dynamic-vary")) {
+          rootContext?.res?.setHeader?.("X-Cube-Dyn-Hdr", "dyn-hdr-v1");
+          rootContext?.res?.setHeader?.("Vary", "Accept-Language");
+        }
+      },
+    },
   ],
 };

@@ -515,6 +515,52 @@ export type RigorousState = {
   cubeMcRouteBShellSeq: number;
   cubeMcRouteBHoleSeq: number;
 
+  // Phase 8 — Final Seal (#87-#90)
+  // #87: Client Router Cache Coherence
+  cubeRcL1ShellSeq: number;
+  cubeRcPprAShellSeq: number;
+  cubeRcPprAHoleSeq: number;
+  cubeRcStaticBSeq: number;
+  cubeRcDynCSeq: number;
+  cubeRcSubL2Seq: number;
+  cubeRcSubPageSeq: number;
+
+  // #88: Unicode, Spaces & Percent-Encoded Dynamic Parameters
+  cubeEncL1ShellSeq: number;
+  cubeEncCatCafeSeq: number;
+  cubeEncCatHelloSeq: number;
+  cubeEncCatTokyoSeq: number;
+  cubeEncPageCafeSeq: number;
+  cubeEncPageHelloSeq: number;
+  cubeEncPageTokyoSeq: number;
+  cubeEncSlotCafeSeq: number;
+  cubeEncSlotHelloSeq: number;
+  cubeEncSlotTokyoSeq: number;
+  cubeEncHoleSeq: number;
+
+  // #89: HTTP HEAD Method Semantics & Custom Headers
+  cubeHhhStaticSeq: number;
+  cubeHhhPprShellSeq: number;
+  cubeHhhPprHoleSeq: number;
+  cubeHhhPprHoleExecCount: number;
+  cubeHhhAsymL1Seq: number;
+  cubeHhhAsymL2Seq: number;
+  cubeHhhAsymPageSeq: number;
+  cubeHhhDynSeq: number;
+
+  // #90: Cross-Primitive Edge Races, Multi-Slot Tag Resolution, Slot Edge Placements & React.cache()
+  cubeErL1ShellSeq: number;
+  cubeErPageShellSeq: number;
+  cubeErMultiSlotASeq: number;
+  cubeErMultiSlotBSeq: number;
+  cubeErPermSlotSeq: number;
+  cubeErFracSlotSeq: number;
+  cubeErNegSlotSeq: number;
+  cubeErNfSlotSeq: number;
+  cubeErErrSlotSeq: number;
+  cubeErTriggerErr: boolean;
+  cubeErReactCacheCalls: number;
+
   serverActionPingCount: number;
   [key: string]: any;
 };
@@ -1019,6 +1065,48 @@ export function createDefaultRigorousState(): RigorousState {
     cubeMcRouteBShellSeq: 100,
     cubeMcRouteBHoleSeq: 100,
 
+    // Phase 8 (#87-#90)
+    cubeRcL1ShellSeq: 100,
+    cubeRcPprAShellSeq: 100,
+    cubeRcPprAHoleSeq: 100,
+    cubeRcStaticBSeq: 100,
+    cubeRcDynCSeq: 100,
+    cubeRcSubL2Seq: 100,
+    cubeRcSubPageSeq: 100,
+
+    cubeEncL1ShellSeq: 100,
+    cubeEncCatCafeSeq: 100,
+    cubeEncCatHelloSeq: 100,
+    cubeEncCatTokyoSeq: 100,
+    cubeEncPageCafeSeq: 100,
+    cubeEncPageHelloSeq: 100,
+    cubeEncPageTokyoSeq: 100,
+    cubeEncSlotCafeSeq: 100,
+    cubeEncSlotHelloSeq: 100,
+    cubeEncSlotTokyoSeq: 100,
+    cubeEncHoleSeq: 100,
+
+    cubeHhhStaticSeq: 100,
+    cubeHhhPprShellSeq: 100,
+    cubeHhhPprHoleSeq: 100,
+    cubeHhhPprHoleExecCount: 0,
+    cubeHhhAsymL1Seq: 100,
+    cubeHhhAsymL2Seq: 100,
+    cubeHhhAsymPageSeq: 100,
+    cubeHhhDynSeq: 100,
+
+    cubeErL1ShellSeq: 100,
+    cubeErPageShellSeq: 100,
+    cubeErMultiSlotASeq: 100,
+    cubeErMultiSlotBSeq: 100,
+    cubeErPermSlotSeq: 100,
+    cubeErFracSlotSeq: 100,
+    cubeErNegSlotSeq: 100,
+    cubeErNfSlotSeq: 100,
+    cubeErErrSlotSeq: 100,
+    cubeErTriggerErr: false,
+    cubeErReactCacheCalls: 0,
+
     serverActionPingCount: 100,
   };
 }
@@ -1049,6 +1137,31 @@ export function getCubeIsgSeq(
   const prefix = id === "alpha" ? "cubeIsgAlpha" : id === "beta" ? "cubeIsgBeta" : null;
   if (!prefix) return 100;
   const val = state[`${prefix}${field}Seq`];
+  return typeof val === "number" ? val : 100;
+}
+
+export function getCubeEncSeq(
+  state: RigorousState,
+  category: string,
+  kind: "Cat" | "Page" | "Slot"
+): number {
+  const norm = (() => {
+    try {
+      return decodeURIComponent(category);
+    } catch {
+      return category;
+    }
+  })();
+  const suffix =
+    norm === "café"
+      ? "Cafe"
+      : norm === "hello world"
+        ? "Hello"
+        : norm === "東京"
+          ? "Tokyo"
+          : null;
+  if (!suffix) return 100;
+  const val = state[`cubeEnc${kind}${suffix}Seq`];
   return typeof val === "number" ? val : 100;
 }
 
