@@ -1,31 +1,32 @@
-# Next.js 16.4.6 (`cacheComponents: true`, `reactCompiler: true`) — Complete Benchmark Failure Analysis (`#1–#104`)
+# Next.js 16.4.6 (`cacheComponents: true`, `reactCompiler: true`) — Complete Benchmark Failure Analysis (`#1–#105`)
 
-This technical report documents the concrete, code-verified root causes behind every check that fails on **Next.js `16.4.6`** (`cacheComponents: true`, `reactCompiler: true`) across the complete **104-check (`#1–#104`)** Dinou vs. Next.js 3D Caching Cube & Series Z verification suite ([`scripts/verify.mjs`](scripts/verify.mjs)).
+This technical report documents the concrete, code-verified root causes behind every check that fails on **Next.js `16.4.6`** (`cacheComponents: true`, `reactCompiler: true`) across the complete **105-check (`#1–#105`)** Dinou vs. Next.js 3D Caching Cube & Series Z verification suite ([`scripts/verify.mjs`](scripts/verify.mjs)).
 
 ---
 
-## Executive Scorecard (`#1–#104`)
+## Executive Scorecard (`#1–#105`)
 
-| Metric | Dinou `10.0.10-rc` | Next.js `16.4.6` |
+| Metric | Dinou `10.0.10-rc` / `10.1.0-rc` | Next.js `16.4.6` |
 |---|---|---|
-| **Full Suite (`#1–#104`)** | **104 / 104 PASS** | **69 / 104 deterministic PASS · 35 / 104 deterministic FAIL** |
-| **`1:1 Parity` Checks (`99` total)** | **99 / 99 PASS** | **69 / 99 PASS · 30 / 99 FAIL** |
+| **Full Suite (`#1–#105`)** | **105 / 105 PASS** | **69 / 105 deterministic PASS · 36 / 105 deterministic FAIL** |
+| **`1:1 Parity` Checks (`100` total)** | **100 / 100 PASS** | **69 / 100 PASS · 31 / 100 FAIL** |
 | **`Dinou-Core` Scope Checks (`5` total: `#63, #68, #74, #78, #98`)** | **5 / 5 PASS** | **0 / 5 PASS · 5 / 5 FAIL** *(out-of-core capabilities)* |
-| **Unique Singular Root Causes Explaining All `35` Failures** | `0` | **`15` unique root causes** (`12` `1:1 Parity` + `3` `Dinou-Core`) |
+| **Unique Singular Root Causes Explaining All `36` Failures** | `0` | **`16` unique root causes** (`13` `1:1 Parity` + `3` `Dinou-Core`) |
 
-> **Pre-`10.0.10` Extension Note (`#101–#104`):**
-> - `#101` (`use(promise)` streaming), `#102` (`React.lazy()` code-splitting), and `#103` (Middleware Auth Gate) **PASSED (`3 / 3`) on both Dinou `10.0.10-rc` and Next.js `16.4.6`** (with `#101` catching and fixing a real Dinou `10.0.10-rc` PPR `#419` bug in `ppr-runtime.js`).
-> - `#104` (Deployment Skew, Malformed Flight/Multipart Fuzzing & SSE Abort Hygiene) **PASSED on Dinou `10.0.10-rc`** (after catching and fixing two real Dinou core bugs: unguarded `.formData()` `500 → 400` in `handler.js` and missing `request.signal` disconnect propagation in `http-adapter.js`, both documented in [`xx-changelog-10.0.10.md`](xx-changelog-10.0.10.md)) and **deterministically FAILED on Next.js `16.4.6`** under existing root cause **`RC-10`** (Next.js passes `409` Deployment Skew and SSE abort cleanup, but `handleAction()` in `action-handler.js` returns **HTTP `500`** on `4/4` malformed Server Action payloads — `truncated-json`/`text/plain`, `corrupt-multipart`, `binary-octet`, and `empty-body` — via the exact same `res.statusCode = 500` catch-all responsible for `#91`'s `>1 MB` `413 → 500` failure).
+> **Pre-Release Hardening Extension Note (`#101–#105`):**
+> - `#101` (`use(promise)` streaming), `#102` (`React.lazy()` code-splitting), and `#103` (Middleware Auth Gate) **PASSED (`3 / 3`) on both Dinou and Next.js `16.4.6`** (with `#101` catching and fixing a real Dinou PPR `#419` bug in `ppr-runtime.js`).
+> - `#104` (Deployment Skew, Malformed Flight/Multipart Fuzzing & SSE Abort Hygiene) **PASSED on Dinou** (after catching and fixing unguarded `.formData()` `500 → 400` in `handler.js` and missing `request.signal` disconnect propagation in `http-adapter.js`) and **deterministically FAILED on Next.js `16.4.6`** under existing root cause **`RC-10`** (`handleAction()` in `action-handler.js` returns **HTTP `500`** on `4/4` malformed Server Action payloads).
+> - `#105` (Strict Per-Request CSP `nonce` over Cached PPR & Streaming SSR) **PASSED on Dinou** (via `dinou/core/csp-nonce.js`, stamping unique nonces at HTTP delivery time on `100%` of `<script>` tags with `0` Chromium violations while keeping cached PPR shells nonce-free) and **deterministically FAILED on Next.js `16.4.6`** under new root cause **`RC-16`** (Next.js only attaches `nonce` to dynamically resumed `<script>` chunks, leaving `11/17` static-shell `<script>` tags un-nonced on PPR `◐` and `18/18` un-nonced on Static `○` routes — causing `11` Chromium `script-src-elem` CSP violations and leaving the page unhydrated).
 
 > **Methodology & Transient Timing Note (`Check #11`):**
-> During the uninterrupted 100-check run (`node scripts/verify.mjs --only=next --skip-build --checks=1-100`), Next.js `16.4.6` recorded `65/100 PASS` because `#11` (`ppr: static shell in first chunk`) experienced a one-off cold-JIT first-hit spike of `185.3 ms` against the `150 ms` threshold (immediately followed by `#12` streaming the same shell in `4.54 ms`). A targeted re-run (`--checks=11,12`) confirmed `#11` passes cleanly in **`36.91 ms`** (`#12` shell in `3.93 ms`). Accordingly, `#11` is classified as a **PASS** (transient cold-JIT jitter) and excluded from the `35` deterministic failures analyzed below.
+> During the uninterrupted 100-check run (`node scripts/verify.mjs --only=next --skip-build --checks=1-100`), Next.js `16.4.6` recorded `65/100 PASS` because `#11` (`ppr: static shell in first chunk`) experienced a one-off cold-JIT first-hit spike of `185.3 ms` against the `150 ms` threshold (immediately followed by `#12` streaming the same shell in `4.54 ms`). A targeted re-run (`--checks=11,12`) confirmed `#11` passes cleanly in **`36.91 ms`** (`#12` shell in `3.93 ms`). Accordingly, `#11` is classified as a **PASS** (transient cold-JIT jitter) and excluded from the `36` deterministic failures analyzed below.
 >
 > **Scope Fairness Note (`Dinou-Core` Checks):**
-> Five checks (`#63`, `#68`, `#74`, `#78`, `#98`) explicitly verify built-in core infrastructure capabilities that ship out of the box in Dinou but are intentionally outside Next.js core (built-in Cloudflare KV / Deno KV / Redis adapters with timeout guards, hybrid static export alongside PPR/Actions, and standalone compiled Node/Bun/Deno single-file binaries). These are clearly tagged as `Dinou-Core` throughout this document and separated from the `30` strict `1:1 Parity` failures.
+> Five checks (`#63`, `#68`, `#74`, `#78`, `#98`) explicitly verify built-in core infrastructure capabilities that ship out of the box in Dinou but are intentionally outside Next.js core (built-in Cloudflare KV / Deno KV / Redis adapters with timeout guards, hybrid static export alongside PPR/Actions, and standalone compiled Node/Bun/Deno single-file binaries). These are clearly tagged as `Dinou-Core` throughout this document and separated from the `31` strict `1:1 Parity` failures.
 
 ---
 
-## Complete Summary Table (All `35` Deterministic Failures, `#1 → #104`)
+## Complete Summary Table (All `36` Deterministic Failures, `#1 → #105`)
 
 | Check | Suite / Test Name | Scope | Root Cause ID(s) | Primary Failure Mechanism |
 |---|---|---|---|---|
@@ -64,10 +65,11 @@ This technical report documents the concrete, code-verified root causes behind e
 | `#98` | `rigorous-z-98-storage-fault-tolerance` | `Dinou-Core` | `RC-13` | Built-in distributed storage adapters with per-operation timeout guards not included in Next.js core |
 | `#100` | `rigorous-z-100-http-etag-options-errtitle` | `1:1 Parity` | `RC-10`, `RC-08` | `OPTIONS` on `public/` static file returns HTTP `500` + Client-only `error.tsx` leaves duplicate root metadata `<title>` so `document.title` never updates |
 | `#104` | `rigorous-z-104-skew-fuzz-sse` | `1:1 Parity` | `RC-10` | `handleAction()` catch-all returns HTTP `500` (Flight digest) on `4/4` malformed Server Action payloads (`truncated-json`/Flight, `corrupt-multipart`, `binary-octet`, `empty-body`) instead of `400 Bad Request` (and executes `deep-json` as `200`) |
+| `#105` | `rigorous-z-105-strict-csp-nonce` | `1:1 Parity` | `RC-16` | Prerendered PPR (`◐`) & Static (`○`) shells omit per-request CSP `nonce` (`11/17` missing on PPR, `18/18` missing on Static) → `11` Chromium `script-src-elem` CSP violations & completely unhydrated page (`clientCount = 0`) |
 
 ---
 
-## Detailed Per-Check Failure Analyses (`#24 → #104`)
+## Detailed Per-Check Failure Analyses (`#24 → #105`)
 
 ### Check `#24` — `rigorous-hs: router.refresh() page-only vs router.refresh({ layout: true }) & ?buildId/?v guard`
 
@@ -642,11 +644,32 @@ This technical report documents the concrete, code-verified root causes behind e
 
 ---
 
-## Consolidated Catalog of Unique Root Causes (`RC-01` – `RC-15`)
+### Check `#105` — `rigorous-z-105-strict-csp-nonce` (Pre-Release Extension: Strict Per-Request CSP `nonce` Over Cached PPR & Streaming SSR)
 
-Although Next.js `16.4.6` fails **`35` deterministic checks** (`30` `1:1 Parity` + `5` `Dinou-Core`), every failure traces back to the same **`15` distinct, singular underlying causes** (`12` architectural/protocol/runtime causes explaining all `30` `1:1 Parity` failures, plus `3` out-of-core infrastructure causes explaining all `5` `Dinou-Core` checks and Surfaces C/D of `#84`).
+- **Observed Failure Output:**
+  `PPR req1: expected 100% of 17 <script> tags to carry nonce="3zw5X5droWDI8lzisFSjMg==" (missing=11: <script src="/_next/static/chunks/1oczpyhbmopwb.js" async=""> | <script src="/_next/static/chunks/1cuoi6hykrvwg.js" async="">; mismatched=0: )`
+- **Root Cause ID:** `RC-16`
+- **Relevant Fixtures & Verification Code:**
+  - `apps/next/src/proxy.ts` (official Next.js `x-nonce` + `Content-Security-Policy` pattern)
+  - `apps/next/src/app/rigorous/z/csp-nonce/page.tsx` (`◐` PPR), `ssr/page.tsx` (`◐` Partial Prerender), `b/page.tsx` (`○` Static)
+  - `node_modules/next/dist/server/app-render/app-render.js` (lines `2010–2036`, `2314–2406`)
+  - `scripts/verify.mjs` (Check `#105`)
+- **Complete Sub-Case Diagnostic Breakdown on Next.js `16.4.6` (`cacheComponents: true`):**
+  1. **`HTTP /rigorous/z/csp-nonce` (`◐` PPR):** `17` `<script>` tags total → only **`6`** (from the dynamically resumed hole chunks) receive `nonce="..."`; all **`11`** `<script>` tags baked into the prerendered static PPR prelude (`/_next/static/chunks/*.js` and initial `self.__next_f.push(...)` inline scripts) carry **no `nonce` attribute**.
+  2. **`HTTP /rigorous/z/csp-nonce/ssr` (`◐` Partial Prerender with `<Suspense>` + `connection()`):** Identical result — `17` `<script>` tags total, **`6`** with nonce, **`11`** missing nonce in the static prelude.
+  3. **`HTTP /rigorous/z/csp-nonce/b` (`○` Static):** `18` `<script>` tags total → **`0`** with nonce, **`18`** missing nonce.
+  4. **Real Chromium Enforcement (`/rigorous/z/csp-nonce`):** Chromium enforces the strict `script-src 'self' 'nonce-...' 'strict-dynamic'` policy and **blocks all `11` un-nonced static-shell `<script>` tags** (`11` `script-src-elem` `securitypolicyviolation` events), completely **breaking React hydration** — clicking `#btn-z105-client` leaves `#z105-client-count === "0"`.
+- **Source-Verified Root Cause (`node_modules/next/dist/server/app-render/app-render.js`):**
+  - Next.js `16.4.6` only propagates `nonce` inside dynamic/resume React rendering (`renderToReadableStream`, `createNodeInlinedDataStream`, `withTurbopackBootstrapScript`, lines `2012–2036` and `2314–2406`). It has **no response-delivery HTML `<script>` nonce stamper** for prerendered static (`○`) or PPR (`◐`) preludes. Under Next.js `16.4.6`, strict per-request CSP nonces are architecturally incompatible with SSG, ISR, and Cache Components / PPR — forcing applications to abandon prerendering altogether (calling `await connection()` dynamically above `<Suspense>`) just to hydrate under strict CSP.
+- **Contrast with Dinou:** Dinou's `dinou/core/csp-nonce.js` keeps cached SSG/ISR/PPR shells on disk/KV/Redis 100% nonce-free and stamps each request's unique cryptographic nonce onto `100%` of `<script>` opening tags at HTTP delivery time via a zero-buffering streaming state machine — passing `#105` with fresh nonces (`nonce1 !== nonce2`, `9/9` scripts on PPR, `10/10` scripts on SSR), `0` Chromium CSP violations across hydration/clicks/Server Action/soft-nav, and all 3 negative XSS vectors blocked.
 
-In fact, **a single architectural limitation (`RC-01`: route-wide `router.refresh()` with no page-only or slot-only refresh endpoint)** accounts for **`12` of the `35` total failures (`34.3%` overall; `40.0%` of all `1:1 Parity` failures)**, and together with its client slot-registry counterpart (`RC-02`), explains **`15` of the `30` `1:1 Parity` failures (`50.0%`)**.
+---
+
+## Consolidated Catalog of Unique Root Causes (`RC-01` – `RC-16`)
+
+Although Next.js `16.4.6` fails **`36` deterministic checks** (`31` `1:1 Parity` + `5` `Dinou-Core`), every failure traces back to just **`16` distinct, singular underlying causes** (`13` architectural/protocol/runtime causes explaining all `31` `1:1 Parity` failures, plus `3` out-of-core infrastructure causes explaining all `5` `Dinou-Core` checks and Surfaces C/D of `#84`).
+
+In fact, **a single architectural limitation (`RC-01`: route-wide `router.refresh()` with no page-only or slot-only refresh endpoint)** accounts for **`12` of the `36` total failures (`33.3%` overall; `38.7%` of all `1:1 Parity` failures)**, and together with its client slot-registry counterpart (`RC-02`), explains **`15` of the `31` `1:1 Parity` failures (`48.4%`)**.
 
 ### Quick-Reference Rollup Table
 
@@ -667,7 +690,8 @@ In fact, **a single architectural limitation (`RC-01`: route-wide `router.refres
 | **`RC-13`** | `Dinou-Core` | No built-in distributed KV/Redis adapters, timeout guards, or standalone out-of-band worker revalidation in core | **3** | **Primary (3):** `#63`, `#68`, `#98` · **Secondary (1):** `#84` *(Surfaces C & D)* |
 | **`RC-14`** | `Dinou-Core` | `output: "export"` mutually exclusive with `cacheComponents`/PPR, `proxy.ts`, and Server Actions | **1** | **Primary (1):** `#74` |
 | **`RC-15`** | `Dinou-Core` | No built-in standalone single-file binary compilation (`Node`/`Bun`/`Deno` compile with embedded 3D Cube assets) | **1** | **Primary (1):** `#78` |
-| **Total** | — | **`15` unique root causes (`12` `1:1 Parity` + `3` `Dinou-Core`)** | **35** | **100% of all `35` deterministic failing checks covered** |
+| **`RC-16`** | `1:1 Parity` | No response-delivery CSP `nonce` stamper for prerendered Static (`○`) & PPR (`◐`) shells (strict CSP breaks hydration) | **1** | **Primary (1):** `#105` |
+| **Total** | — | **`16` unique root causes (`13` `1:1 Parity` + `3` `Dinou-Core`)** | **36** | **100% of all `36` deterministic failing checks covered** |
 
 ---
 
@@ -738,7 +762,7 @@ In fact, **a single architectural limitation (`RC-01`: route-wide `router.refres
 
 ---
 
-### Group D — Standalone HTTP Protocol, Security & SSR Secret Isolation (`5` primary checks)
+### Group D — Standalone HTTP Protocol, Security & SSR Secret Isolation (`6` primary checks)
 
 #### `RC-09` — Standalone Server Action CSRF Bypasses & Unsanitized Open Redirects
 - **Root Cause:** In default standalone `next start` deployments, Next.js blindly trusts client-supplied `X-Forwarded-Host` during Server Action Origin checks, permits `Sec-Fetch-Site: cross-site` Server Action `POST`s when `Origin` is omitted (executing mutations with `200 OK`), and does not sanitize protocol-relative (`//evil.invalid`) or backslash (`/\evil.invalid`) payloads passed to `redirect()`.
@@ -759,6 +783,11 @@ In fact, **a single architectural limitation (`RC-01`: route-wide `router.refres
 - **Root Cause:** During SSR of `"use client"` components, Next.js runs them directly against Node.js's live `process.env` rather than a public-only compile-time object. Any direct, destructured, bracket, or aliased non-`NEXT_PUBLIC_*` lookup leaks live server secrets directly into initial SSR HTML and causes React `#418` hydration mismatches when the browser evaluates `undefined`.
 - **Affected Checks (`1` primary):** **`#94`**
 - **Dinou Design:** Dual-Engine Pass B (`ssr-engine`) compiles with `defineProcessEnvObject: true`, statically restricting Client Component SSR `process.env` to `DINOU_PUBLIC_*` keys only (`0` leaks, `0` `#418`).
+
+#### `RC-16` — No Response-Delivery CSP `nonce` Stamper for Prerendered Static (`○`) & PPR (`◐`) Shells
+- **Root Cause:** Next.js `16.4.6` only forwards `nonce` to React during live dynamic/resume rendering (`node_modules/next/dist/server/app-render/app-render.js`, lines `2012–2036`, `2314–2406`), leaving all prerendered Static (`○`) and PPR (`◐`) prelude `<script>` tags (`/_next/static/chunks/*.js` and initial `self.__next_f.push(...)` inline scripts) without a `nonce` attribute (`11/17` missing on PPR, `18/18` missing on Static). Under strict `script-src 'self' 'nonce-...' 'strict-dynamic'` (no `'unsafe-inline'`), Chromium blocks all static-shell scripts (`11` `script-src-elem` violations) and prevents client hydration completely.
+- **Affected Checks (`1` primary):** **`#105`**
+- **Dinou Design:** Keeps cached SSG/ISR/PPR shells 100% nonce-free in storage and stamps each request's fresh cryptographic nonce onto `100%` of `<script>` opening tags at HTTP response delivery time via `dinou/core/csp-nonce.js` (`TransformStream` HTML state machine in `handleRequest()`), delivering strict CSP nonces simultaneously across SSG, ISR, cached PPR shells, and Dynamic SSR with `0` Chromium violations and `0` cache fragmentation.
 
 ---
 

@@ -584,6 +584,9 @@ export type RigorousState = {
   z104SseTicksProduced: number;
   z104SseCancelCalled: boolean;
   z104SseSignalAborted: boolean;
+  z105PprShellSeq: number;
+  z105HoleSeq: number;
+  z105ActionCount: number;
 
   serverActionPingCount: number;
   [key: string]: any;
@@ -1152,6 +1155,9 @@ export function createDefaultRigorousState(): RigorousState {
     z104SseTicksProduced: 0,
     z104SseCancelCalled: false,
     z104SseSignalAborted: false,
+    z105PprShellSeq: 100,
+    z105HoleSeq: 100,
+    z105ActionCount: 0,
 
     serverActionPingCount: 100,
   };

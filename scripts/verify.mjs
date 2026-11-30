@@ -11739,6 +11739,287 @@ for (const fw of frameworks) {
         }
       })
     );
+
+    // Check 105: Strict Per-Request CSP (`script-src 'nonce-...' 'strict-dynamic'`, no `'unsafe-inline'`) Over Cached PPR & Streaming SSR
+    checks.push(
+      await check("rigorous-z-105-strict-csp-nonce: unique per-request CSP nonces across cached PPR & SSR, 100% <script> coverage, 0 browser violations & negative inline block", async () => {
+        const extractScriptSrcNonce = (cspHeader) => {
+          if (!cspHeader) return null;
+          const directives = new Map();
+          for (const part of cspHeader.split(";")) {
+            const t = part.trim();
+            if (!t) continue;
+            const idx = t.search(/\s/);
+            if (idx === -1) continue;
+            directives.set(t.slice(0, idx).toLowerCase(), t.slice(idx + 1));
+          }
+          const scriptSrc = directives.get("script-src-elem") || directives.get("script-src") || directives.get("default-src") || "";
+          assert(!/'unsafe-inline'/i.test(scriptSrc), `CSP script-src must NOT permit 'unsafe-inline': ${cspHeader}`);
+          const m = scriptSrc.match(/'nonce-([^'\s]+)'/i);
+          return m ? m[1] : null;
+        };
+
+        const extractHtmlScriptOpenTags = (html) => {
+          const tags = [];
+          let state = "TEXT";
+          let i = 0;
+          const len = html.length;
+          while (i < len) {
+            if (state === "TEXT") {
+              const lt = html.indexOf("<", i);
+              if (lt === -1) break;
+              if (html.startsWith("<!--", lt)) {
+                const end = html.indexOf("-->", lt + 4);
+                i = end === -1 ? len : end + 3;
+                continue;
+              }
+              if (/^<script(?=[\s/>])/i.test(html.slice(lt, lt + 8))) {
+                let j = lt + 7;
+                let quote = null;
+                while (j < len) {
+                  const ch = html[j];
+                  if (quote) {
+                    if (ch === quote) quote = null;
+                  } else if (ch === '"' || ch === "'") {
+                    quote = ch;
+                  } else if (ch === ">") {
+                    const openTag = html.slice(lt, j + 1);
+                    tags.push(openTag);
+                    const selfClosing = /\/\s*>$/.test(openTag);
+                    i = j + 1;
+                    state = selfClosing ? "TEXT" : "SCRIPT_BODY";
+                    break;
+                  }
+                  j += 1;
+                }
+                if (j >= len) break;
+                continue;
+              }
+              i = lt + 1;
+            } else {
+              const closeIdx = html.toLowerCase().indexOf("</script", i);
+              if (closeIdx === -1) break;
+              const nextCh = html[closeIdx + 8] || "";
+              if (/^[\s/>]$/.test(nextCh)) {
+                const gt = html.indexOf(">", closeIdx + 8);
+                i = gt === -1 ? len : gt + 1;
+                state = "TEXT";
+              } else {
+                i = closeIdx + 8;
+              }
+            }
+          }
+          return tags;
+        };
+
+        const assertAllScriptsHaveNonce = (label, html, expectedNonce) => {
+          const tags = extractHtmlScriptOpenTags(html);
+          assert(tags.length >= 2, `${label}: expected >=2 <script> tags in HTML, found ${tags.length}`);
+          const missing = [];
+          const mismatched = [];
+          for (const tag of tags) {
+            const m = tag.match(/\snonce\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+            const actual = m ? (m[1] ?? m[2] ?? m[3] ?? "") : null;
+            if (!actual) missing.push(tag.slice(0, 120));
+            else if (actual !== expectedNonce) mismatched.push(`${actual}!=${expectedNonce} (${tag.slice(0, 100)})`);
+          }
+          assert(
+            missing.length === 0 && mismatched.length === 0,
+            `${label}: expected 100% of ${tags.length} <script> tags to carry nonce="${expectedNonce}" (missing=${missing.length}: ${missing.slice(0, 2).join(" | ")}; mismatched=${mismatched.length}: ${mismatched.slice(0, 2).join(" | ")})`
+          );
+          return tags.length;
+        };
+
+        // 0. Reset state & warm PPR shell once, then poison shell seq (999) and bump hole seq (201)
+        const setupCtx = await browser.newContext();
+        const setupPage = await setupCtx.newPage();
+        try {
+          await setupPage.goto(`${base}/rigorous/z/skew-fuzz`, { waitUntil: "networkidle" });
+          await setupPage.waitForFunction(() => Boolean(window.__BENCH_RIGOROUS__));
+          await setupPage.evaluate(() => window.__BENCH_RIGOROUS__.resetState());
+          const warmRes = await fetch(`${base}/rigorous/z/csp-nonce`);
+          assert(warmRes.status === 200, `Warmup /rigorous/z/csp-nonce returned ${warmRes.status}`);
+          await warmRes.text();
+          await setupPage.evaluate(() =>
+            window.__BENCH_RIGOROUS__.mutateState({ z105PprShellSeq: 999, z105HoleSeq: 201 })
+          );
+        } finally {
+          await setupCtx.close();
+        }
+
+        // 1. Two consecutive HTTP requests to cached PPR route -> nonce1 !== nonce2 & 100% <script> coverage
+        const pprRes1 = await fetch(`${base}/rigorous/z/csp-nonce`, {
+          headers: { Cookie: "z105_user=alice" },
+        });
+        assert(pprRes1.status === 200, `PPR req1 expected 200, got ${pprRes1.status}`);
+        const csp1 = pprRes1.headers.get("content-security-policy") || "";
+        const nonce1 = extractScriptSrcNonce(csp1);
+        assert(nonce1 && nonce1.length >= 8, `PPR req1 missing CSP script nonce (header: ${csp1})`);
+        const html1 = await pprRes1.text();
+
+        const pprRes2 = await fetch(`${base}/rigorous/z/csp-nonce`, {
+          headers: { Cookie: "z105_user=alice" },
+        });
+        assert(pprRes2.status === 200, `PPR req2 expected 200, got ${pprRes2.status}`);
+        const csp2 = pprRes2.headers.get("content-security-policy") || "";
+        const nonce2 = extractScriptSrcNonce(csp2);
+        assert(nonce2 && nonce2.length >= 8, `PPR req2 missing CSP script nonce (header: ${csp2})`);
+        assert(nonce1 !== nonce2, `Cached PPR shell reused identical CSP nonce across two requests (${nonce1})`);
+        const html2 = await pprRes2.text();
+
+        assert(
+          html1.includes('id="z105-shell-seq">100<') && html2.includes('id="z105-shell-seq">100<'),
+          `Expected cached PPR static shell seq=100 (poisoned=999 must not leak)`
+        );
+        assert(
+          html1.includes("alice:201") && html2.includes("alice:201"),
+          `Expected streamed PPR dynamic hole to render alice:201 in both responses`
+        );
+        const pprScripts1 = assertAllScriptsHaveNonce("PPR req1", html1, nonce1);
+        const pprScripts2 = assertAllScriptsHaveNonce("PPR req2", html2, nonce2);
+
+        // 2. Two consecutive HTTP requests to Dynamic SSR streaming route -> unique nonces & 100% <script> coverage
+        const ssrRes1 = await fetch(`${base}/rigorous/z/csp-nonce/ssr`);
+        assert(ssrRes1.status === 200, `SSR req1 expected 200, got ${ssrRes1.status}`);
+        const ssrNonce1 = extractScriptSrcNonce(ssrRes1.headers.get("content-security-policy") || "");
+        assert(ssrNonce1 && ssrNonce1.length >= 8, "SSR req1 missing CSP script nonce");
+        const ssrHtml1 = await ssrRes1.text();
+
+        const ssrRes2 = await fetch(`${base}/rigorous/z/csp-nonce/ssr`);
+        assert(ssrRes2.status === 200, `SSR req2 expected 200, got ${ssrRes2.status}`);
+        const ssrNonce2 = extractScriptSrcNonce(ssrRes2.headers.get("content-security-policy") || "");
+        assert(ssrNonce2 && ssrNonce2.length >= 8, "SSR req2 missing CSP script nonce");
+        assert(ssrNonce1 !== ssrNonce2, `Dynamic SSR reused identical CSP nonce (${ssrNonce1})`);
+        const ssrHtml2 = await ssrRes2.text();
+
+        const ssrScripts1 = assertAllScriptsHaveNonce("SSR req1", ssrHtml1, ssrNonce1);
+        const ssrScripts2 = assertAllScriptsHaveNonce("SSR req2", ssrHtml2, ssrNonce2);
+
+        // 3. Real Chromium verification: 0 securitypolicyviolation, clean hydration, interactive buttons, Server Action & soft-nav
+        const ctx = await browser.newContext();
+        await ctx.addCookies([{ name: "z105_user", value: "bob", url: base }]);
+        const page = await ctx.newPage();
+        await page.addInitScript(() => {
+          window.__Z105_CSP_VIOLATIONS__ = [];
+          document.addEventListener("securitypolicyviolation", (e) => {
+            window.__Z105_CSP_VIOLATIONS__.push({
+              violatedDirective: e.violatedDirective,
+              effectiveDirective: e.effectiveDirective,
+              blockedURI: e.blockedURI,
+              sample: (e.sample || "").slice(0, 80),
+            });
+          });
+        });
+        const guards = attachStrictPageGuards(page);
+        try {
+          await page.goto(`${base}/rigorous/z/csp-nonce`, { waitUntil: "networkidle" });
+          await waitForText(page, "#z105-shell-seq", "100");
+          await waitForText(page, "#z105-hole-value", "bob:201");
+          await waitForText(page, "#z105-server-nonce-present", "yes");
+
+          // Client hydration & interactivity under strict CSP
+          await page.click("#btn-z105-client");
+          await page.click("#btn-z105-client");
+          await waitForText(page, "#z105-client-count", "2");
+
+          // Server Action under strict CSP
+          await page.click("#btn-z105-action");
+          await waitForText(page, "#z105-action-count", "1");
+          await waitForText(page, "#z105-action-tag", "csp-ok:1");
+
+          // Soft-navigation to sibling page B and back
+          await page.click("#link-z105-to-b");
+          await waitForText(page, "#z105-page-b-marker", "Z105 CSP Sibling Page B");
+          await page.click("#btn-z105-b-count");
+          await waitForText(page, "#z105-b-count", "1");
+          await page.click("#link-z105-back");
+          await waitForText(page, "#z105-hole-value", "bob:201");
+
+          const pprViolations = await page.evaluate(() => window.__Z105_CSP_VIOLATIONS__);
+          assert(
+            pprViolations.length === 0,
+            `Expected 0 CSP violations on PPR + Action + soft-nav, got ${pprViolations.length}: ${JSON.stringify(pprViolations.slice(0, 3))}`
+          );
+
+          // Dynamic SSR route in Chromium
+          await page.goto(`${base}/rigorous/z/csp-nonce/ssr`, { waitUntil: "networkidle" });
+          await waitForText(page, "#z105-ssr-hole-seq", "201");
+          await waitForText(page, "#z105-ssr-nonce-present", "yes");
+          await page.click("#btn-z105-ssr-click");
+          await waitForText(page, "#z105-ssr-clicks", "1");
+
+          const ssrViolations = await page.evaluate(() => window.__Z105_CSP_VIOLATIONS__);
+          assert(
+            ssrViolations.length === 0,
+            `Expected 0 CSP violations on Dynamic SSR, got ${ssrViolations.length}: ${JSON.stringify(ssrViolations.slice(0, 3))}`
+          );
+
+          guards.assertClean("z105-strict-csp-positive");
+        } finally {
+          await ctx.close();
+        }
+
+        // 4. Negative sanity check: un-nonced inline <script> injected at runtime MUST be blocked by browser CSP
+        const negCtx = await browser.newContext();
+        const negPage = await negCtx.newPage();
+        await negPage.addInitScript(() => {
+          window.__Z105_CSP_VIOLATIONS__ = [];
+          document.addEventListener("securitypolicyviolation", (e) => {
+            window.__Z105_CSP_VIOLATIONS__.push({
+              violatedDirective: e.violatedDirective,
+              effectiveDirective: e.effectiveDirective,
+              blockedURI: e.blockedURI,
+            });
+          });
+        });
+        try {
+          const negNavRes = await negPage.goto(`${base}/rigorous/z/csp-nonce`, { waitUntil: "networkidle" });
+          const negNavCsp = negNavRes?.headers()?.["content-security-policy"] || "(missing)";
+          await waitForText(negPage, "#z105-shell-seq", "100");
+          const preViolations = await negPage.evaluate(() => window.__Z105_CSP_VIOLATIONS__.length);
+          assert(preViolations === 0, `Negative test page had ${preViolations} CSP violations before injection`);
+
+          await negPage.evaluate(() => {
+            // Note: CDP `Runtime.evaluate` runs with DevTools allowUnsafeEvalBlockedByCSP=true
+            // and W3C CSP3 `'strict-dynamic'` propagates trust to non-parser-inserted DOM scripts.
+            // Test 3 real page-world XSS vectors that MUST be strictly blocked by Chromium:
+            // 1. Parser-inserted un-nonced inline <script> (inherits parent CSP via srcdoc)
+            const iframe = document.createElement("iframe");
+            iframe.setAttribute("srcdoc", "<script>window.parent.__Z105_SRCDOC_PWN__ = true;</script>");
+            document.body.appendChild(iframe);
+            // 2. Inline event handler (`script-src-attr`, blockedURI="inline")
+            const host = document.createElement("div");
+            host.innerHTML = '<img src="/z105-trigger-404.png" onerror="window.__Z105_EVENT_PWN__ = true" />';
+            document.body.appendChild(host);
+            // 3. String-form setTimeout executed in page context (`script-src`, blockedURI="eval")
+            setTimeout("window.__Z105_TIMER_EVAL_PWN__ = true;", 0);
+          });
+          await delayMs(200);
+
+          const negResult = await negPage.evaluate(() => ({
+            srcdocPwn: window.__Z105_SRCDOC_PWN__ === true,
+            eventPwn: window.__Z105_EVENT_PWN__ === true,
+            timerEvalPwn: window.__Z105_TIMER_EVAL_PWN__ === true,
+            violations: window.__Z105_CSP_VIOLATIONS__,
+          }));
+          assert(
+            !negResult.srcdocPwn && !negResult.eventPwn && !negResult.timerEvalPwn,
+            `Strict CSP failed to block XSS vector (csp=${negNavCsp}; srcdoc=${negResult.srcdocPwn}, event=${negResult.eventPwn}, timerEval=${negResult.timerEvalPwn}, violations=${JSON.stringify(negResult.violations)})`
+          );
+          assert(
+            negResult.violations.length >= 2 &&
+              negResult.violations.some((v) => /script-src/i.test(`${v.violatedDirective} ${v.effectiveDirective}`)),
+            `Expected >=2 script-src securitypolicyviolation events, got ${JSON.stringify(negResult.violations)}`
+          );
+
+          await negPage.waitForFunction(() => Boolean(window.__BENCH_RIGOROUS__));
+          await negPage.evaluate(() => window.__BENCH_RIGOROUS__.resetState());
+          return `PPR fresh nonces (${pprScripts1}/${pprScripts2} scripts 100%) + SSR fresh nonces (${ssrScripts1}/${ssrScripts2} scripts 100%) + Chromium 0 violations (hydration/clicks/action/soft-nav) + un-nonced inline blocked (${negResult.violations.length} violation) OK`;
+        } finally {
+          await negCtx.close();
+        }
+      })
+    );
     } finally {
       await browser.close();
     }

@@ -1943,6 +1943,14 @@ export async function getZ102PprShellState() {
   return { z102PprShellSeq: getRigorousState().z102PprShellSeq };
 }
 
+// #105: Strict CSP nonce PPR shell
+export async function getZ105PprShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("z105-ppr-shell", "page:/rigorous/z/csp-nonce");
+  return { z105PprShellSeq: getRigorousState().z105PprShellSeq };
+}
+
 export async function warmNextUseCacheBaseline() {
   await Promise.all([
     getHsL1LayoutState(),
@@ -2185,5 +2193,6 @@ export async function warmNextUseCacheBaseline() {
     getZ99OpsShellState(),
     getZ101PprShellState(),
     getZ102PprShellState(),
+    getZ105PprShellState(),
   ]);
 }

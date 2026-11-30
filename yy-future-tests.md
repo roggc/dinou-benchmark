@@ -2,10 +2,11 @@
 
 This document tracks the **5 high-signal production test scenarios** identified beyond the original 100-check verification suite ([`xx-verify-structure.md`](xx-verify-structure.md)).
 
-- **Implemented & Verified for `10.0.10` (`#101–#104`):**
+- **Implemented & Verified (`#101–#105` — all 5 scenarios implemented!):**
   - `#101` (`use(promise)` Server → Client streaming — caught & fixed a real Dinou PPR `#419` bug in `ppr-runtime.js`), `#102` (`React.lazy()` code-splitting), and `#103` (Middleware/Plugin Auth Gate) — **Dinou PASS (`3 / 3`), Next.js PASS (`3 / 3`)**.
-  - `#104` (Deployment Skew, Malformed Flight/Multipart Fuzzing & SSE Abort Hygiene — caught & fixed two real Dinou core bugs: unguarded `.formData()` `500 → 400` in `handler.js` and missing `request.signal` disconnect propagation in `http-adapter.js` / `node/build.js` / `node/dev.js`) — **Dinou PASS, Next.js FAIL (`RC-10`: `handleAction()` returns HTTP `500` on `4/4` malformed Server Action payloads)**.
-- **Remaining Future Backlog (`10.1+`):** Middleware transparent URL `rewrite()` (second half of Scenario 3) and Scenario 5 (`#105` Strict per-request CSP `nonce`).
+  - `#104` (Deployment Skew, Malformed Flight/Multipart Fuzzing & SSE Abort Hygiene — caught & fixed `.formData()` `500 → 400` in `handler.js` and `request.signal` disconnect propagation in `http-adapter.js` / `node/build.js` / `node/dev.js`) — **Dinou PASS, Next.js FAIL (`RC-10`: `handleAction()` returns HTTP `500` on `4/4` malformed Server Action payloads)**.
+  - `#105` (Strict Per-Request CSP `nonce` over Cached PPR & Streaming SSR — implemented native per-request CSP nonce stamping in `dinou/core/csp-nonce.js` + `handler.js` + `request-context.js` + `edge-ssr.js`) — **Dinou PASS (`9/9` PPR & `10/10` SSR scripts `100%`, `0` Chromium violations, 3/3 negative XSS vectors blocked), Next.js FAIL (`RC-16`: `11/17` static-shell `<script>` tags missing nonce on PPR `◐`, `18/18` on Static `○`, `11` Chromium violations & unhydrated page)**.
+- **Remaining Future Backlog:** Only Middleware transparent URL `rewrite()` (second half of Scenario 3).
 
 ---
 
@@ -13,11 +14,11 @@ This document tracks the **5 high-signal production test scenarios** identified 
 
 | Proposed # | Working Check ID | Status | Priority / ROI | Scope | Primary Subsystems Tested | Key Prerequisite |
 |---:|---|---|---|---|---|---|
-| **`#101`** | `rigorous-z-101-use-promise` | **Implemented & Verified (`Dinou PASS`, `Next.js PASS`)** | **High** | `1:1 Parity` | React 19 `use(promise)` Server → Client Flight promise streaming, PPR holes, soft-nav, error rejection | Completed (`10.0.10`) — caught & fixed `ppr-runtime.js` `waitForAll: true` bug |
-| **`#102`** | `rigorous-z-102-react-lazy` | **Implemented & Verified (`Dinou PASS`, `Next.js PASS`)** | **High** | `1:1 Parity` | `React.lazy()` + dynamic `import()` code-splitting under SSR streaming, PPR, hydration & cold soft-nav | Completed (`10.0.10`) |
-| **`#103`** | `rigorous-z-103-mw-auth-gate` *(Auth Gate done; `rewrite()` deferred)* | **Auth Gate Implemented (`Dinou PASS`, `Next.js PASS`) · `rewrite()` Backlog** | **High** | `1:1 Parity` | `onRequest` plugin / `proxy.ts` Auth Gate (`302`/`401` across SSR, soft-nav, `<Link prefetch>` & SF replay) + future transparent URL `rewrite()` | Auth Gate completed (`10.0.10`); `rewrite()` requires adding a `rewrite()` API to Dinou `onRequest` (`10.1+`) |
-| **`#104`** | `rigorous-z-104-skew-fuzz-sse` | **Implemented & Verified (`Dinou PASS`, `Next.js FAIL (RC-10)`)** | **Medium-High** | `1:1 Parity` | Deployment skew (stale Server Action ID), malformed Flight/multipart fuzzing, and streaming SSE (`ReadableStream`) abort cleanup | Completed (`10.0.10`) — caught & fixed `handler.js` `.formData()` `400` + `http-adapter.js` `request.signal` abort |
-| **`#105`** | `rigorous-future-105-strict-csp-nonce` | **Backlog (Feature-Gated)** | **Medium (Enterprise)** | `1:1 Parity` | Per-request `Content-Security-Policy` (`script-src 'nonce-...'`, no `'unsafe-inline'`) across SSR, RSC Flight & PPR streaming scripts | **Feature-gated:** requires framework-level per-request CSP `nonce` propagation onto inline RSC/PPR `<script>` tags (target `Dinou 10.1+`) |
+| **`#101`** | `rigorous-z-101-use-promise` | **Implemented & Verified (`Dinou PASS`, `Next.js PASS`)** | **High** | `1:1 Parity` | React 19 `use(promise)` Server → Client Flight promise streaming, PPR holes, soft-nav, error rejection | Completed — caught & fixed `ppr-runtime.js` `waitForAll: true` bug |
+| **`#102`** | `rigorous-z-102-react-lazy` | **Implemented & Verified (`Dinou PASS`, `Next.js PASS`)** | **High** | `1:1 Parity` | `React.lazy()` + dynamic `import()` code-splitting under SSR streaming, PPR, hydration & cold soft-nav | Completed |
+| **`#103`** | `rigorous-z-103-mw-auth-gate` *(Auth Gate done; `rewrite()` deferred)* | **Auth Gate Implemented (`Dinou PASS`, `Next.js PASS`) · `rewrite()` Backlog** | **High** | `1:1 Parity` | `onRequest` plugin / `proxy.ts` Auth Gate (`302`/`401` across SSR, soft-nav, `<Link prefetch>` & SF replay) + future transparent URL `rewrite()` | Auth Gate completed; `rewrite()` requires adding a `rewrite()` API to Dinou `onRequest` |
+| **`#104`** | `rigorous-z-104-skew-fuzz-sse` | **Implemented & Verified (`Dinou PASS`, `Next.js FAIL (RC-10)`)** | **Medium-High** | `1:1 Parity` | Deployment skew (stale Server Action ID), malformed Flight/multipart fuzzing, and streaming SSE (`ReadableStream`) abort cleanup | Completed — caught & fixed `handler.js` `.formData()` `400` + `http-adapter.js` `request.signal` abort |
+| **`#105`** | `rigorous-z-105-strict-csp-nonce` | **Implemented & Verified (`Dinou PASS`, `Next.js FAIL (RC-16)`)** | **Medium (Enterprise)** | `1:1 Parity` | Per-request `Content-Security-Policy` (`script-src 'nonce-...' 'strict-dynamic'`, no `'unsafe-inline'`) across cached PPR shells & streaming SSR | Completed — implemented native streaming `dinou/core/csp-nonce.js` |
 
 ---
 

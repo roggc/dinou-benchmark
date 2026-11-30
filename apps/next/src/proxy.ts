@@ -3,6 +3,24 @@ import { NextResponse, type NextRequest } from "next/server";
 export function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
 
+  // Series Z (#105): Strict per-request CSP nonce (official Next.js x-nonce + Content-Security-Policy pattern)
+  if (pathname === "/rigorous/z/csp-nonce" || pathname.startsWith("/rigorous/z/csp-nonce/")) {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 1) {
+      bin += String.fromCharCode(bytes[i]);
+    }
+    const nonce = btoa(bin);
+    const csp = `default-src 'self'; script-src 'self' 'nonce-${nonce}' 'strict-dynamic'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'self';`;
+    const reqHeaders = new Headers(request.headers);
+    reqHeaders.set("x-nonce", nonce);
+    reqHeaders.set("Content-Security-Policy", csp);
+    const res = NextResponse.next({ request: { headers: reqHeaders } });
+    res.headers.set("Content-Security-Policy", csp);
+    return res;
+  }
+
   // Series Z (#103): Middleware Auth Gate (Direct SSR, Soft Nav RSC & Server Action POST)
   if (pathname.startsWith("/rigorous/z/mw-gate/")) {
     const authCookie = request.cookies.get("z103_auth")?.value ?? "";
@@ -76,5 +94,7 @@ export const config = {
     "/rigorous/cube/http-head-headers/:path*",
     "/rigorous/cube/mid-isr-status/:path*",
     "/rigorous/z/mw-gate/:path*",
+    "/rigorous/z/csp-nonce",
+    "/rigorous/z/csp-nonce/:path*",
   ],
 };
