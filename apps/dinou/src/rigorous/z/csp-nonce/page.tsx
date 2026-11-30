@@ -5,9 +5,9 @@ import { sleep } from "@/shared/lib/data";
 import { Z105CspClientPanel } from "./csp-client";
 
 async function Z105DynamicHole() {
-  const ctx = getContext() as any;
+  const ctx = getContext();
   const user = String(ctx?.req?.cookies?.z105_user || "anon");
-  const hasServerNonce = Boolean(ctx?.cspNonce && String(ctx.cspNonce).length >= 8);
+  const hasServerNonce = Boolean(ctx?.cspNonce && ctx.cspNonce.length >= 8);
   await sleep(60);
   const s = getRigorousState();
   return (

@@ -5,8 +5,8 @@ import { sleep } from "@/shared/lib/data";
 import { Z105SsrClient } from "../csp-client";
 
 async function Z105SsrStreamHole() {
-  const ctx = getContext() as any;
-  const hasServerNonce = Boolean(ctx?.cspNonce && String(ctx.cspNonce).length >= 8);
+  const ctx = getContext();
+  const hasServerNonce = Boolean(ctx?.cspNonce && ctx.cspNonce.length >= 8);
   await sleep(60);
   const s = getRigorousState();
   return (
