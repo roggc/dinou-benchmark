@@ -4040,6 +4040,12 @@ async function handleRequestInner(request, platformContext = {}) {
             try {
               const activeChain = perimeterLayoutChain;
               if (activeChain.length > 0) {
+                const numericCausalBuildId =
+                  !internalRefreshVersion && internalBuildId ? Number(internalBuildId) : NaN;
+                const causalBuildId =
+                  Number.isFinite(numericCausalBuildId) && numericCausalBuildId > 0
+                    ? numericCausalBuildId
+                    : null;
                 await hydrateActiveChainPpr(activeChain, reqSegments, queryObj, srcFolder, {
                   ignoreNoLayout: true,
                   exactLayoutKey: true,
@@ -4065,7 +4071,14 @@ async function handleRequestInner(request, platformContext = {}) {
                         platformContext,
                         request.url
                       );
-                  if (lCfg.isDynamic || lMeta?.dynamic || !lMeta) {
+                  const isLevelCausalOldDynamic = Boolean(
+                    lMeta?.dynamic &&
+                      !lCfg.isDynamic &&
+                      (isOld ||
+                        (causalBuildId !== null &&
+                          Number(lMeta.generatedAt || 0) > causalBuildId))
+                  );
+                  if (lCfg.isDynamic || (lMeta?.dynamic && !isLevelCausalOldDynamic) || !lMeta) {
                     const single = await renderSingleLayoutLevel(entry, {
                       reqSegments,
                       queryObj,
@@ -4088,6 +4101,8 @@ async function handleRequestInner(request, platformContext = {}) {
                       reqSegments,
                       queryObj,
                       isDevelopment,
+                      causalBuildId,
+                      useOldOwn: isOld,
                     });
                     if (context._hasRedirected) break;
                     if (spliced && spliced.ownTree) {
@@ -4104,6 +4119,8 @@ async function handleRequestInner(request, platformContext = {}) {
                       platformContext,
                       reqUrl: request.url,
                       currentPath: reqPath,
+                      causalBuildId,
+                      useOldOwn: isOld,
                     }
                   );
                   if (composed && composed.layoutOnlyTree) {
@@ -4130,6 +4147,12 @@ async function handleRequestInner(request, platformContext = {}) {
               const storage = getStorageAdapter();
               const activeChain = perimeterLayoutChain;
               if (activeChain.length > 0) {
+                const numericCausalBuildId =
+                  !internalRefreshVersion && internalBuildId ? Number(internalBuildId) : NaN;
+                const causalBuildId =
+                  Number.isFinite(numericCausalBuildId) && numericCausalBuildId > 0
+                    ? numericCausalBuildId
+                    : null;
                 await hydrateActiveChainPpr(activeChain, reqSegments, queryObj, srcFolder, {
                   ignoreNoLayout: true,
                   exactLayoutKey: true,
@@ -4157,7 +4180,14 @@ async function handleRequestInner(request, platformContext = {}) {
                         platformContext,
                         request.url
                       );
-                  if (lCfg.isDynamic || lMeta?.dynamic) {
+                  const isLevelCausalOldDynamic = Boolean(
+                    lMeta?.dynamic &&
+                      !lCfg.isDynamic &&
+                      (isOld ||
+                        (causalBuildId !== null &&
+                          Number(lMeta.generatedAt || 0) > causalBuildId))
+                  );
+                  if (lCfg.isDynamic || (lMeta?.dynamic && !isLevelCausalOldDynamic)) {
                     try {
                       const single = await renderSingleLayoutLevel(entry, {
                         reqSegments,
@@ -4191,33 +4221,16 @@ async function handleRequestInner(request, platformContext = {}) {
                         ...(Array.isArray(lMeta.slotTags) ? lMeta.slotTags : []),
                       ])
                     );
-                    if (
-                      typeof lReval === "number" &&
-                      lReval >= 1 &&
-                      ownGen > 0 &&
-                      Date.now() > ownGen + lReval * 1000
-                    ) {
-                      const { revalidateLayout } = await import("./cache-revalidate.js");
-                      await revalidateLayout(entry.layoutRoutePath, {
-                        onlyIfExpired: true,
-                      });
-                      lMeta =
-                        (await readMetaFromStorage(
-                          storage,
-                          lMetaKey,
-                          lRscKey,
-                          platformContext,
-                          request.url
-                        )) || lMeta;
-                    } else if (lSlotTags.length > 0) {
-                      const lSlotFresh = await inspectSlotsFreshness(
-                        lSlotTags,
-                        lMeta.generatedAt || 0
-                      );
-                      if (lSlotFresh.hasNewer) {
+                    if (!causalBuildId && !isOld) {
+                      if (
+                        typeof lReval === "number" &&
+                        lReval >= 1 &&
+                        ownGen > 0 &&
+                        Date.now() > ownGen + lReval * 1000
+                      ) {
                         const { revalidateLayout } = await import("./cache-revalidate.js");
                         await revalidateLayout(entry.layoutRoutePath, {
-                          onlyRefreshSlots: true,
+                          onlyIfExpired: true,
                         });
                         lMeta =
                           (await readMetaFromStorage(
@@ -4227,30 +4240,49 @@ async function handleRequestInner(request, platformContext = {}) {
                             platformContext,
                             request.url
                           )) || lMeta;
-                      } else if (lSlotFresh.hasExpired) {
-                        const layoutSlotRevalKey = `layout-slot:${entry.layoutRoutePath}`;
-                        const lSlotPromise = (async () => {
-                          if (regenerating.has(layoutSlotRevalKey)) return;
-                          regenerating.add(layoutSlotRevalKey);
-                          try {
-                            const { revalidateLayout } = await import("./cache-revalidate.js");
-                            await revalidateLayout(entry.layoutRoutePath, {
-                              onlyRefreshSlots: true,
-                            });
-                          } catch (err) {
-                            console.error(
-                              `❌ [Slot ISR] Error refreshing layout slots for ${entry.layoutRoutePath}:`,
-                              err
-                            );
-                          } finally {
-                            regenerating.delete(layoutSlotRevalKey);
+                      } else if (lSlotTags.length > 0) {
+                        const lSlotFresh = await inspectSlotsFreshness(
+                          lSlotTags,
+                          lMeta.generatedAt || 0
+                        );
+                        if (lSlotFresh.hasNewer) {
+                          const { revalidateLayout } = await import("./cache-revalidate.js");
+                          await revalidateLayout(entry.layoutRoutePath, {
+                            onlyRefreshSlots: true,
+                          });
+                          lMeta =
+                            (await readMetaFromStorage(
+                              storage,
+                              lMetaKey,
+                              lRscKey,
+                              platformContext,
+                              request.url
+                            )) || lMeta;
+                        } else if (lSlotFresh.hasExpired) {
+                          const layoutSlotRevalKey = `layout-slot:${entry.layoutRoutePath}`;
+                          const lSlotPromise = (async () => {
+                            if (regenerating.has(layoutSlotRevalKey)) return;
+                            regenerating.add(layoutSlotRevalKey);
+                            try {
+                              const { revalidateLayout } = await import("./cache-revalidate.js");
+                              await revalidateLayout(entry.layoutRoutePath, {
+                                onlyRefreshSlots: true,
+                              });
+                            } catch (err) {
+                              console.error(
+                                `❌ [Slot ISR] Error refreshing layout slots for ${entry.layoutRoutePath}:`,
+                                err
+                              );
+                            } finally {
+                              regenerating.delete(layoutSlotRevalKey);
+                            }
+                          })();
+                          if (
+                            platformContext?.ctx &&
+                            typeof platformContext.ctx.waitUntil === "function"
+                          ) {
+                            platformContext.ctx.waitUntil(lSlotPromise);
                           }
-                        })();
-                        if (
-                          platformContext?.ctx &&
-                          typeof platformContext.ctx.waitUntil === "function"
-                        ) {
-                          platformContext.ctx.waitUntil(lSlotPromise);
                         }
                       }
                     }
@@ -4266,6 +4298,8 @@ async function handleRequestInner(request, platformContext = {}) {
                         reqSegments,
                         queryObj,
                         isDevelopment,
+                        causalBuildId,
+                        useOldOwn: isOld,
                       });
                       if (context._hasRedirected) break;
                       if (spliced && spliced.ownTree) {
@@ -4314,7 +4348,7 @@ async function handleRequestInner(request, platformContext = {}) {
                       bridge.setHeader("x-dinou-has-error", "true");
                     }
                   }
-                } else if (!context._hasRedirected && overrides.size > 0) {
+                } else if (!context._hasRedirected && (overrides.size > 0 || causalBuildId !== null || isOld)) {
                   const composed = await composeLayoutChainFromOwnFragments(
                     activeChain,
                     storage,
@@ -4323,6 +4357,8 @@ async function handleRequestInner(request, platformContext = {}) {
                       platformContext,
                       reqUrl: request.url,
                       currentPath: reqPath,
+                      causalBuildId,
+                      useOldOwn: isOld,
                     }
                   );
                   if (composed && composed.layoutOnlyTree) {
@@ -4799,6 +4835,7 @@ async function handleRequestInner(request, platformContext = {}) {
           for (const lKey of newlyPopulatedLayoutKeys) {
             for (const suffix of [
               "shell.layout.own.json",
+              "shell.layout.own._old.json",
               "shell.layout.json",
               "shell.layout._old.json",
               "layout.rsc",

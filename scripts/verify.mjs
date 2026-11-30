@@ -6026,6 +6026,8 @@ for (const fw of frameworks) {
                 e.name === "shell.page.json" ||
                 e.name === "shell.layout.json" ||
                 e.name === "shell.layout.own.json" ||
+                e.name === "shell.layout.own._old.json" ||
+                e.name === "shell.layout._old.json" ||
                 e.name === "slot.json"
               ) {
                 leaked.push(r);
