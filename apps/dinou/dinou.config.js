@@ -238,5 +238,80 @@ export default {
         }
       },
     },
+    {
+      name: "z104-sse-stream",
+      onRequest(request) {
+        const pathname = new URL(request.url).pathname;
+        if (pathname !== "/api/z104-sse" || request.method !== "GET") {
+          return;
+        }
+        const stateSym = Symbol.for("bench.rigorous.state.v1");
+        const encoder = new TextEncoder();
+        let timer = null;
+        let closed = false;
+        let tick = 0;
+
+        const stopTimer = () => {
+          closed = true;
+          if (timer !== null) {
+            clearInterval(timer);
+            timer = null;
+          }
+        };
+
+        const onSignalAbort = () => {
+          const st = globalThis[stateSym];
+          if (st) st.z104SseSignalAborted = true;
+          stopTimer();
+        };
+
+        if (request.signal) {
+          if (request.signal.aborted) {
+            onSignalAbort();
+          } else {
+            request.signal.addEventListener("abort", onSignalAbort, { once: true });
+          }
+        }
+
+        const stream = new ReadableStream({
+          start(controller) {
+            const emitTick = () => {
+              if (closed) return;
+              tick += 1;
+              const st = globalThis[stateSym];
+              if (st) st.z104SseTicksProduced = tick;
+              try {
+                controller.enqueue(encoder.encode(`data: {"tick":${tick}}\n\n`));
+              } catch {
+                stopTimer();
+                return;
+              }
+              if (tick >= 40) {
+                stopTimer();
+                try {
+                  controller.close();
+                } catch {}
+              }
+            };
+            emitTick();
+            timer = setInterval(emitTick, 80);
+          },
+          cancel() {
+            const st = globalThis[stateSym];
+            if (st) st.z104SseCancelCalled = true;
+            stopTimer();
+          },
+        });
+
+        return new Response(stream, {
+          status: 200,
+          headers: {
+            "Content-Type": "text/event-stream; charset=utf-8",
+            "Cache-Control": "no-cache, no-transform",
+            "X-Accel-Buffering": "no",
+          },
+        });
+      },
+    },
   ],
 };

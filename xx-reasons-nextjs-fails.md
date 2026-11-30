@@ -1,30 +1,31 @@
-# Next.js 16.4.6 (`cacheComponents: true`, `reactCompiler: true`) — Complete Benchmark Failure Analysis (`#1–#103`)
+# Next.js 16.4.6 (`cacheComponents: true`, `reactCompiler: true`) — Complete Benchmark Failure Analysis (`#1–#104`)
 
-This technical report documents the concrete, code-verified root causes behind every check that fails on **Next.js `16.4.6`** (`cacheComponents: true`, `reactCompiler: true`) across the complete **103-check (`#1–#103`)** Dinou vs. Next.js 3D Caching Cube & Series Z verification suite ([`scripts/verify.mjs`](scripts/verify.mjs)).
+This technical report documents the concrete, code-verified root causes behind every check that fails on **Next.js `16.4.6`** (`cacheComponents: true`, `reactCompiler: true`) across the complete **104-check (`#1–#104`)** Dinou vs. Next.js 3D Caching Cube & Series Z verification suite ([`scripts/verify.mjs`](scripts/verify.mjs)).
 
 ---
 
-## Executive Scorecard (`#1–#103`)
+## Executive Scorecard (`#1–#104`)
 
 | Metric | Dinou `10.0.10-rc` | Next.js `16.4.6` |
 |---|---|---|
-| **Full Suite (`#1–#103`)** | **103 / 103 PASS** | **69 / 103 deterministic PASS · 34 / 103 deterministic FAIL** |
-| **`1:1 Parity` Checks (`98` total)** | **98 / 98 PASS** | **69 / 98 PASS · 29 / 98 FAIL** |
+| **Full Suite (`#1–#104`)** | **104 / 104 PASS** | **69 / 104 deterministic PASS · 35 / 104 deterministic FAIL** |
+| **`1:1 Parity` Checks (`99` total)** | **99 / 99 PASS** | **69 / 99 PASS · 30 / 99 FAIL** |
 | **`Dinou-Core` Scope Checks (`5` total: `#63, #68, #74, #78, #98`)** | **5 / 5 PASS** | **0 / 5 PASS · 5 / 5 FAIL** *(out-of-core capabilities)* |
-| **Unique Singular Root Causes Explaining All `34` Failures** | `0` | **`15` unique root causes** (`12` `1:1 Parity` + `3` `Dinou-Core`) |
+| **Unique Singular Root Causes Explaining All `35` Failures** | `0` | **`15` unique root causes** (`12` `1:1 Parity` + `3` `Dinou-Core`) |
 
-> **Pre-`10.0.10` Extension Note (`#101–#103`):**
-> All three newly added `1:1 Parity` checks — `#101` (React 19 `use(promise)` streaming), `#102` (`React.lazy()` code-splitting), and `#103` (Middleware Auth Gate) — **PASSED (`3 / 3`) on both Dinou `10.0.10-rc` and Next.js `16.4.6`**, adding zero new failures to Next.js. (Running `#101` uncovered and fixed a real Dinou `10.0.10-rc` PPR hydration `#419` bug in `ppr-runtime.js`, documented in [`xx-changelog-10.0.10.md`](xx-changelog-10.0.10.md).)
+> **Pre-`10.0.10` Extension Note (`#101–#104`):**
+> - `#101` (`use(promise)` streaming), `#102` (`React.lazy()` code-splitting), and `#103` (Middleware Auth Gate) **PASSED (`3 / 3`) on both Dinou `10.0.10-rc` and Next.js `16.4.6`** (with `#101` catching and fixing a real Dinou `10.0.10-rc` PPR `#419` bug in `ppr-runtime.js`).
+> - `#104` (Deployment Skew, Malformed Flight/Multipart Fuzzing & SSE Abort Hygiene) **PASSED on Dinou `10.0.10-rc`** (after catching and fixing two real Dinou core bugs: unguarded `.formData()` `500 → 400` in `handler.js` and missing `request.signal` disconnect propagation in `http-adapter.js`, both documented in [`xx-changelog-10.0.10.md`](xx-changelog-10.0.10.md)) and **deterministically FAILED on Next.js `16.4.6`** under existing root cause **`RC-10`** (Next.js passes `409` Deployment Skew and SSE abort cleanup, but `handleAction()` in `action-handler.js` returns **HTTP `500`** on `4/4` malformed Server Action payloads — `truncated-json`/`text/plain`, `corrupt-multipart`, `binary-octet`, and `empty-body` — via the exact same `res.statusCode = 500` catch-all responsible for `#91`'s `>1 MB` `413 → 500` failure).
 
 > **Methodology & Transient Timing Note (`Check #11`):**
-> During the uninterrupted 100-check run (`node scripts/verify.mjs --only=next --skip-build --checks=1-100`), Next.js `16.4.6` recorded `65/100 PASS` because `#11` (`ppr: static shell in first chunk`) experienced a one-off cold-JIT first-hit spike of `185.3 ms` against the `150 ms` threshold (immediately followed by `#12` streaming the same shell in `4.54 ms`). A targeted re-run (`--checks=11,12`) confirmed `#11` passes cleanly in **`36.91 ms`** (`#12` shell in `3.93 ms`). Accordingly, `#11` is classified as a **PASS** (transient cold-JIT jitter) and excluded from the `34` deterministic failures analyzed below.
+> During the uninterrupted 100-check run (`node scripts/verify.mjs --only=next --skip-build --checks=1-100`), Next.js `16.4.6` recorded `65/100 PASS` because `#11` (`ppr: static shell in first chunk`) experienced a one-off cold-JIT first-hit spike of `185.3 ms` against the `150 ms` threshold (immediately followed by `#12` streaming the same shell in `4.54 ms`). A targeted re-run (`--checks=11,12`) confirmed `#11` passes cleanly in **`36.91 ms`** (`#12` shell in `3.93 ms`). Accordingly, `#11` is classified as a **PASS** (transient cold-JIT jitter) and excluded from the `35` deterministic failures analyzed below.
 >
 > **Scope Fairness Note (`Dinou-Core` Checks):**
-> Five checks (`#63`, `#68`, `#74`, `#78`, `#98`) explicitly verify built-in core infrastructure capabilities that ship out of the box in Dinou but are intentionally outside Next.js core (built-in Cloudflare KV / Deno KV / Redis adapters with timeout guards, hybrid static export alongside PPR/Actions, and standalone compiled Node/Bun/Deno single-file binaries). These are clearly tagged as `Dinou-Core` throughout this document and separated from the `29` strict `1:1 Parity` failures.
+> Five checks (`#63`, `#68`, `#74`, `#78`, `#98`) explicitly verify built-in core infrastructure capabilities that ship out of the box in Dinou but are intentionally outside Next.js core (built-in Cloudflare KV / Deno KV / Redis adapters with timeout guards, hybrid static export alongside PPR/Actions, and standalone compiled Node/Bun/Deno single-file binaries). These are clearly tagged as `Dinou-Core` throughout this document and separated from the `30` strict `1:1 Parity` failures.
 
 ---
 
-## Complete Summary Table (All `34` Deterministic Failures, `#1 → #100`)
+## Complete Summary Table (All `35` Deterministic Failures, `#1 → #104`)
 
 | Check | Suite / Test Name | Scope | Root Cause ID(s) | Primary Failure Mechanism |
 |---|---|---|---|---|
@@ -62,10 +63,11 @@ This technical report documents the concrete, code-verified root causes behind e
 | `#95` | `rigorous-z-95-router-ux-resilience` | `1:1 Parity` | `RC-12` | No deferred `#hash` scroll observer for async `<Suspense>` (`scrollY = 0`) + mid-SPA `503` triggers hard MPA reload wiping SPA state |
 | `#98` | `rigorous-z-98-storage-fault-tolerance` | `Dinou-Core` | `RC-13` | Built-in distributed storage adapters with per-operation timeout guards not included in Next.js core |
 | `#100` | `rigorous-z-100-http-etag-options-errtitle` | `1:1 Parity` | `RC-10`, `RC-08` | `OPTIONS` on `public/` static file returns HTTP `500` + Client-only `error.tsx` leaves duplicate root metadata `<title>` so `document.title` never updates |
+| `#104` | `rigorous-z-104-skew-fuzz-sse` | `1:1 Parity` | `RC-10` | `handleAction()` catch-all returns HTTP `500` (Flight digest) on `4/4` malformed Server Action payloads (`truncated-json`/Flight, `corrupt-multipart`, `binary-octet`, `empty-body`) instead of `400 Bad Request` (and executes `deep-json` as `200`) |
 
 ---
 
-## Detailed Per-Check Failure Analyses (`#24 → #100`)
+## Detailed Per-Check Failure Analyses (`#24 → #104`)
 
 ### Check `#24` — `rigorous-hs: router.refresh() page-only vs router.refresh({ layout: true }) & ?buildId/?v guard`
 
@@ -613,11 +615,38 @@ This technical report documents the concrete, code-verified root causes behind e
 
 ---
 
+### Check `#104` — `rigorous-z-104-skew-fuzz-sse` (Pre-`10.0.10` Extension: Deployment Skew, Malformed Flight/Multipart Fuzzing & SSE Abort Hygiene)
+
+- **Observed Failure Output:**
+  `Malformed fuzz (truncated-json) expected 4xx, got HTTP 500 (body: 0:{"a":"$@1","q":"","i":false,"b":"5NiznMAMhtdbhRtCBt0p7"}\n1:E{"digest":"3985984704"}\n)`
+- **Root Cause ID:** `RC-10`
+- **Relevant Fixtures & Verification Code:**
+  - `apps/next/src/app/rigorous/z/skew-fuzz/actions.ts` (`z104ValidPingAction`)
+  - `apps/next/src/app/rigorous/z/skew-fuzz/page.tsx` & `skew-client.tsx`
+  - `apps/next/src/app/api/z104-sse/route.ts`
+  - `node_modules/next/dist/server/app-render/action-handler.js` (`handleAction()`, lines `675–688`, `772–775`, `908–938`)
+  - `scripts/verify.mjs` (Check `#104`)
+- **Complete Sub-Case Diagnostic Breakdown on Next.js `16.4.6`:**
+  1. **Deployment Skew (`stale-next-action`) — PASS:** Sending a `POST` with a fabricated stale `next-action: 00deadbeef...` header hits `getActionModIdOrError()` → `handleUnrecognizedAction()` and cleanly returns **`HTTP 409 Conflict`** (`"Server Action unavailable."`, `0` stack leak, state untouched).
+  2. **SSE Streaming TTFC & Abort Cleanup (`/api/z104-sse`) — PASS:** Under `Accept-Encoding: gzip, br`, Next.js streams `text/event-stream` unbuffered (`content-encoding: none`, `TTFC = 24 ms < 500 ms`), and destroying the client socket after `tick: 2` cleanly triggers both `request.signal.aborted === true` and `ReadableStream.cancel() === true`, halting at `ticks === 2` with `0` leaked server timers.
+  3. **Malformed Flight / JSON / Multipart Fuzzing (`5` hostile same-origin `POST`s with a valid `next-action` header) — FAIL (`5/5`):**
+     - `truncated-json` (`application/json`, `'{"id":"x","args":[{"broken":'`): **HTTP `500`** (`1:E{"digest":"3985984704"}`) — identical **HTTP `500`** when sent with Next.js's native `text/plain;charset=UTF-8` (`'[{"broken":'`)!
+     - `corrupt-multipart` (`multipart/form-data; boundary=----Z104BrokenBoundary`, `'--not-a-valid-boundary\r\n'`): **HTTP `500`** (`1:E{"digest":"201803827"}`).
+     - `binary-octet` (`application/octet-stream`, `Uint8Array([0xff, 0x00, 0xfe, 0x01, 0x80])`): **HTTP `500`** (`1:E{"digest":"4158991680"}`).
+     - `empty-body` (`application/json` *and* `text/plain;charset=UTF-8`, `""`): **HTTP `500`** (`1:E{"digest":"3985984704"}`).
+     - `deep-json` (`"[".repeat(200) + "]".repeat(200)`): **HTTP `200`** — because Next.js accepts a bare JSON array as the action argument tuple without enforcing a nesting depth cap or RPC envelope schema, the fuzzed 200-level array actually executes `z104ValidPingAction` and mutates server state (`count: 1 → 2`).
+- **Source-Verified Root Cause (`node_modules/next/dist/server/app-render/action-handler.js`):**
+  - Inside `handleAction()`, `decodeReplyFromBusboy()` / `pipeline(body, sizeLimitTransform, busboy)` (lines `675–688`) rethrows busboy framing errors, and `decodeReply(actionData, ...)` (line `772`) is not wrapped in a client-parse `try/catch` at all.
+  - Every parse/framing error bubbles into the outer `catch` block (lines `908–938`) — the **exact same catch-all block** (even carrying Next.js's own `// TODO: consider checking if the error is an ApiError and change status code so that we can respond with a 413` comment!) that unconditionally assigns `res.statusCode = 500; metadata.statusCode = 500;` for all `isFetchAction` errors instead of mapping malformed client request bodies to HTTP `400 Bad Request` (and oversized bodies to `413 Payload Too Large`).
+- **Contrast with Dinou:** Dinou returns controlled `400 Bad Request` with zero stack-trace leakage on both stale Action IDs (`removed-module=400`, `removed-export=400`) and all `5/5` malformed fuzz payloads (`truncated-json=400`, `corrupt-multipart=400`, `binary-octet=400`, `deep-json=400`, `empty-body=400`), keeps keep-alive sockets healthy, and streams SSE at `TTFC = 2 ms` with immediate `request.signal` + `cancel()` cleanup (`ticks = 2`).
+
+---
+
 ## Consolidated Catalog of Unique Root Causes (`RC-01` – `RC-15`)
 
-Although Next.js `16.4.6` fails **`34` deterministic checks** (`29` `1:1 Parity` + `5` `Dinou-Core`), every failure traces back to just **`15` distinct, singular underlying causes** (`12` architectural/protocol/runtime causes explaining all `29` `1:1 Parity` failures, plus `3` out-of-core infrastructure causes explaining all `5` `Dinou-Core` checks and Surfaces C/D of `#84`).
+Although Next.js `16.4.6` fails **`35` deterministic checks** (`30` `1:1 Parity` + `5` `Dinou-Core`), every failure traces back to the same **`15` distinct, singular underlying causes** (`12` architectural/protocol/runtime causes explaining all `30` `1:1 Parity` failures, plus `3` out-of-core infrastructure causes explaining all `5` `Dinou-Core` checks and Surfaces C/D of `#84`).
 
-In fact, **a single architectural limitation (`RC-01`: route-wide `router.refresh()` with no page-only or slot-only refresh endpoint)** accounts for **`12` of the `34` total failures (`35.3%` overall; `41.4%` of all `1:1 Parity` failures)**, and together with its client slot-registry counterpart (`RC-02`), explains **`15` of the `29` `1:1 Parity` failures (`51.7%`)**.
+In fact, **a single architectural limitation (`RC-01`: route-wide `router.refresh()` with no page-only or slot-only refresh endpoint)** accounts for **`12` of the `35` total failures (`34.3%` overall; `40.0%` of all `1:1 Parity` failures)**, and together with its client slot-registry counterpart (`RC-02`), explains **`15` of the `30` `1:1 Parity` failures (`50.0%`)**.
 
 ### Quick-Reference Rollup Table
 
@@ -632,13 +661,13 @@ In fact, **a single architectural limitation (`RC-01`: route-wide `router.refres
 | **`RC-07`** | `1:1 Parity` | Runtime `params` remain percent-encoded (`caf%C3%A9`), causing content & cache-tag drift | **1** | **Primary (1):** `#88` |
 | **`RC-08`** | `1:1 Parity` | Nested `not-found.tsx` ignored on unmatched URLs + Client-only `error.tsx` (no server slots / duplicate `<title>`) | **1** | **Primary (1):** `#90` · **Secondary (1):** `#100` |
 | **`RC-09`** | `1:1 Parity` | Standalone Server Action CSRF bypasses (`X-Forwarded-Host` spoof, missing-`Origin` `Sec-Fetch-Site`) & Open Redirects (`//`, `/\`) | **1** | **Primary (1):** `#91` |
-| **`RC-10`** | `1:1 Parity` | HTTP protocol defects (`Vary` header clobbering; HTTP `500` on `>1 MB` body, `Range: 416`, and `OPTIONS` static file) | **2** | **Primary (2):** `#89`, `#100` · **Secondary (1):** `#91` |
+| **`RC-10`** | `1:1 Parity` | HTTP protocol & action-error status defects (`Vary` clobber; `handleAction()` `500` catch-all on malformed JSON/Flight/multipart & `>1 MB` bodies; `500` on `Range: 416` & `OPTIONS` static file) | **3** | **Primary (3):** `#89`, `#100`, `#104` · **Secondary (1):** `#91` |
 | **`RC-11`** | `1:1 Parity` | Client Component Pass B SSR executes against live Node `process.env` (leaks private secrets + React `#418`) | **1** | **Primary (1):** `#94` |
 | **`RC-12`** | `1:1 Parity` | Missing deferred `#hash` scroll observer for async `<Suspense>` + hard MPA reload on mid-SPA `503` | **1** | **Primary (1):** `#95` |
 | **`RC-13`** | `Dinou-Core` | No built-in distributed KV/Redis adapters, timeout guards, or standalone out-of-band worker revalidation in core | **3** | **Primary (3):** `#63`, `#68`, `#98` · **Secondary (1):** `#84` *(Surfaces C & D)* |
 | **`RC-14`** | `Dinou-Core` | `output: "export"` mutually exclusive with `cacheComponents`/PPR, `proxy.ts`, and Server Actions | **1** | **Primary (1):** `#74` |
 | **`RC-15`** | `Dinou-Core` | No built-in standalone single-file binary compilation (`Node`/`Bun`/`Deno` compile with embedded 3D Cube assets) | **1** | **Primary (1):** `#78` |
-| **Total** | — | **`15` unique root causes (`12` `1:1 Parity` + `3` `Dinou-Core`)** | **34** | **100% of all `34` deterministic failing checks covered** |
+| **Total** | — | **`15` unique root causes (`12` `1:1 Parity` + `3` `Dinou-Core`)** | **35** | **100% of all `35` deterministic failing checks covered** |
 
 ---
 
@@ -709,19 +738,22 @@ In fact, **a single architectural limitation (`RC-01`: route-wide `router.refres
 
 ---
 
-### Group D — Standalone HTTP Protocol, Security & SSR Secret Isolation (`4` primary checks)
+### Group D — Standalone HTTP Protocol, Security & SSR Secret Isolation (`5` primary checks)
 
 #### `RC-09` — Standalone Server Action CSRF Bypasses & Unsanitized Open Redirects
 - **Root Cause:** In default standalone `next start` deployments, Next.js blindly trusts client-supplied `X-Forwarded-Host` during Server Action Origin checks, permits `Sec-Fetch-Site: cross-site` Server Action `POST`s when `Origin` is omitted (executing mutations with `200 OK`), and does not sanitize protocol-relative (`//evil.invalid`) or backslash (`/\evil.invalid`) payloads passed to `redirect()`.
 - **Affected Checks (`1` primary):** **`#91`**
 - **Dinou Design:** Ignores `X-Forwarded-Host` unless `security.trustProxy: true` is opted in, enforces Fetch Metadata (`Sec-Fetch-Site: cross-site`) rejection even without `Origin`, and normalizes `//`, `/\`, and `javascript:` redirects safely to `/`.
 
-#### `RC-10` — HTTP Protocol Compliance Defects (`Vary` Clobbering & `500` Crashes on `>1 MB` Body, `Range: 416`, `OPTIONS` Static Files)
-- **Root Cause:** Next.js's built-in HTTP server unconditionally overwrites custom `Vary` headers (e.g., `Vary: Accept-Language` from `proxy.ts`) with its internal RSC negotiation header list, returns HTTP `500` instead of RFC 9110 `413 Payload Too Large` on oversized Server Action payloads, and crashes with HTTP `500` on `public/` static files when given an unsatisfiable `Range` header (expected `416`) or an `OPTIONS` request.
-- **Affected Checks (`2` primary, `1` secondary):**
-  - **Primary:** **`#89`** *(`Vary` clobber)*, **`#100`** *(`OPTIONS` static file `500`)*
+#### `RC-10` — HTTP Protocol & Action Error-Status Defects (`Vary` Clobbering & `500` Crashes on Malformed Action Bodies, `>1 MB` Body, `Range: 416`, `OPTIONS` Static Files)
+- **Root Cause:** Next.js's built-in HTTP server and `handleAction()` (`node_modules/next/dist/server/app-render/action-handler.js`, lines `675–688`, `772–775`, `908–938`) exhibit four closely related HTTP status/header protocol defects:
+  1. Unconditionally overwrites custom `Vary` headers (e.g., `Vary: Accept-Language` from `proxy.ts`) with its internal RSC negotiation header list.
+  2. Catch-all `if (isFetchAction) { res.statusCode = 500; }` maps client-side Server Action framing/parse errors (`decodeReply()` / `decodeReplyFromBusboy()` failures on truncated JSON/Flight, corrupt `multipart/form-data`, binary octet streams, empty bodies) AND oversized `>1 MB` `ApiError(413)` payloads to **HTTP `500 Internal Server Error`** instead of RFC 9110 `400 Bad Request` / `413 Payload Too Large` (and accepts deeply nested bare JSON arrays as `200 OK` action invocations).
+  3. Crashes with HTTP `500` on `public/` static files when given an unsatisfiable `Range` header (expected `416`) or an `OPTIONS` request.
+- **Affected Checks (`3` primary, `1` secondary):**
+  - **Primary:** **`#89`** *(`Vary` clobber)*, **`#100`** *(`OPTIONS` static file `500`)*, **`#104`** *(malformed Server Action fuzzing `500` & `deep-json` `200` execution)*
   - **Secondary:** **`#91`** *(`>1 MB` body `500` & unsatisfiable `Range` `500`)*
-- **Dinou Design:** Preserves/merges custom `Vary` headers, returns RFC `413` with `Connection: close` (RFC 9112 §9.6) on oversized bodies, returns RFC `206` / `416` on byte-range requests, and handles `OPTIONS` without `500` crashes.
+- **Dinou Design:** Preserves/merges custom `Vary` headers, maps malformed JSON/multipart/codec Server Function requests cleanly to `400 Bad Request` and oversized bodies to RFC `413` with `Connection: close` (RFC 9112 §9.6), returns RFC `206` / `416` on byte-range requests, and handles `OPTIONS` without `500` crashes.
 
 #### `RC-11` — Client Component Pass B SSR Evaluates Against Live Node `process.env`
 - **Root Cause:** During SSR of `"use client"` components, Next.js runs them directly against Node.js's live `process.env` rather than a public-only compile-time object. Any direct, destructured, bracket, or aliased non-`NEXT_PUBLIC_*` lookup leaks live server secrets directly into initial SSR HTML and causes React `#418` hydration mismatches when the browser evaluates `undefined`.

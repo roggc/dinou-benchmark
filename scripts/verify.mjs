@@ -11519,6 +11519,226 @@ for (const fw of frameworks) {
         }
       })
     );
+
+    // Check 104: Deployment Skew (Stale Action IDs), Malformed Flight/Multipart Fuzzing & Streaming SSE Abort Hygiene
+    checks.push(
+      await check("rigorous-z-104-skew-fuzz-sse: stale Server Action ID skew, malformed JSON/multipart fuzzing (4xx + keep-alive) & SSE TTFC + request.signal/cancel abort cleanup", async () => {
+        const hasStackLeak = (body) =>
+          /\bat\s+\S+\s*\(|node_modules[/\\]|\.mjs:\d+|\.tsx:\d+/i.test(body || "");
+
+        const ctx = await browser.newContext();
+        const page = await ctx.newPage();
+        const guards = attachStrictPageGuards(page);
+        try {
+          await page.goto(`${base}/rigorous/z/skew-fuzz`, { waitUntil: "networkidle" });
+          await page.waitForFunction(() => Boolean(window.__BENCH_RIGOROUS__));
+          await page.evaluate(() => window.__BENCH_RIGOROUS__.resetState());
+
+          // 1. Capture valid Server Action POST wire format & verify baseline 0 -> 1
+          let capturedAction = null;
+          const onActionReq = (req) => {
+            if (req.method() !== "POST") return;
+            const u = req.url();
+            const hdrs = req.headers();
+            if (u.includes("/____server_function____") || hdrs["next-action"]) {
+              capturedAction = { url: u, headers: { ...hdrs }, body: req.postData() ?? "" };
+            }
+          };
+          page.on("request", onActionReq);
+          await page.click("#btn-z104-ping");
+          await waitForText(page, "#z104-ping-count", "1");
+          page.off("request", onActionReq);
+          assert(capturedAction, "Failed to capture baseline Z104 Server Action POST");
+
+          const baseActionHeaders = {};
+          for (const [k, v] of Object.entries(capturedAction.headers)) {
+            const lk = k.toLowerCase();
+            if (lk === "content-length" || lk === "host" || lk === "connection" || lk === "content-type") continue;
+            baseActionHeaders[k] = v;
+          }
+
+          // 2. Deployment Skew: stale / removed Server Action IDs must return controlled 4xx (not 200 or 500) with 0 stack leak
+          const skewPayloads = fw.id.startsWith("dinou")
+            ? [
+                {
+                  label: "removed-module",
+                  headers: { ...baseActionHeaders, "content-type": "application/json" },
+                  body: JSON.stringify({
+                    id: "file:///src/rigorous/z/skew-fuzz/deleted-v1.ts#oldAction",
+                    args: ["skew"],
+                  }),
+                },
+                {
+                  label: "removed-export",
+                  headers: { ...baseActionHeaders, "content-type": "application/json" },
+                  body: JSON.stringify({
+                    id: "file:///src/rigorous/z/skew-fuzz/actions.ts#deletedV1Export",
+                    args: ["skew"],
+                  }),
+                },
+              ]
+            : [
+                {
+                  label: "stale-next-action",
+                  headers: {
+                    ...baseActionHeaders,
+                    "content-type": "text/plain;charset=UTF-8",
+                    "next-action": "00deadbeef112233445566778899aabbccddeeff00",
+                  },
+                  body: '["skew"]',
+                },
+              ];
+
+          const skewStatuses = [];
+          for (const sp of skewPayloads) {
+            const res = await fetch(capturedAction.url, {
+              method: "POST",
+              headers: sp.headers,
+              body: sp.body,
+              signal: AbortSignal.timeout(3000),
+            });
+            const text = await res.text();
+            skewStatuses.push(`${sp.label}=${res.status}`);
+            assert(
+              res.status >= 400 && res.status < 500,
+              `Deployment skew (${sp.label}) expected 4xx, got HTTP ${res.status} (body: ${text.slice(0, 180)})`
+            );
+            assert(!hasStackLeak(text), `Deployment skew (${sp.label}) leaked stack trace: ${text.slice(0, 200)}`);
+          }
+
+          const stateAfterSkew = await page.evaluate(() => window.__BENCH_RIGOROUS__.getState());
+          assert(stateAfterSkew.z104PingCount === 1, `Skew probe mutated state (got ${stateAfterSkew.z104PingCount})`);
+          await page.click("#btn-z104-ping");
+          await waitForText(page, "#z104-ping-count", "2");
+
+          // 3. Malformed Flight / JSON / Multipart fuzzing (5 hostile same-origin POSTs -> controlled 4xx, 0 stack leak, healthy keep-alive)
+          const fuzzCases = [
+            {
+              label: "truncated-json",
+              headers: { ...baseActionHeaders, "content-type": "application/json" },
+              body: '{"id":"x","args":[{"broken":',
+            },
+            {
+              label: "corrupt-multipart",
+              headers: {
+                ...baseActionHeaders,
+                "content-type": "multipart/form-data; boundary=----Z104BrokenBoundary",
+              },
+              body: "--not-a-valid-boundary\r\n",
+            },
+            {
+              label: "binary-octet",
+              headers: { ...baseActionHeaders, "content-type": "application/octet-stream" },
+              body: new Uint8Array([0xff, 0x00, 0xfe, 0x01, 0x80]),
+            },
+            {
+              label: "deep-json",
+              headers: { ...baseActionHeaders, "content-type": "application/json" },
+              body: "[".repeat(200) + "]".repeat(200),
+            },
+            {
+              label: "empty-body",
+              headers: { ...baseActionHeaders, "content-type": "application/json" },
+              body: "",
+            },
+          ];
+
+          const fuzzStatuses = [];
+          for (const fc of fuzzCases) {
+            const res = await fetch(capturedAction.url, {
+              method: "POST",
+              headers: fc.headers,
+              body: fc.body,
+              signal: AbortSignal.timeout(3000),
+            });
+            const text = await res.text();
+            fuzzStatuses.push(`${fc.label}=${res.status}`);
+            assert(
+              res.status >= 400 && res.status < 500,
+              `Malformed fuzz (${fc.label}) expected 4xx, got HTTP ${res.status} (body: ${text.slice(0, 180)})`
+            );
+            assert(!hasStackLeak(text), `Malformed fuzz (${fc.label}) leaked stack trace: ${text.slice(0, 200)}`);
+          }
+
+          // Verify keep-alive pool & live Server Action remain healthy right after fuzz storm
+          for (let i = 0; i < 2; i += 1) {
+            const probe = await fetch(`${base}/rigorous/z/skew-fuzz`, { signal: AbortSignal.timeout(2000) });
+            assert(probe.status === 200, `Follow-up keep-alive GET #${i + 1} failed (${probe.status})`);
+            await probe.text();
+          }
+          await page.click("#btn-z104-ping");
+          await waitForText(page, "#z104-ping-count", "3");
+
+          // 4. Streaming API / SSE TTFC (no compression buffering) + Client Disconnect Cleanup (cancel() & request.signal)
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              z104SseTicksProduced: 0,
+              z104SseCancelCalled: false,
+              z104SseSignalAborted: false,
+            });
+          });
+
+          const sseAc = new AbortController();
+          const tStart = performance.now();
+          let ttfcMs = -1;
+          let sseBuf = "";
+          try {
+            const sseRes = await fetch(`${base}/api/z104-sse`, {
+              headers: { "Accept-Encoding": "gzip, br" },
+              signal: sseAc.signal,
+            });
+            assert(sseRes.status === 200, `SSE /api/z104-sse expected 200, got ${sseRes.status}`);
+            const ct = (sseRes.headers.get("content-type") || "").toLowerCase();
+            assert(ct.includes("text/event-stream"), `SSE expected text/event-stream, got "${ct}"`);
+
+            const reader = sseRes.body.getReader();
+            const decoder = new TextDecoder();
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              sseBuf += decoder.decode(value, { stream: true });
+              if (ttfcMs < 0 && sseBuf.includes('"tick":1')) {
+                ttfcMs = performance.now() - tStart;
+              }
+              if (sseBuf.includes('"tick":2')) {
+                sseAc.abort();
+                await reader.cancel().catch(() => {});
+                break;
+              }
+            }
+          } catch (err) {
+            if (err?.name !== "AbortError") throw err;
+          }
+
+          assert(ttfcMs >= 0 && ttfcMs < 500, `SSE TTFC expected <500ms (no buffering), got ${Math.round(ttfcMs)}ms`);
+
+          await delayMs(350);
+          const sseState1 = await page.evaluate(() => window.__BENCH_RIGOROUS__.getState());
+          assert(
+            sseState1.z104SseSignalAborted === true,
+            `SSE client disconnect did NOT trigger request.signal abort (signalAborted=${sseState1.z104SseSignalAborted}, cancelCalled=${sseState1.z104SseCancelCalled}, ticks=${sseState1.z104SseTicksProduced})`
+          );
+          assert(
+            sseState1.z104SseCancelCalled === true,
+            `SSE client disconnect did NOT trigger ReadableStream.cancel() (cancelCalled=${sseState1.z104SseCancelCalled}, signalAborted=${sseState1.z104SseSignalAborted}, ticks=${sseState1.z104SseTicksProduced})`
+          );
+
+          const ticksAfterAbort = sseState1.z104SseTicksProduced;
+          await delayMs(350);
+          const sseState2 = await page.evaluate(() => window.__BENCH_RIGOROUS__.getState());
+          assert(
+            sseState2.z104SseTicksProduced === ticksAfterAbort && ticksAfterAbort < 15,
+            `SSE producer timer leaked after client disconnect (ticks went ${ticksAfterAbort} -> ${sseState2.z104SseTicksProduced})`
+          );
+
+          guards.assertClean("z104-skew-fuzz-sse");
+          await page.evaluate(() => window.__BENCH_RIGOROUS__.resetState());
+          return `skew (${skewStatuses.join(", ")}) + 5x fuzz (${fuzzStatuses.join(", ")}) + SSE TTFC=${Math.round(ttfcMs)}ms & abort cleanup (signal=true, cancel=true, ticks=${ticksAfterAbort}) OK`;
+        } finally {
+          await ctx.close();
+        }
+      })
+    );
     } finally {
       await browser.close();
     }
