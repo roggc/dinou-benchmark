@@ -1911,6 +1911,22 @@ export async function getZ96CompilerSlotState() {
   return { z96CompilerSlotSeq: getRigorousState().z96CompilerSlotSeq };
 }
 
+// #97: Memory/LRU soak parameterized slot
+export async function getZ97SoakSlotState(id: string) {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag(`z97-soak-tag-${id}`, `slot:z97-soak-slot-${id}`);
+  return { id };
+}
+
+// #99: Ops SIGTERM & compression streaming PPR shell
+export async function getZ99OpsShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("z99-ops-shell", "page:/rigorous/z/ops-stream");
+  return { marker: "Z99_PPR_SHELL_START", pad: "Z99_PAD_CHUNK_".repeat(320) };
+}
+
 export async function warmNextUseCacheBaseline() {
   await Promise.all([
     getHsL1LayoutState(),
@@ -2145,10 +2161,11 @@ export async function warmNextUseCacheBaseline() {
     getCubeErRcShellState(),
     getCubeErRcPureShellState(),
     getCubeErRcSlotState(),
-    // Series Z Tanda Z-A & Z-B 3600s baselines
+    // Series Z Tanda Z-A, Z-B & Z-C 3600s baselines
     getZ91ErrPprShellState(),
     getZ93PprShellState(),
     getZ93SharedCatalogState(),
     getZ96CompilerSlotState(),
+    getZ99OpsShellState(),
   ]);
 }

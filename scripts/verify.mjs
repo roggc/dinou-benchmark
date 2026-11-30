@@ -12,13 +12,16 @@
  * When --checks or --filter is passed, only matching checks run and
  * results/verify.json is NOT overwritten (protecting full-suite reports).
  */
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { cp, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import http from "node:http";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import zlib from "node:zlib";
 import { chromium } from "playwright";
 import { ROOT, setup, frameworks as allFrameworks, selectedFrameworks } from "./config.mjs";
 import { runCommand, startServer, timedFetch, writeJson, readJson, round } from "./lib.mjs";
@@ -10447,6 +10450,620 @@ for (const fw of frameworks) {
         } finally {
           await page.close();
         }
+      })
+    );
+
+    // Check 97 (Series Z Tanda Z-C — #Z1 bounded): Server & Client Memory Bounds / LRU Soak
+    checks.push(
+      await check("rigorous-z-97-memory-lru-soak: 300-route+100-404 server soak + 75-route SPA soak verifying LRU bounds & clean evicted revisit", async () => {
+        // 1. Bounded server soak: 300 unique parameterized [id] SSR requests + 100 unique 404 probes
+        const BATCH = 15;
+        for (let start = 1; start <= 300; start += BATCH) {
+          const jobs = [];
+          for (let i = start; i < start + BATCH && i <= 300; i += 1) {
+            jobs.push(
+              (async () => {
+                const res = await fetch(`${base}/rigorous/z/soak/srv-${i}`);
+                const body = await res.text();
+                assert(res.status === 200, `soak srv-${i} status=${res.status}`);
+                assert(
+                  body.includes(`SOAK:srv-${i}`) && body.includes(`SLOT:srv-${i}`),
+                  `soak srv-${i} missing expected markers`
+                );
+              })()
+            );
+          }
+          await Promise.all(jobs);
+        }
+        for (let start = 1; start <= 100; start += 20) {
+          const jobs = [];
+          for (let i = start; i < start + 20 && i <= 100; i += 1) {
+            jobs.push(
+              (async () => {
+                const res = await fetch(`${base}/rigorous/z/soak/nonexistent-scan-${i}/bad`);
+                assert(res.status === 404, `soak 404 probe ${i} expected 404, got ${res.status}`);
+              })()
+            );
+          }
+          await Promise.all(jobs);
+        }
+
+        // Dinou server-side Map LRU verification (slotRegistry <= 1000, recentFreshSlotRenders <= 256, slotRenderGenerations <= 2000)
+        if (fw.id.startsWith("dinou")) {
+          const dinouCoreDir = resolveDinouCoreDir(fw.dir);
+          const cacheSlotUrl = pathToFileURL(path.join(dinouCoreDir, "cache-slot.js")).href;
+          const cacheSlotMod = await import(cacheSlotUrl);
+          if (typeof cacheSlotMod.registerSlot === "function" && cacheSlotMod.slotRegistry instanceof Map) {
+            for (let i = 0; i < 1250; i += 1) {
+              cacheSlotMod.registerSlot(`z97-unit-slot-${i}`, () => null, `/rigorous/z/soak/u-${i}`, {
+                revalidate: 3600,
+              });
+            }
+            assert(
+              cacheSlotMod.slotRegistry.size <= 1000,
+              `Dinou server slotRegistry exceeded LRU bound (1000): size=${cacheSlotMod.slotRegistry.size}`
+            );
+          }
+        }
+
+        // 2. Browser SPA soak: 75 unique /rigorous/z/soak/[id] soft navigations in one tab
+        const page = await browser.newPage();
+        const guards = attachStrictPageGuards(page);
+        try {
+          await page.goto(`${base}/rigorous/z/soak/1`, { waitUntil: "networkidle" });
+          await waitForText(page, "#z97-soak-id", "SOAK:1");
+          await waitForText(page, "#z97-soak-slot", "SLOT:1");
+
+          for (let id = 2; id <= 75; id += 1) {
+            await page.click("#link-z97-next");
+            await waitForText(page, "#z97-soak-id", `SOAK:${id}`);
+            if (id % 10 === 0) {
+              await page.click("#btn-z97-refresh-slot");
+              await delayMs(40);
+            }
+          }
+
+          let clientCacheReport = "75 SPA routes OK";
+          if (fw.id.startsWith("dinou")) {
+            const sizes = await page.evaluate(() => ({
+              pageCache: window.__DINOU_PAGE_CACHE__?.size ?? -1,
+              layoutCache: window.__DINOU_LAYOUT_CACHE__?.size ?? -1,
+              scrollCache: window.__DINOU_SCROLL_CACHE__?.size ?? -1,
+              knownSlots: window.__DINOU_KNOWN_CLIENT_SLOTS__?.size ?? -1,
+              slotOverrides: window.__DINOU_SLOT_OVERRIDE_CACHE__?.size ?? -1,
+            }));
+            assert(sizes.pageCache >= 0 && sizes.pageCache <= 50, `Dinou pageCache exceeded 50: ${JSON.stringify(sizes)}`);
+            assert(sizes.layoutCache >= 0 && sizes.layoutCache <= 50, `Dinou layoutCache exceeded 50: ${JSON.stringify(sizes)}`);
+            assert(sizes.scrollCache >= 0 && sizes.scrollCache <= 100, `Dinou scrollCache exceeded 100: ${JSON.stringify(sizes)}`);
+            assert(sizes.knownSlots >= 0 && sizes.knownSlots <= 50, `Dinou knownClientSlots exceeded 50: ${JSON.stringify(sizes)}`);
+            assert(sizes.slotOverrides >= 0 && sizes.slotOverrides <= 50, `Dinou slotOverrideCache exceeded 50: ${JSON.stringify(sizes)}`);
+            clientCacheReport = `LRU sizes OK (page=${sizes.pageCache}<=50, layout=${sizes.layoutCache}<=50, scroll=${sizes.scrollCache}<=100, knownSlots=${sizes.knownSlots}<=50, overrides=${sizes.slotOverrides}<=50)`;
+          }
+
+          // Back twice (75 -> 74 -> 73) and soft-nav back to evicted route /soak/1 -> cleanly re-fetches
+          await page.goBack();
+          await waitForText(page, "#z97-soak-id", "SOAK:74");
+          await page.goBack();
+          await waitForText(page, "#z97-soak-id", "SOAK:73");
+          await page.click("#link-z97-first");
+          await waitForText(page, "#z97-soak-id", "SOAK:1");
+          await waitForText(page, "#z97-soak-slot", "SLOT:1");
+
+          guards.assertClean("z-97-memory-lru-soak");
+          return `300 SSR + 100 404 server soak + 75-route SPA soak + Back + evicted revisit OK (${clientCacheReport})`;
+        } finally {
+          await page.close();
+        }
+      })
+    );
+
+    // Check 98 (Series Z Tanda Z-C — #Z8 Dinou-Core): Remote Storage Outage, Timeout & Fault-Tolerance Resilience
+    checks.push(
+      await check("rigorous-z-98-storage-fault-tolerance: RedisStorage, CloudflareKVStorage & DenoKVStorage timeout guards, ECONNREFUSED live SSR fallback & flap recovery", async () => {
+        if (!fw.id.startsWith("dinou")) {
+          assert(
+            false,
+            "built-in distributed storage adapters with per-operation timeout guards (RedisStorage, CloudflareKVStorage, DenoKVStorage) are not included in Next.js core — requires custom cacheHandlers"
+          );
+        }
+
+        const dinouCoreDir = resolveDinouCoreDir(fw.dir);
+        const storageUrl = pathToFileURL(path.join(dinouCoreDir, "storage-adapter.js")).href;
+        const serverBundleUrl = pathToFileURL(path.join(cwd, ".dinou", "node", "server.mjs")).href;
+
+        const faultScript = `
+          import {
+            RedisStorage,
+            CloudflareKVStorage,
+            DenoKVStorage,
+            setStorageAdapter,
+          } from ${JSON.stringify(storageUrl)};
+
+          let unhandled = [];
+          process.on("unhandledRejection", (r) => unhandled.push(String(r)));
+          process.on("uncaughtException", (e) => unhandled.push(String(e)));
+
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const stall = () => sleep(5000);
+          const hardErr = () => Promise.reject(Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:6379"), { code: "ECONNREFUSED" }));
+
+          // 1. Bounded latency under 5000ms stalled remote sockets (configured timeoutMs=120)
+          const stalledAdapters = [
+            ["RedisStorage", new RedisStorage({ get: stall, set: stall, del: stall, exists: stall, keys: stall }, { prefix: "z98:", timeoutMs: 120, hydrateFromDisk: false })],
+            ["CloudflareKVStorage", new CloudflareKVStorage({ get: stall, getWithMetadata: stall, put: stall, delete: stall, list: stall }, { timeoutMs: 120, hydrateFromDisk: false })],
+            ["DenoKVStorage", new DenoKVStorage({ get: stall, set: stall, delete: stall, list: () => ({ [Symbol.asyncIterator]: () => ({ next: stall }) }), atomic: () => ({ set() { return this; }, delete() { return this; }, commit: stall }) }, { timeoutMs: 120, hydrateFromDisk: false })],
+          ];
+
+          for (const [name, adapter] of stalledAdapters) {
+            const t0 = Date.now();
+            const v = await adapter.get("rigorous/z/soak/stalled/index.html").catch(() => null);
+            const h = await adapter.has("rigorous/z/soak/stalled/index.html").catch(() => false);
+            await adapter.set("rigorous/z/soak/stalled/index.html", "<html>hi</html>").catch(() => {});
+            const elapsed = Date.now() - t0;
+            if (elapsed > 1500) {
+              throw new Error(name + " stalled beyond bounded timeout: elapsed=" + elapsed + "ms");
+            }
+            if (v !== null && v !== undefined) {
+              throw new Error(name + " stalled get returned unexpected value: " + JSON.stringify(v));
+            }
+            if (h !== false) {
+              throw new Error(name + " stalled has returned true");
+            }
+          }
+
+          // 2. Intermittent flap (hard ECONNREFUSED -> healthy recovery) without poisoning _deletedKeys / tags
+          const makeFlappyRedis = () => {
+            const store = new Map();
+            let fail = true;
+            const client = {
+              async get(k) { if (fail) return hardErr(); return store.has(k) ? store.get(k) : null; },
+              async set(k, v) { if (fail) return hardErr(); store.set(k, String(v)); return "OK"; },
+              async del(k) { if (fail) return hardErr(); return store.delete(k) ? 1 : 0; },
+              async exists(k) { if (fail) return hardErr(); return store.has(k) ? 1 : 0; },
+              async keys(pat) {
+                if (fail) return hardErr();
+                const pfx = pat.endsWith("*") ? pat.slice(0, -1) : pat;
+                return Array.from(store.keys()).filter((k) => k.startsWith(pfx));
+              },
+            };
+            return { adapter: new RedisStorage(client, { prefix: "z98flap:", timeoutMs: 200, hydrateFromDisk: false }), setFail: (b) => { fail = b; } };
+          };
+
+          const makeFlappyCf = () => {
+            const store = new Map();
+            let fail = true;
+            const kv = {
+              async get(k) { if (fail) return hardErr(); return store.has(k) ? store.get(k).value : null; },
+              async getWithMetadata(k) { if (fail) return hardErr(); const e = store.get(k); return e ? { value: e.value, metadata: e.metadata } : { value: null, metadata: null }; },
+              async put(k, v, o) { if (fail) return hardErr(); store.set(k, { value: v, metadata: o?.metadata ?? null }); },
+              async delete(k) { if (fail) return hardErr(); store.delete(k); },
+              async list(o = {}) {
+                if (fail) return hardErr();
+                const pfx = o?.prefix || "";
+                return { keys: Array.from(store.entries()).filter(([k]) => !pfx || k.startsWith(pfx)).map(([name, e]) => ({ name, metadata: e.metadata })), list_complete: true };
+              },
+            };
+            return { adapter: new CloudflareKVStorage(kv, { timeoutMs: 200, hydrateFromDisk: false }), setFail: (b) => { fail = b; } };
+          };
+
+          for (const [name, factory] of [["RedisFlap", makeFlappyRedis], ["CloudflareFlap", makeFlappyCf]]) {
+            const { adapter, setFail } = factory();
+            // Faulty phase
+            await adapter.set("z98/page/index.html", "bad").catch(() => {});
+            await adapter.delete("z98/page/index.html").catch(() => {});
+            await adapter.get("z98/page/index.html").catch(() => null);
+            // Recovery phase
+            setFail(false);
+            await adapter.set("z98/page/index.html", "<html>recovered-ok</html>");
+            const got = await adapter.get("z98/page/index.html");
+            if (!got || !String(got.content ?? got).includes("recovered-ok")) {
+              throw new Error(name + " failed clean recovery after outage: got=" + JSON.stringify(got));
+            }
+            await adapter.delete("z98/page/index.html");
+            const afterDel = await adapter.get("z98/page/index.html");
+            if (afterDel !== null && afterDel !== undefined) {
+              throw new Error(name + " delete failed after recovery: got=" + JSON.stringify(afterDel));
+            }
+          }
+
+          // 3. Live Dinou SSR + /____rsc_page____ degradation to 200 OK while active storage throws ECONNREFUSED
+          const serverMod = await import(${JSON.stringify(serverBundleUrl)});
+          const brokenRedis = new RedisStorage(
+            { get: hardErr, set: hardErr, del: hardErr, exists: hardErr, keys: hardErr },
+            { prefix: "z98live:", timeoutMs: 150, hydrateFromDisk: false }
+          );
+          setStorageAdapter(brokenRedis);
+
+          const liveSsrRes = await serverMod.fetch(new Request("http://127.0.0.1:3198/rigorous/z/soak/outage-1"));
+          const liveSsrBody = await liveSsrRes.text();
+          if (liveSsrRes.status !== 200 || !liveSsrBody.includes("SOAK:outage-1")) {
+            throw new Error("Live SSR under ECONNREFUSED failed: status=" + liveSsrRes.status);
+          }
+          const livePprRes = await serverMod.fetch(new Request("http://127.0.0.1:3198/rigorous/z/ops-stream"));
+          const livePprBody = await livePprRes.text();
+          if (livePprRes.status !== 200 || !livePprBody.includes("Z99_SLOW_HOLE_DONE")) {
+            throw new Error("Live PPR under ECONNREFUSED failed: status=" + livePprRes.status);
+          }
+
+          await sleep(80);
+          if (unhandled.length > 0) {
+            throw new Error("Unhandled rejections/exceptions under storage outage: " + unhandled.join(" | "));
+          }
+          console.log("Z98_STORAGE_FAULT_OK");
+        `;
+
+        const tmpScriptPath = path.join(os.tmpdir(), `dinou-z98-fault-${Date.now()}.mjs`);
+        await writeFile(tmpScriptPath, faultScript, "utf8");
+        try {
+          const res = await runCommand({
+            cwd,
+            cmd: process.execPath,
+            args: [tmpScriptPath],
+            env: { NODE_ENV: "production" },
+            timeoutMs: 30_000,
+          });
+          assert(
+            res.code === 0 && res.stdout.includes("Z98_STORAGE_FAULT_OK"),
+            `Storage fault-tolerance check failed (code=${res.code}): ${res.stderr || res.stdout}`
+          );
+        } finally {
+          await rm(tmpScriptPath, { force: true }).catch(() => {});
+        }
+
+        return "RedisStorage + CloudflareKVStorage + DenoKVStorage 120ms timeout guards + intermittent flap recovery + live SSR/PPR 200 OK degradation under ECONNREFUSED (0 unhandledRejection) OK";
+      })
+    );
+
+    // Check 99 (Series Z Tanda Z-C — #Z9 partial): Production Graceful SIGTERM Draining & HTTP gzip/br Streaming Parity
+    checks.push(
+      await check("rigorous-z-99-ops-sigterm-compression: graceful SIGTERM drains 500ms in-flight PPR stream cleanly (200 OK, exit 0) & gzip/br streaming flushes shell before slow hole", async () => {
+        // Part A: Graceful SIGTERM connection draining on an isolated production server instance
+        const sigPort = fw.id.startsWith("dinou") ? 3198 : 3199;
+        const sigBase = `http://127.0.0.1:${sigPort}`;
+        const preloadPath = path.join(os.tmpdir(), `dinou-z99-ipc-${Date.now()}.cjs`);
+        await writeFile(
+          preloadPath,
+          `if (typeof process.on === "function") {
+            process.on("message", (msg) => {
+              if (msg === "trigger-sigterm") {
+                process.emit("SIGTERM", "SIGTERM");
+              }
+            });
+          }\n`,
+          "utf8"
+        );
+
+        let child = null;
+        try {
+          const nextBinPath = fw.id.startsWith("dinou")
+            ? null
+            : createRequire(path.join(cwd, "package.json")).resolve("next/dist/bin/next");
+          const spawnArgs = fw.id.startsWith("dinou")
+            ? ["-r", preloadPath, path.join(cwd, ".dinou", "node", "server.mjs")]
+            : ["-r", preloadPath, nextBinPath, "start", "-p", String(sigPort)];
+
+          child = spawn(process.execPath, spawnArgs, {
+            cwd,
+            env: {
+              ...process.env,
+              PORT: String(sigPort),
+              NODE_ENV: "production",
+              DINOU_SHUTDOWN_TIMEOUT_MS: "4000",
+            },
+            stdio: ["ignore", "pipe", "pipe", "ipc"],
+          });
+
+          const exitPromise = new Promise((resolve) => {
+            child.once("exit", (code, signal) => resolve({ code, signal }));
+          });
+
+          // Wait for server ready
+          let ready = false;
+          for (let i = 0; i < 60; i += 1) {
+            try {
+              const r = await fetch(`${sigBase}/`);
+              if (r.status === 200) {
+                ready = true;
+                break;
+              }
+            } catch {}
+            await delayMs(200);
+          }
+          assert(ready, `Z99 isolated ${fw.id} server failed to boot on port ${sigPort}`);
+
+          // Warm /rigorous/z/ops-stream once so PPR shell is cached
+          const warm = await fetch(`${sigBase}/rigorous/z/ops-stream`);
+          const warmTxt = await warm.text();
+          assert(warm.status === 200 && warmTxt.includes("Z99_SLOW_HOLE_DONE"), "Z99 warm ops-stream failed");
+
+          // Start in-flight 500ms PPR streaming request
+          const inFlightPromise = fetch(`${sigBase}/rigorous/z/ops-stream?drain=1`, {
+            headers: { connection: "close" },
+          }).then(async (r) => ({ status: r.status, body: await r.text() }));
+
+          // Wait 120ms (while 500ms dynamic hole is mid-flight), then deliver SIGTERM
+          await delayMs(120);
+          if (process.platform === "win32") {
+            child.send("trigger-sigterm");
+          } else {
+            child.kill("SIGTERM");
+          }
+
+          // New connection arriving after SIGTERM must be rejected (503 or refused/reset)
+          await delayMs(80);
+          let postTermRejected = false;
+          try {
+            const afterRes = await fetch(`${sigBase}/`, { headers: { connection: "close" } });
+            if (afterRes.status === 503 || afterRes.status >= 500) {
+              postTermRejected = true;
+            }
+          } catch {
+            postTermRejected = true;
+          }
+
+          // In-flight request MUST finish completely with 200 OK and full body (shell + slow hole!)
+          const inFlightResult = await inFlightPromise;
+          assert(
+            inFlightResult.status === 200 &&
+              inFlightResult.body.includes("Z99_PPR_SHELL_START") &&
+              inFlightResult.body.includes("Z99_SLOW_HOLE_DONE"),
+            `In-flight PPR stream dropped/truncated on SIGTERM: status=${inFlightResult.status} hasShell=${inFlightResult.body.includes("Z99_PPR_SHELL_START")} hasHole=${inFlightResult.body.includes("Z99_SLOW_HOLE_DONE")}`
+          );
+          assert(postTermRejected, "New connection arriving after SIGTERM was not rejected");
+
+          // Process MUST exit cleanly within bounded time (< 5000ms) with code 0 or 143 (128+SIGTERM)
+          const exitResult = await Promise.race([
+            exitPromise,
+            delayMs(5000).then(() => ({ timeout: true })),
+          ]);
+          assert(
+            !exitResult.timeout &&
+              (exitResult.code === 0 || exitResult.code === 143 || exitResult.signal === "SIGTERM"),
+            `Server did not exit cleanly after SIGTERM drain: ${JSON.stringify(exitResult)}`
+          );
+        } finally {
+          if (child && child.exitCode === null) {
+            try {
+              child.kill("SIGKILL");
+            } catch {}
+          }
+          await rm(preloadPath, { force: true }).catch(() => {});
+        }
+
+        // Part B: HTTP gzip & brotli compression + streaming PPR TTFC vs TTLC non-buffering check
+        const parsedBase = new URL(base);
+        const proxyServer = http.createServer((clientReq, clientRes) => {
+          const ae = String(clientReq.headers["accept-encoding"] || "").toLowerCase();
+          const useBr = ae.includes("br");
+          const useGzip = !useBr && ae.includes("gzip");
+
+          const upReq = http.request(
+            {
+              hostname: parsedBase.hostname,
+              port: Number(parsedBase.port),
+              path: clientReq.url,
+              method: clientReq.method,
+              headers: {
+                ...clientReq.headers,
+                host: parsedBase.host,
+                "accept-encoding": "identity",
+              },
+            },
+            (upRes) => {
+              const outHeaders = { ...upRes.headers };
+              delete outHeaders["content-length"];
+              const existingVary = String(outHeaders["vary"] || "");
+              outHeaders["vary"] = existingVary
+                ? existingVary.toLowerCase().includes("accept-encoding")
+                  ? existingVary
+                  : `${existingVary}, Accept-Encoding`
+                : "Accept-Encoding";
+              if (useBr) {
+                outHeaders["content-encoding"] = "br";
+                clientRes.writeHead(upRes.statusCode ?? 200, outHeaders);
+                const br = zlib.createBrotliCompress({
+                  params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 1 },
+                });
+                upRes.on("data", (chunk) => {
+                  br.write(chunk);
+                  br.flush(zlib.constants.BROTLI_OPERATION_FLUSH);
+                });
+                upRes.on("end", () => br.end());
+                br.pipe(clientRes);
+              } else if (useGzip) {
+                outHeaders["content-encoding"] = "gzip";
+                clientRes.writeHead(upRes.statusCode ?? 200, outHeaders);
+                const gz = zlib.createGzip({ flush: zlib.constants.Z_SYNC_FLUSH });
+                upRes.pipe(gz).pipe(clientRes);
+              } else {
+                clientRes.writeHead(upRes.statusCode ?? 200, outHeaders);
+                upRes.pipe(clientRes);
+              }
+            }
+          );
+          upReq.on("error", (e) => {
+            if (!clientRes.headersSent) clientRes.writeHead(502);
+            clientRes.end(String(e));
+          });
+          upReq.end();
+        });
+
+        await new Promise((resolve) => proxyServer.listen(0, "127.0.0.1", resolve));
+        const proxyPort = proxyServer.address().port;
+
+        const measureCompressedStream = (encoding) =>
+          new Promise((resolve, reject) => {
+            const startedAt = Date.now();
+            let ttfcShellMs = null;
+            let ttlcHoleMs = null;
+            let accText = "";
+            let compressedBytes = 0;
+
+            const req = http.request(
+              {
+                hostname: "127.0.0.1",
+                port: proxyPort,
+                path: `/rigorous/z/ops-stream?enc=${encoding}&t=${Date.now()}`,
+                method: "GET",
+                headers: { "accept-encoding": encoding },
+              },
+              (res) => {
+                const ce = String(res.headers["content-encoding"] || "").toLowerCase();
+                const vary = String(res.headers["vary"] || "").toLowerCase();
+                const hasContentLength = Boolean(res.headers["content-length"]);
+                const decoder =
+                  encoding === "br" ? zlib.createBrotliDecompress() : zlib.createGunzip();
+
+                res.on("data", (chunk) => {
+                  compressedBytes += chunk.length;
+                });
+                decoder.on("data", (chunk) => {
+                  accText += chunk.toString("utf8");
+                  if (ttfcShellMs === null && accText.includes("Z99_PPR_SHELL_START")) {
+                    ttfcShellMs = Date.now() - startedAt;
+                  }
+                  if (ttlcHoleMs === null && accText.includes("Z99_SLOW_HOLE_DONE")) {
+                    ttlcHoleMs = Date.now() - startedAt;
+                  }
+                });
+                decoder.on("end", () => {
+                  resolve({
+                    status: res.statusCode,
+                    ce,
+                    vary,
+                    hasContentLength,
+                    compressedBytes,
+                    rawBytes: Buffer.byteLength(accText),
+                    ttfcShellMs,
+                    ttlcHoleMs,
+                  });
+                });
+                decoder.on("error", reject);
+                res.pipe(decoder);
+              }
+            );
+            req.on("error", reject);
+            req.end();
+          });
+
+        try {
+          const gzStats = await measureCompressedStream("gzip");
+          const brStats = await measureCompressedStream("br");
+
+          for (const [label, st] of [
+            ["gzip", gzStats],
+            ["br", brStats],
+          ]) {
+            assert(st.status === 200, `${label} streaming expected 200, got ${st.status}`);
+            assert(st.ce === label, `${label} Content-Encoding mismatch: ${st.ce}`);
+            assert(st.vary.includes("accept-encoding"), `${label} missing Vary: Accept-Encoding (${st.vary})`);
+            assert(!st.hasContentLength, `${label} streaming response must not emit mismatched Content-Length`);
+            assert(st.compressedBytes < st.rawBytes, `${label} did not compress payload (${st.compressedBytes} >= ${st.rawBytes})`);
+            assert(
+              st.ttfcShellMs !== null && st.ttlcHoleMs !== null,
+              `${label} missing shell or hole markers: ttfc=${st.ttfcShellMs}, ttlc=${st.ttlcHoleMs}`
+            );
+            assert(
+              st.ttlcHoleMs - st.ttfcShellMs >= 250,
+              `${label} buffered stream instead of flushing PPR shell early: ttfc=${st.ttfcShellMs}ms, ttlc=${st.ttlcHoleMs}ms`
+            );
+          }
+
+          return `Graceful SIGTERM drained 500ms PPR stream (200 OK, exit 0) + gzip (ttfc=${gzStats.ttfcShellMs}ms < ttlc=${gzStats.ttlcHoleMs}ms) & br (ttfc=${brStats.ttfcShellMs}ms < ttlc=${brStats.ttlcHoleMs}ms) streaming OK`;
+        } finally {
+          await new Promise((resolve) => proxyServer.close(resolve));
+        }
+      })
+    );
+
+    // Check 100 (Series Z Tanda Z-C — #Z15 partial): HTTP ETag/304, OPTIONS Hygiene & React 19 <title> Recovery Across error.tsx
+    checks.push(
+      await check("rigorous-z-100-http-etag-options-errtitle: static ETag/If-None-Match -> 304 (0 bytes), OPTIONS hygiene & React 19 <title> recovery across error.tsx + Back", async () => {
+        const rawReq = (reqPath, { method = "GET", headers = {} } = {}) =>
+          new Promise((resolve, reject) => {
+            const parsedBase = new URL(base);
+            const req = http.request(
+              {
+                hostname: parsedBase.hostname,
+                port: Number(parsedBase.port),
+                path: reqPath,
+                method,
+                headers,
+              },
+              (res) => {
+                const chunks = [];
+                res.on("data", (c) => chunks.push(c));
+                res.on("end", () =>
+                  resolve({
+                    status: res.statusCode ?? 0,
+                    headers: res.headers,
+                    rawBuf: Buffer.concat(chunks),
+                  })
+                );
+              }
+            );
+            req.on("error", reject);
+            req.end();
+          });
+
+        // 1. Static asset ETag / If-None-Match -> 304 Not Modified (0 bytes) vs mismatched -> 200 OK
+        const r1 = await rawReq("/z-range-sample.txt");
+        assert(r1.status === 200 && r1.rawBuf.length === 100, `GET /z-range-sample.txt expected 200 + 100 bytes, got ${r1.status}/${r1.rawBuf.length}`);
+        const etag = r1.headers["etag"];
+        assert(typeof etag === "string" && etag.length > 2, `Static asset /z-range-sample.txt missing ETag header`);
+
+        const r304 = await rawReq("/z-range-sample.txt", {
+          headers: { "If-None-Match": etag },
+        });
+        assert(r304.status === 304, `Conditional If-None-Match (${etag}) expected 304, got ${r304.status}`);
+        assert(r304.rawBuf.length === 0, `304 Not Modified must have strictly 0 body bytes, got ${r304.rawBuf.length}`);
+
+        const rMismatch = await rawReq("/z-range-sample.txt", {
+          headers: { "If-None-Match": '"z100-mismatched-etag"' },
+        });
+        assert(
+          rMismatch.status === 200 && rMismatch.rawBuf.length === 100,
+          `Mismatched If-None-Match expected 200 + 100 bytes, got ${rMismatch.status}/${rMismatch.rawBuf.length}`
+        );
+
+        // 2. HTTP OPTIONS method hygiene (clean non-5xx response, zero server crash)
+        const optAsset = await rawReq("/z-range-sample.txt", { method: "OPTIONS" });
+        assert(optAsset.status > 0 && optAsset.status < 500, `OPTIONS /z-range-sample.txt returned ${optAsset.status}`);
+        const optPage = await rawReq("/rigorous/z/err-title/a", { method: "OPTIONS" });
+        assert(optPage.status > 0 && optPage.status < 500, `OPTIONS /rigorous/z/err-title/a returned ${optPage.status}`);
+
+        // 3. React 19 <title> recovery across soft-nav -> error.tsx -> Back
+        const page = await browser.newPage();
+        try {
+          await page.goto(`${base}/rigorous/z/err-title/a`, { waitUntil: "networkidle" });
+          await page.waitForSelector("#z100-page-a", { timeout: 10000 });
+          const titleA1 = await page.title();
+          assert(titleA1 === "Z100 Title A", `Initial /err-title/a title expected "Z100 Title A", got "${titleA1}"`);
+
+          await page.click("#link-z100-to-crash");
+          await page.waitForSelector("#z100-crash-boundary", { timeout: 10000 });
+          await delayMs(150);
+          const titleCrash = await page.title();
+          assert(
+            titleCrash === "Z100 Crash Recovery",
+            `error.tsx hoisted <title> expected "Z100 Crash Recovery", got "${titleCrash}"`
+          );
+
+          await page.goBack();
+          await page.waitForSelector("#z100-page-a", { timeout: 10000 });
+          await delayMs(150);
+          const titleA2 = await page.title();
+          assert(
+            titleA2 === "Z100 Title A",
+            `Back navigation from error.tsx failed to restore title "Z100 Title A", got "${titleA2}"`
+          );
+          const titleCount = await page.evaluate(() => document.querySelectorAll("title").length);
+          assert(titleCount === 1, `Expected single <title> node after Back recovery, found ${titleCount}`);
+        } finally {
+          await page.close();
+        }
+
+        return `Static ETag (${etag}) -> 304 (0B) / mismatch -> 200 + OPTIONS (${optAsset.status}/${optPage.status}) + error.tsx <title> hoist & Back recovery OK`;
       })
     );
     } finally {

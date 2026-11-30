@@ -17,6 +17,8 @@ This living technical log tracks the concrete, verified root causes behind Next.
 | `#91` | `rigorous-z-91-http-security` | **FAIL** | Spoofed `X-Forwarded-Host` & missing-`Origin` `Sec-Fetch-Site: cross-site` CSRF bypasses execute Server Actions (`200 OK`) + Open Redirects (`//`, `/\`) + `500` on `>1MB` body & unsatisfiable `Range` (`416`) |
 | `#94` | `rigorous-z-94-env-secret-isolation` | **FAIL** | Client Component Pass B SSR runs against live Node `process.env`, leaking private secrets into initial SSR HTML (`CANARY_PRIVATE_*`) and causing React `#418` hydration mismatch |
 | `#95` | `rigorous-z-95-router-ux-resilience` | **FAIL** | App Router does not observe/scroll to `#hash` anchors streamed inside async `<Suspense>` boundaries (`scrollY = 0`) + mid-SPA `503` triggers hard MPA reload wiping SPA state |
+| `#98` | `rigorous-z-98-storage-fault-tolerance` | **FAIL** | `Dinou-Core` capability — built-in distributed storage adapters with timeout guards (`RedisStorage`, `CloudflareKVStorage`, `DenoKVStorage`) not included in Next.js core |
+| `#100` | `rigorous-z-100-http-etag-options-errtitle` | **FAIL** | `OPTIONS` on `public/` static file returns HTTP `500` + Client-only `error.tsx` `<title>` leaves duplicate root metadata `<title>` first so `document.title` does not update |
 
 ---
 
@@ -171,6 +173,37 @@ This living technical log tracks the concrete, verified root causes behind Next.
 #### Root Cause 2 — Mid-SPA `503` Recovery Falls Back to Hard MPA Browser Reload
 1. In the mid-SPA outage sub-check (first soft-navigation fetch to `/rigorous/z/router-ux/flaky` returns HTTP `503`), Next.js's App Router abandons the SPA session and triggers a full MPA browser navigation, wiping in-memory SPA/layout state (`window.__Z95_SPA_ALIVE__ === undefined`).
 2. **Contrast with Dinou:** Dinou's `scheduleHashScroll()` observes async `<Suspense>` / PPR hole DOM insertions via a bounded `MutationObserver` and scrolls accurately to `#z95-anchor-bottom`, and mid-SPA `503`/network failures evict the failed cache entry without reloading the page so subsequent soft-navigations recover cleanly in-place with full SPA state intact.
+
+---
+
+### Check `#98` — `rigorous-z-98-storage-fault-tolerance` (Series Z, Tanda Z-C: Remote Storage Outage & Timeouts — `Dinou-Core`)
+
+- **Observed Failure Output:**
+  `built-in distributed storage adapters with per-operation timeout guards (RedisStorage, CloudflareKVStorage, DenoKVStorage) are not included in Next.js core — requires custom cacheHandlers`
+- **Root Cause (`Dinou-Core` Scope):**
+  1. Like Checks `#63` and `#68`, Check `#98` validates built-in distributed cache storage adapters (`RedisStorage`, `CloudflareKVStorage`, `DenoKVStorage`) and their per-operation `timeoutMs` guards, `ECONNREFUSED` live SSR degradation, and intermittent flap recovery.
+  2. Next.js core ships only an in-memory/filesystem cache handler by default; distributed Redis/KV outage resilience requires authoring and maintaining custom `cacheHandlers` outside core.
+
+---
+
+### Check `#100` — `rigorous-z-100-http-etag-options-errtitle` (Series Z, Tanda Z-C: Static `ETag`/`304`, `OPTIONS` & `error.tsx` `<title>`)
+
+- **Observed Failure Output:**
+  `OPTIONS /z-range-sample.txt returned 500`
+- **Relevant Fixtures & Verification Code:**
+  - `apps/next/public/z-range-sample.txt`
+  - `apps/next/src/app/rigorous/z/err-title/a/page.tsx`
+  - `apps/next/src/app/rigorous/z/err-title/crash/error.tsx`
+  - `scripts/verify.mjs` (Check `#100`)
+
+#### Root Cause 1 — `OPTIONS` on `public/` Static Assets Crashes With HTTP `500`
+1. Next.js `16.4.6` passed `ETag` / `If-None-Match` → `304 Not Modified` (0 bytes) and returned `405 Method Not Allowed` for `OPTIONS /rigorous/z/err-title/a`.
+2. However, sending `OPTIONS /z-range-sample.txt` (a static file in `public/`) crashes Next.js's static file handler with HTTP **`500 Internal Server Error`** (mirroring the `500` crash on unsatisfiable `Range: 416` observed in Check `#91`).
+
+#### Root Cause 2 — Duplicate `<title>` on `error.tsx` Prevents `document.title` Update
+1. Because Next.js enforces `"use client"` on `error.tsx`, an error boundary cannot export Next.js's `metadata` object and must rely on React 19 `<title>Z100 Crash Recovery</title>` hoisting.
+2. When soft-navigating into `/rigorous/z/err-title/crash`, Next.js leaves the root layout's metadata `<title>Next.js 16.4.6 · benchmark</title>` first in `<head>`, producing **two `<title>` tags** (`["Next.js 16.4.6 · benchmark", "Z100 Crash Recovery"]`) so `document.title` remains `"Next.js 16.4.6 · benchmark"` instead of `"Z100 Crash Recovery"`. (Pressing `Back` did restore `"Z100 Title A"` cleanly.)
+3. **Contrast with Dinou:** Dinou serves `ETag` / `304` (0B), handles `OPTIONS` cleanly without `500`s, and cleanly hoists `<title>Z100 Crash Recovery</title>` inside `error.tsx` and restores `<title>Z100 Title A</title>` (single `<title>` tag) on `Back`.
 
 ---
 
