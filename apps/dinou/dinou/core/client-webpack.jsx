@@ -907,8 +907,10 @@ const getPagePayload = (route, isPrefetch = false, version = 0) => {
   const inlineRes = isInitialHydration && !version ? consumeInlineRscResponse("P") : null;
   if (inlineRes && typeof window !== "undefined") {
     const initPageMode = String(window.__DINOU_PAGE_CACHE_MODE__ || "").toLowerCase();
+    const initPageVolatile = Boolean(window.__DINOU_PAGE_VOLATILE__);
     window.__DINOU_PAGE_CACHE_MODE__ = null;
-    if (initPageMode === "ppr") {
+    window.__DINOU_PAGE_VOLATILE__ = false;
+    if (initPageMode === "ppr" || initPageVolatile) {
       volatilePageCacheKeys.add(url);
     }
   }
@@ -1014,7 +1016,8 @@ const getPagePayload = (route, isPrefetch = false, version = 0) => {
           erroredPageCacheKeys.add(url);
         }
         const cacheMode = (res.headers.get("x-dinou-cache-mode") || "").toLowerCase();
-        if (cacheMode === "ppr") {
+        const isExplicitVolatile = res.headers.get("x-dinou-cache-volatile") === "1";
+        if (cacheMode === "ppr" || isExplicitVolatile) {
           volatilePageCacheKeys.add(url);
         } else if (cacheMode === "static" || cacheMode === "dynamic") {
           volatilePageCacheKeys.delete(url);
@@ -1109,6 +1112,13 @@ const getLayoutPayload = (layoutKey, searchPart = "", version = 0, isPrefetch = 
   }
 
   const inlineRes = isInitialHydration && !version ? consumeInlineRscResponse("L") : null;
+  if (inlineRes && typeof window !== "undefined") {
+    const initLayoutVolatile = Boolean(window.__DINOU_LAYOUT_VOLATILE__);
+    window.__DINOU_LAYOUT_VOLATILE__ = false;
+    if (initLayoutVolatile) {
+      volatileLayoutCacheKeys.add(cacheKey);
+    }
+  }
   const myLayoutNavSeq = isPrefetch || isInitialHydration ? null : activeNavSeq;
   const myLayoutNavSignal =
     !isPrefetch && !isInitialHydration && activeNavController
@@ -1212,7 +1222,8 @@ const getLayoutPayload = (layoutKey, searchPart = "", version = 0, isPrefetch = 
             erroredLayoutCacheKeys.add(cacheKey);
           }
           const layoutCacheMode = (res.headers.get("x-dinou-cache-mode") || "").toLowerCase();
-          if (layoutCacheMode === "ppr") {
+          const isLayoutExplicitVolatile = res.headers.get("x-dinou-cache-volatile") === "1";
+          if (layoutCacheMode === "ppr" || isLayoutExplicitVolatile) {
             volatileLayoutCacheKeys.add(cacheKey);
           } else if (layoutCacheMode === "static" || layoutCacheMode === "dynamic") {
             volatileLayoutCacheKeys.delete(cacheKey);

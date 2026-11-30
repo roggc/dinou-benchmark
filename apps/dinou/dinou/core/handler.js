@@ -4389,6 +4389,15 @@ async function handleRequestInner(request, platformContext = {}) {
             : "static";
           bridge.setHeader("X-Dinou-Cache-Mode", rscCacheMode);
         }
+        const hasExplicitDynamicSegment = isLayoutReq
+          ? Boolean(
+              layoutConfig?.isDynamic ||
+                perimeterLayoutChain.some((entry) => entry?._layoutConfig?.isDynamic)
+            )
+          : Boolean(pageConfig?.isDynamicConfig);
+        if (isRoutePpr || hasExplicitDynamicSegment) {
+          bridge.setHeader("X-Dinou-Cache-Volatile", "1");
+        }
         if (!bridge.headers.has("Cache-Control")) {
   bridge.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
 }
@@ -6493,9 +6502,17 @@ async function handleRequestInner(request, platformContext = {}) {
               : !shouldCacheISG
               ? "dynamic"
               : "static";
+            const initialPageVolatile = Boolean(
+              isPprConfig || isPagePprConfig || isDynamicConfig
+            );
+            const initialLayoutVolatile = Boolean(
+              isPprConfig || hasDynamicLayoutConfig
+            );
             bootstrapScriptContent +=
               "window.__DINOU_INLINE_RSC__ = true;\n" +
               `window.__DINOU_PAGE_CACHE_MODE__="${initialPageCacheMode}";\n` +
+              `window.__DINOU_PAGE_VOLATILE__=${initialPageVolatile ? "true" : "false"};\n` +
+              `window.__DINOU_LAYOUT_VOLATILE__=${initialLayoutVolatile ? "true" : "false"};\n` +
               "window.__DINOU_RSC_P__ = window.__DINOU_RSC_P__ || [];\n" +
               "window.__DINOU_RSC_L__ = window.__DINOU_RSC_L__ || [];\n";
           }
