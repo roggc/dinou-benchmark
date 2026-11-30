@@ -1,0 +1,2 @@
+Contact: mailto:security@dinou-benchmark.invalid
+Preferred-Languages: en

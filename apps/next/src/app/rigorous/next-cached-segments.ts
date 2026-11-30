@@ -1880,6 +1880,29 @@ export async function getCubeErRcSlotState() {
   return { ...getRigorousState() };
 }
 
+// #91: Security PPR shell
+export async function getZ91ErrPprShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("z91-err-ppr-shell", "page:/rigorous/z/security/err-ppr-hole");
+  return { shellMarker: "z91-ppr-shell-ok" };
+}
+
+// #93: Multi-user concurrency PPR shell & shared catalog slot
+export async function getZ93PprShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("z93-ppr-shell", "page:/rigorous/z/concurrency/ppr-dashboard");
+  return { z93PprShellSeq: getRigorousState().z93PprShellSeq };
+}
+
+export async function getZ93SharedCatalogState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("z93-catalog", "slot:z93-shared-catalog", "slot:*");
+  return { z93CatalogSeq: getRigorousState().z93CatalogSeq };
+}
+
 export async function warmNextUseCacheBaseline() {
   await Promise.all([
     getHsL1LayoutState(),
@@ -2114,5 +2137,9 @@ export async function warmNextUseCacheBaseline() {
     getCubeErRcShellState(),
     getCubeErRcPureShellState(),
     getCubeErRcSlotState(),
+    // Series Z Tanda Z-A 3600s baselines
+    getZ91ErrPprShellState(),
+    getZ93PprShellState(),
+    getZ93SharedCatalogState(),
   ]);
 }

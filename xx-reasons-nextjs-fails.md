@@ -14,6 +14,7 @@ This living technical log tracks the concrete, verified root causes behind Next.
 | `#88` | `rigorous-cube-88-encoded-params` | **FAIL** | App Router passes undecoded percent-encoded `params` (`caf%C3%A9`) + cache-tag/path drift + no relative `revalidatePath("./")` |
 | `#89` | `rigorous-cube-89-http-head-headers` | **FAIL** | Next.js overwrites/clobbers custom `Vary: Accept-Language` set in `proxy.ts` + no page-level `res.setHeader()` / `410` status API |
 | `#90` | `rigorous-cube-90-edge-races-slots-cache` | **FAIL** | Nested `not-found.tsx` ignored on unmatched URLs (falls back to global `/_not-found`) + `error.tsx` is Client-only (cannot host Server Component cache slots) |
+| `#91` | `rigorous-z-91-http-security` | **FAIL** | Spoofed `X-Forwarded-Host` & missing-`Origin` `Sec-Fetch-Site: cross-site` CSRF bypasses execute Server Actions (`200 OK`) + Open Redirects (`//`, `/\`) + `500` on `>1MB` body & unsatisfiable `Range` (`416`) |
 
 ---
 
@@ -103,6 +104,33 @@ This living technical log tracks the concrete, verified root causes behind Next.
 1. Even if Check `#90` progressed past `not-found.tsx`, the next sub-case verifies a cached server slot rendered inside `error.tsx` and invalidated via `revalidateTag("er-err-slot-tag")`.
 2. Next.js enforces `"use client"` on every `error.tsx` boundary, making it structurally impossible to render a Server Component (`"use cache"` slot) directly inside `error.tsx`.
 3. **Contrast with Dinou:** Dinou resolves the nearest segment `not_found.tsx` automatically for any unmatched sub-path AND supports Server Component `error.tsx` boundaries — allowing `<DinouCacheSlot>` inside both `not_found.tsx` and `error.tsx` with full `revalidateTag()` support and zero tag leakage into healthy sibling routes.
+
+---
+
+### Check `#91` — `rigorous-z-91-http-security` (Series Z, Tanda Z-A: HTTP Security & Hardening)
+
+- **Observed Failure Output:**
+  `CSRF spoofed X-Forwarded-Host must reject (>=400) without executing action: status=200, pingCount=3 (expected 2)`
+- **Relevant Fixtures & Verification Code:**
+  - `apps/next/src/app/rigorous/z/security/page.tsx`
+  - `apps/next/src/app/rigorous/z/security/actions.ts`
+  - `apps/next/public/z-range-sample.txt`
+  - `scripts/verify.mjs` (Check `#91`)
+
+#### Root Cause 1 — Spoofed `X-Forwarded-Host` Bypasses Server Action CSRF Protection by Default
+1. When replaying a Server Action `POST` against standalone `next start` with `X-Forwarded-Host: evil.invalid` and `Origin: https://evil.invalid`, Next.js `16.4.6` blindly trusts `X-Forwarded-Host` as the expected host, considers `Origin` to match, returns **`200 OK`**, and **executes the Server Action** (`z91PingCount` incremented from `2 → 3`).
+2. Next.js relies on an external reverse proxy unconditionally stripping/overwriting `X-Forwarded-Host`; in standalone Node/Docker deployments without such proxy normalization, any client can spoof `X-Forwarded-Host` to bypass Server Action Origin checks.
+
+#### Root Cause 2 — `Sec-Fetch-Site: cross-site` Without `Origin` Executes Server Action (`200 OK`)
+1. Sending `Sec-Fetch-Site: cross-site` without an `Origin` header also returned **`200 OK`** and **executed the Server Action** (`2 → 3`), because Next.js `16.4.6` does not enforce Fetch Metadata (`Sec-Fetch-Site`) rejection when `Origin` is absent.
+
+#### Root Cause 3 — Open Redirects via Protocol-Relative `//` and Backslash `/\` Payloads
+1. Invoking Next.js `redirect("//evil.invalid/pwn")` or `redirect("/\\evil.invalid/pwn")` from a Server Action causes the browser to attempt direct navigation to `http://evil.invalid/pwn` with no internal-path sanitization against protocol-relative or backslash-normalized redirect targets. (Next.js did block `javascript:` redirects.)
+
+#### Root Cause 4 — Non-Standard `500` Status Codes on `>1 MB` Server Action Bodies & Unsatisfiable `Range` Headers
+1. Sending a `1.25 MB` Server Action payload exceeding Next.js's default `1 MB` `bodySizeLimit` prevents execution (`executed=false`), but returns HTTP **`500`** (with a Flight error digest) instead of RFC 9110 **`413 Payload Too Large`**.
+2. Sending an out-of-bounds `Range: bytes=99999-100000` header on `public/z-range-sample.txt` (100 bytes) returns HTTP **`500 Internal Server Error`** instead of RFC 9110 **`416 Range Not Satisfiable`**. (Valid `Range: bytes=0-9` does return `206`.)
+3. **Contrast with Dinou:** Dinou ignores untrusted `X-Forwarded-Host` unless `security.trustProxy: true` is explicitly configured, blocks `Sec-Fetch-Site: cross-site` even without `Origin`, returns RFC **`413 Payload Too Large`** with `Connection: close` (RFC 9112 §9.6), sanitizes `//`, `/\`, and `javascript:` redirects to `/`, and returns spec-compliant **`206`** and **`416`** responses for byte-range requests.
 
 ---
 

@@ -561,6 +561,16 @@ export type RigorousState = {
   cubeErTriggerErr: boolean;
   cubeErReactCacheCalls: number;
 
+  // Series Z Tanda Z-A (#91-#93): HTTP Security, React 19 Server Functions, Concurrency Isolation
+  z91PingCount: number;
+  z91TriggerErr: boolean;
+  z92ProgressiveCount: number;
+  z92LastProgressiveNote: string;
+  z92TodoItems: string[];
+  z93CatalogSeq: number;
+  z93PprShellSeq: number;
+  z93SfCallCount: number;
+
   serverActionPingCount: number;
   [key: string]: any;
 };
@@ -1106,6 +1116,15 @@ export function createDefaultRigorousState(): RigorousState {
     cubeErErrSlotSeq: 100,
     cubeErTriggerErr: false,
     cubeErReactCacheCalls: 0,
+
+    z91PingCount: 0,
+    z91TriggerErr: false,
+    z92ProgressiveCount: 0,
+    z92LastProgressiveNote: "none",
+    z92TodoItems: ["seed-item"],
+    z93CatalogSeq: 100,
+    z93PprShellSeq: 100,
+    z93SfCallCount: 0,
 
     serverActionPingCount: 100,
   };

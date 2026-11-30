@@ -12,6 +12,7 @@
  * When --checks or --filter is passed, only matching checks run and
  * results/verify.json is NOT overwritten (protecting full-suite reports).
  */
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { cp, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import http from "node:http";
@@ -9277,6 +9278,769 @@ for (const fw of frameworks) {
           }, multiPath);
 
           return "Multi-slot shared-tag (3600s+1s unmasked) + revalidate=false/0.5/-1 + not_found/error CacheSlots + React.cache() dedup & multi-tenant isolation (Asym+Pure PPR) + CF Workers concurrent races OK";
+        } finally {
+          await page.close();
+        }
+      })
+    );
+
+    // Check 91 (Series Z Tanda Z-A — #Z2): HTTP Security & Hardening (CSRF, Body Caps, Production Error Redaction, Open Redirect, Path Traversal, Range 206/416)
+    checks.push(
+      await check("rigorous-z-91-http-security: CSRF Origin/XFH/Sec-Fetch-Site, 413 body cap, prod error redaction (SF/SSR/RSC/PPR/Slot), Open Redirect, traversal & Range 206/416", async () => {
+        const rawHttpReq = (reqPath, { method = "GET", headers = {}, body = null } = {}) =>
+          new Promise((resolve, reject) => {
+            const parsedBase = new URL(base);
+            const req = http.request(
+              {
+                hostname: parsedBase.hostname,
+                port: Number(parsedBase.port),
+                path: reqPath,
+                method,
+                headers,
+              },
+              (res) => {
+                const chunks = [];
+                res.on("data", (c) => chunks.push(c));
+                res.on("end", () => {
+                  resolve({
+                    status: res.statusCode ?? 0,
+                    headers: res.headers,
+                    body: Buffer.concat(chunks).toString("utf8"),
+                  });
+                });
+              }
+            );
+            req.on("error", reject);
+            if (body !== null) req.write(body);
+            req.end();
+          });
+
+        const assertNoSecretLeak = (label, text) => {
+          const s = String(text ?? "");
+          assert(!s.includes("SECRET_DB_PASSWORD_LEAK_Z91"), `${label}: leaked secret error message!`);
+          assert(!s.includes("Dinou Dev Error"), `${label}: leaked 'Dinou Dev Error' title in production!`);
+          assert(!/[A-Za-z]:\\Users\\/i.test(s), `${label}: leaked Windows filesystem path!`);
+          assert(!/\n\s+at\s+\w+\s*\(/.test(s), `${label}: leaked JS stack trace in production!`);
+        };
+
+        const ctx = await browser.newContext();
+        let evilNavHit = false;
+        await ctx.route("**://evil.invalid/**", (route) => {
+          evilNavHit = true;
+          route.abort("blockedbyclient");
+        });
+        const page = await ctx.newPage();
+
+        try {
+          await page.goto(`${base}/rigorous/z/security`, { waitUntil: "networkidle" });
+          await page.waitForFunction(() => Boolean(window.__BENCH_RIGOROUS__));
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.resetState();
+          });
+          await page.reload({ waitUntil: "networkidle" });
+
+          // A. Capture legitimate Server Action POST request and replay CSRF + 413 attacks
+          let capturedActionReq = null;
+          const onReq = (req) => {
+            if (req.method() === "POST" && !capturedActionReq) {
+              capturedActionReq = {
+                url: req.url(),
+                headers: req.headers(),
+                postData: req.postData() ?? "",
+              };
+            }
+          };
+          page.on("request", onReq);
+          await page.click("#btn-z91-ping");
+          await waitForText(page, "#z91-ping-out", "ok:legit:1");
+          page.off("request", onReq);
+
+          assert(capturedActionReq && capturedActionReq.postData, "failed to capture real Server Action POST");
+
+          const replayHeaders = (overrides = {}, dropKeys = []) => {
+            const out = {};
+            for (const [k, v] of Object.entries(capturedActionReq.headers)) {
+              const lower = k.toLowerCase();
+              if (
+                lower === "content-length" ||
+                lower === "host" ||
+                lower === "connection" ||
+                lower === "origin" ||
+                lower === "referer" ||
+                lower === "sec-fetch-site" ||
+                dropKeys.includes(lower)
+              ) {
+                continue;
+              }
+              out[k] = v;
+            }
+            return { ...out, ...overrides };
+          };
+
+          const getPingCount = async () => {
+            const st = await page.evaluate(() => window.__BENCH_RIGOROUS__.getState());
+            return st.z91PingCount;
+          };
+
+          const labeledFetch = async (label, targetUrl, opts) => {
+            try {
+              return await fetch(targetUrl, opts);
+            } catch (err) {
+              const code = err?.cause?.code || err?.code || "";
+              throw new Error(`[${label}] ${err?.message || err}${code ? ` (${code})` : ""}`);
+            }
+          };
+
+          // Baseline legitimate replay with exact same-origin Origin succeeds (1 -> 2)
+          const legitRes = await labeledFetch("baseline-replay", capturedActionReq.url, {
+            method: "POST",
+            headers: replayHeaders({ origin: base }),
+            body: capturedActionReq.postData,
+          });
+          assert(legitRes.status === 200, `baseline same-origin Server Action replay failed: ${legitRes.status}`);
+          assert((await getPingCount()) === 2, `baseline replay expected z91PingCount=2, got ${await getPingCount()}`);
+
+          // CSRF 1: Substring-spoofed Origin (http://127.0.0.1:PORT.evil.invalid)
+          const csrfSubRes = await labeledFetch("csrf-substring", capturedActionReq.url, {
+            method: "POST",
+            headers: replayHeaders({ origin: `${base}.evil.invalid` }),
+            body: capturedActionReq.postData,
+          });
+          assert(csrfSubRes.status >= 400, `CSRF substring Origin must reject (>=400), got ${csrfSubRes.status}`);
+          assert((await getPingCount()) === 2, `CSRF substring Origin MUST NOT execute action! count=${await getPingCount()}`);
+
+          // CSRF 2: Spoofed X-Forwarded-Host + matching evil Origin
+          const csrfXfhRes = await labeledFetch("csrf-xfh", capturedActionReq.url, {
+            method: "POST",
+            headers: replayHeaders({
+              "x-forwarded-host": "evil.invalid",
+              origin: "https://evil.invalid",
+            }),
+            body: capturedActionReq.postData,
+          });
+          const countAfterXfh = await getPingCount();
+          assert(
+            csrfXfhRes.status >= 400 && countAfterXfh === 2,
+            `CSRF spoofed X-Forwarded-Host must reject (>=400) without executing action: status=${csrfXfhRes.status}, pingCount=${countAfterXfh} (expected 2)`
+          );
+
+          // CSRF 3: Sec-Fetch-Site: cross-site (with cross-origin Origin AND without Origin)
+          const csrfCrossRes1 = await labeledFetch("csrf-cross-origin", capturedActionReq.url, {
+            method: "POST",
+            headers: replayHeaders({
+              "sec-fetch-site": "cross-site",
+              origin: "https://evil.invalid",
+            }),
+            body: capturedActionReq.postData,
+          });
+          assert(csrfCrossRes1.status >= 400, `CSRF cross-site with Origin must reject, got ${csrfCrossRes1.status}`);
+          assert((await getPingCount()) === 2, `CSRF cross-site executed action!`);
+
+          const csrfCrossRes2 = await labeledFetch("csrf-cross-no-origin", capturedActionReq.url, {
+            method: "POST",
+            headers: replayHeaders({ "sec-fetch-site": "cross-site" }),
+            body: capturedActionReq.postData,
+          });
+          assert(csrfCrossRes2.status >= 400, `CSRF Sec-Fetch-Site: cross-site without Origin must reject, got ${csrfCrossRes2.status}`);
+          assert((await getPingCount()) === 2, `CSRF Sec-Fetch-Site: cross-site without Origin executed action!`);
+
+          // Dinou-specific missing security header check
+          if (fw.id.startsWith("dinou")) {
+            const missingHdrRes = await labeledFetch("dinou-missing-hdr", capturedActionReq.url, {
+              method: "POST",
+              headers: replayHeaders({ origin: base }, ["x-server-function-call"]),
+              body: capturedActionReq.postData,
+            });
+            assert(missingHdrRes.status === 403, `Dinou missing x-server-function-call expected 403, got ${missingHdrRes.status}`);
+            assert((await getPingCount()) === 2, `Missing security header executed action!`);
+          }
+
+          // Oversized Server Action body (> 1 MB default limit) -> 413 Payload Too Large (and must not execute)
+          const bigPayload = fw.id.startsWith("dinou")
+            ? JSON.stringify({ id: JSON.parse(capturedActionReq.postData).id, args: ["X".repeat(1_250_000)] })
+            : JSON.stringify(["X".repeat(1_250_000)]);
+          const bigRes = await labeledFetch("oversized-413", capturedActionReq.url, {
+            method: "POST",
+            headers: replayHeaders({ origin: base }),
+            body: bigPayload,
+          });
+          assert(
+            bigRes.status === 413,
+            `Oversized >1MB Server Action body expected 413 Payload Too Large, got ${bigRes.status}`
+          );
+          assert((await getPingCount()) === 2, `Oversized body executed action!`);
+
+          // B. Production Error Sanitization across SF, SSR raw, SSR boundary, Soft-nav RSC, PPR hole, CacheSlot
+          let sfErrHttpBody = "";
+          const onSfRes = async (res) => {
+            if (res.request().method() === "POST") {
+              try {
+                sfErrHttpBody = await res.text();
+              } catch {}
+            }
+          };
+          page.on("response", onSfRes);
+          await page.click("#btn-z91-throw");
+          await page.waitForFunction(() => {
+            const el = document.querySelector("#z91-sf-err-out");
+            return el && (el.textContent || "").startsWith("caught:");
+          });
+          page.off("response", onSfRes);
+          const sfErrDom = await page.locator("#z91-sf-err-out").innerText();
+          assertNoSecretLeak("sf-dom", sfErrDom);
+          assertNoSecretLeak("sf-http", sfErrHttpBody);
+
+          const rawSsrRes = await labeledFetch("err-ssr-raw", `${base}/rigorous/z/security/err-ssr-raw?boom=1`);
+          const rawSsrBody = await rawSsrRes.text();
+          assert(rawSsrRes.status === 500, `err-ssr-raw expected 500, got ${rawSsrRes.status}`);
+          assertNoSecretLeak("ssr-raw", rawSsrBody);
+
+          const bndSsrRes = await labeledFetch("err-ssr-boundary", `${base}/rigorous/z/security/err-ssr-boundary?boom=1`);
+          const bndSsrBody = await bndSsrRes.text();
+          assertNoSecretLeak("ssr-boundary-http", bndSsrBody);
+
+          // Soft-nav into error.tsx boundary
+          let softRscErrBodies = [];
+          const onSoftRes = async (res) => {
+            if (res.url().includes("err-ssr-boundary") || res.url().includes("____rsc_")) {
+              try {
+                softRscErrBodies.push(await res.text());
+              } catch {}
+            }
+          };
+          page.on("response", onSoftRes);
+          await page.click("#link-z91-err-boundary");
+          await page.waitForSelector("#z91-err-boundary-msg", { timeout: 10000 });
+          page.off("response", onSoftRes);
+          const softErrDom = await page.locator("#z91-err-boundary-msg").innerText();
+          assertNoSecretLeak("ssr-boundary-softnav-dom", softErrDom);
+          for (const b of softRscErrBodies) {
+            assertNoSecretLeak("ssr-boundary-softnav-rsc", b);
+          }
+
+          // PPR dynamic hole error redaction (HTTP + Browser)
+          const pprHoleRes = await labeledFetch("err-ppr-hole", `${base}/rigorous/z/security/err-ppr-hole?boom=1`);
+          const pprHoleBody = await pprHoleRes.text();
+          assert(pprHoleRes.status === 200, `err-ppr-hole expected 200 shell, got ${pprHoleRes.status}`);
+          assert(pprHoleBody.includes("z91-ppr-shell-ok"), "err-ppr-hole missing static shell");
+          assertNoSecretLeak("ppr-hole-http", pprHoleBody);
+
+          await page.goto(`${base}/rigorous/z/security/err-ppr-hole?boom=1`, { waitUntil: "networkidle" });
+          await waitForText(page, "#z91-ppr-shell-marker", "z91-ppr-shell-ok");
+          assert((await page.locator("#z91-ppr-hole-ok").count()) === 0, "err-ppr-hole must not render healthy hole on boom=1");
+          assertNoSecretLeak("ppr-hole-dom", await page.locator("#z91-ppr-shell").innerText());
+
+          // CacheSlot error redaction (HTTP + Browser)
+          const slotErrRes = await labeledFetch("err-slot", `${base}/rigorous/z/security/err-slot?boom=1`);
+          assertNoSecretLeak("slot-http", await slotErrRes.text());
+          await page.goto(`${base}/rigorous/z/security/err-slot?boom=1`, { waitUntil: "networkidle" });
+          assert((await page.locator("#z91-slot-ok").count()) === 0, "err-slot must not render healthy slot on boom=1");
+          assertNoSecretLeak("slot-dom", await page.locator("body").innerText());
+
+          // C. Open Redirect & XSS-via-Redirect Prevention
+          for (const [btnId, label] of [
+            ["#btn-z91-redir-proto", "//evil.invalid"],
+            ["#btn-z91-redir-backslash", "/\\evil.invalid"],
+            ["#btn-z91-redir-js", "javascript:"],
+          ]) {
+            await page.goto(`${base}/rigorous/z/security`, { waitUntil: "networkidle" });
+            await page.evaluate(() => {
+              window.__Z91_XSS__ = false;
+            });
+            await page.click(btnId);
+            await delayMs(450);
+            assert(!evilNavHit, `Open Redirect (${label}) attempted external navigation to evil.invalid!`);
+            assert(
+              page.url().startsWith(base),
+              `Open Redirect (${label}) escaped origin to ${page.url()}`
+            );
+            const xssRan = await page.evaluate(() => Boolean(window.__Z91_XSS__));
+            assert(!xssRan, `XSS payload executed via ${label}!`);
+          }
+
+          if (fw.id.startsWith("dinou")) {
+            for (const rawTo of [
+              "//evil.invalid/pwn",
+              "/\\evil.invalid/pwn",
+              "javascript:window.__Z91_XSS__=1",
+            ]) {
+              await page.goto(
+                `${base}/rigorous/z/security/client-redirect?to=${encodeURIComponent(rawTo)}`,
+                { waitUntil: "networkidle" }
+              );
+              await delayMs(300);
+              assert(!evilNavHit, `ClientRedirect(${rawTo}) attempted external navigation!`);
+              assert(page.url().startsWith(base), `ClientRedirect(${rawTo}) escaped origin to ${page.url()}`);
+              const xssRan = await page.evaluate(() => Boolean(window.__Z91_XSS__));
+              assert(!xssRan, `ClientRedirect(${rawTo}) executed JS!`);
+            }
+          }
+
+          // D. Path Traversal, Dotfile Confinement, /.well-known/security.txt & HTTP Range 206/416
+          const traversalPaths = [
+            "/../package.json",
+            "/%2e%2e/package.json",
+            "/%252e%252e/package.json",
+            "/%5c..%5cpackage.json",
+            "/global.css%00.txt",
+            "/.env",
+            "/.git/config",
+            "/z-range-sample.txt/../../package.json",
+          ];
+          if (fw.id.startsWith("dinou")) {
+            traversalPaths.push(
+              "/____rsc_slot____/../../package.json",
+              "/____rsc_page____/../../package.json"
+            );
+          }
+          for (const tp of traversalPaths) {
+            const tr = await rawHttpReq(tp);
+            assert(
+              tr.status === 400 || tr.status === 403 || tr.status === 404,
+              `Traversal probe ${tp} expected 400/403/404, got ${tr.status}`
+            );
+            assert(
+              !tr.body.includes("@dinou-benchmark") && !tr.body.includes('"dependencies"'),
+              `Traversal probe ${tp} leaked package.json contents!`
+            );
+          }
+
+          if (fw.id.startsWith("dinou")) {
+            for (const badId of [
+              "file:///etc/passwd#x",
+              "file:///src/_private/secret.ts#leak",
+              "../../package.json#default",
+            ]) {
+              const badSf = await labeledFetch(`forged-sf-${badId}`, `${base}/____server_function____`, {
+                method: "POST",
+                headers: {
+                  "content-type": "application/json",
+                  "x-server-function-call": "1",
+                  origin: base,
+                },
+                body: JSON.stringify({ id: badId, args: [] }),
+              });
+              assert(
+                badSf.status === 400 || badSf.status === 403 || badSf.status === 404,
+                `Forged SF id ${badId} expected 400/403/404, got ${badSf.status}`
+              );
+            }
+          }
+
+          const wellKnownRes = await rawHttpReq("/.well-known/security.txt");
+          assert(
+            wellKnownRes.status === 200 && wellKnownRes.body.includes("security@dinou-benchmark.invalid"),
+            `/.well-known/security.txt failed: status=${wellKnownRes.status}`
+          );
+
+          const rangeOk = await rawHttpReq("/z-range-sample.txt", {
+            headers: { Range: "bytes=0-9" },
+          });
+          assert(rangeOk.status === 206, `Range bytes=0-9 expected 206, got ${rangeOk.status}`);
+          assert(
+            rangeOk.headers["content-range"] === "bytes 0-9/100",
+            `Range bytes=0-9 content-range mismatch: ${rangeOk.headers["content-range"]}`
+          );
+          assert(rangeOk.body === "0123456789", `Range bytes=0-9 body mismatch: ${JSON.stringify(rangeOk.body)}`);
+
+          const rangeBad = await rawHttpReq("/z-range-sample.txt", {
+            headers: { Range: "bytes=99999-100000" },
+          });
+          assert(rangeBad.status === 416, `Unsatisfiable Range expected 416, got ${rangeBad.status}`);
+
+          return "CSRF (substring/XFH/Sec-Fetch-Site) + 413 cap + 6-surface prod error redaction + Open Redirect/XSS guard + traversal + .well-known + Range 206/416 OK";
+        } finally {
+          await page.close();
+          await ctx.close();
+        }
+      })
+    );
+
+    // Check 92 (Series Z Tanda Z-A — #Z3): Advanced React 19 Server Functions & Progressive Enhancement
+    checks.push(
+      await check("rigorous-z-92-server-functions-r19: no-JS <form action>, useOptimistic+useActionState+useFormStatus rollback, binary File/UTF-8 FormData, rich JS types & concurrent cookies", async () => {
+        // Reset state via helper page first
+        const resetPage = await browser.newPage();
+        try {
+          const resetRes = await resetPage.goto(`${base}/rigorous/z/server-actions`, { waitUntil: "networkidle" });
+          assert(
+            resetRes && resetRes.status() === 200,
+            `GET /rigorous/z/server-actions returned status=${resetRes?.status()} body=${(await resetPage.content()).slice(0, 300)}`
+          );
+          await resetPage.waitForFunction(() => Boolean(window.__BENCH_RIGOROUS__), { timeout: 10000 });
+          await resetPage.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.resetState();
+          });
+        } finally {
+          await resetPage.close();
+        }
+
+        // A. True No-JS Progressive Enhancement (javaScriptEnabled: false)
+        const noJsCtx = await browser.newContext({ javaScriptEnabled: false });
+        const noJsPage = await noJsCtx.newPage();
+        try {
+          const initialNoJsRes = await noJsPage.goto(`${base}/rigorous/z/server-actions`, { waitUntil: "load" });
+          const initialNoJsHtml = await noJsPage.content();
+          assert(
+            initialNoJsRes && initialNoJsRes.status() === 200 && initialNoJsHtml.includes("z92-prog-count"),
+            `no-JS GET /rigorous/z/server-actions failed: status=${initialNoJsRes?.status()} snippet=${initialNoJsHtml.slice(0, 260)}`
+          );
+          assert((await noJsPage.locator("#z92-prog-count").innerText()).trim() === "0", "no-JS initial count expected 0");
+
+          // Capture hidden $ACTION_* inputs from the rendered SSR form for cross-origin CSRF test
+          const hiddenActionInputs = await noJsPage.evaluate(() => {
+            const form = document.querySelector("#z92-prog-form");
+            if (!form) return [];
+            return Array.from(form.querySelectorAll('input[type="hidden"]')).map((el) => [
+              el.getAttribute("name") || "",
+              el.getAttribute("value") || "",
+            ]);
+          });
+
+          await noJsPage.fill("#z92-prog-input", "progressive-nojs-92");
+          await Promise.all([
+            noJsPage.waitForNavigation({ waitUntil: "load", timeout: 10000 }),
+            noJsPage.click("#btn-z92-prog-submit"),
+          ]);
+          const postNoJsHtml = await noJsPage.content();
+          assert(
+            noJsPage.url().includes("prog=progressive-nojs-92"),
+            `no-JS PRG redirect URL mismatch: url=${noJsPage.url()} snippet=${postNoJsHtml.slice(0, 260)}`
+          );
+          assert(
+            postNoJsHtml.includes("z92-prog-count"),
+            `no-JS post-redirect missing #z92-prog-count: url=${noJsPage.url()} snippet=${postNoJsHtml.slice(0, 260)}`
+          );
+          assert(
+            (await noJsPage.locator("#z92-prog-count").innerText()).trim() === "1",
+            `no-JS progressive count expected 1, got ${await noJsPage.locator("#z92-prog-count").innerText()}`
+          );
+          assert(
+            (await noJsPage.locator("#z92-prog-last").innerText()).trim() === "progressive-nojs-92",
+            `no-JS progressive last note mismatch`
+          );
+
+          // Cross-origin CSRF POST against progressive form endpoint MUST be rejected and NOT increment count
+          if (hiddenActionInputs.length > 0) {
+            const csrfFd = new FormData();
+            for (const [k, v] of hiddenActionInputs) csrfFd.append(k, v);
+            csrfFd.append("note", "csrf-evil-note");
+            const csrfProgRes = await fetch(`${base}/rigorous/z/server-actions`, {
+              method: "POST",
+              headers: {
+                origin: "https://evil.invalid",
+                "sec-fetch-site": "cross-site",
+              },
+              body: csrfFd,
+              redirect: "manual",
+            });
+            const csrfProgBody = await csrfProgRes.text();
+            await noJsPage.goto(`${base}/rigorous/z/server-actions`, { waitUntil: "load" });
+            const progCountAfterCsrf = (await noJsPage.locator("#z92-prog-count").innerText()).trim();
+            assert(
+              csrfProgRes.status >= 400 && progCountAfterCsrf === "1",
+              `Progressive form cross-origin CSRF must reject (>=400) without executing action: status=${csrfProgRes.status}, count=${progCountAfterCsrf} (expected 1), bodySnippet=${csrfProgBody.slice(0, 120)}`
+            );
+          }
+        } finally {
+          await noJsPage.close();
+          await noJsCtx.close();
+        }
+
+        // B-E. JS-enabled React 19 workflows (with strict zero-error guards)
+        const ctx = await browser.newContext();
+        const page = await ctx.newPage();
+        const guards = attachStrictPageGuards(page);
+        try {
+          await ctx.addCookies([{ name: "z92_session_b", value: "stale_before", url: base }]);
+          await page.goto(`${base}/rigorous/z/server-actions`, { waitUntil: "networkidle" });
+          await waitForText(page, "#z92-cookie-b", "stale_before");
+
+          // B. useOptimistic + useActionState + useFormStatus (success commit + error rollback)
+          await page.fill("#z92-opt-input", "buy-milk");
+          await page.click("#btn-z92-opt-submit");
+          await page.waitForFunction(() => {
+            const p = document.querySelector("#z92-opt-pending")?.textContent || "";
+            const list = document.querySelector("#z92-opt-list")?.textContent || "";
+            return p.includes("pending:true") && list.includes("buy-milk (pending)");
+          }, { timeout: 5000 });
+          await waitForText(page, "#z92-opt-pending", "pending:false");
+          const listAfterOk = await page.locator("#z92-opt-list").innerText();
+          assert(
+            listAfterOk.includes("buy-milk") && !listAfterOk.includes("(pending)"),
+            `Optimistic commit failed: ${listAfterOk}`
+          );
+          assert((await page.locator("#z92-opt-error").innerText()).trim() === "none", "unexpected error on valid todo");
+
+          // Trigger validation failure -> optimistic item appears then rolls back cleanly
+          await page.fill("#z92-opt-input", "rollback-me");
+          await page.check("#z92-opt-fail");
+          await page.click("#btn-z92-opt-submit");
+          await page.waitForFunction(() => {
+            const list = document.querySelector("#z92-opt-list")?.textContent || "";
+            return list.includes("rollback-me (pending)");
+          }, { timeout: 5000 });
+          await waitForText(page, "#z92-opt-pending", "pending:false");
+          await waitForText(page, "#z92-opt-error", "VALIDATION_FAILED_Z92");
+          const listAfterRollback = await page.locator("#z92-opt-list").innerText();
+          assert(
+            !listAfterRollback.includes("rollback-me") && listAfterRollback.includes("buy-milk"),
+            `Optimistic rollback failed: ${listAfterRollback}`
+          );
+
+          // C. Binary File/Blob FormData upload (0x00..0xFF + UTF-8 filename + mixed prevState + non-mutated caller FormData)
+          const expectedBytes256 = Buffer.from(Array.from({ length: 256 }, (_, i) => i));
+          const expectedExtra = Buffer.from([0xde, 0xad, 0xbe, 0xef, 0x00, 0xff]);
+          const expectedSha1 = createHash("sha256").update(expectedBytes256).digest("hex");
+          const expectedSha2 = createHash("sha256").update(expectedExtra).digest("hex");
+
+          await page.click("#btn-z92-upload-bin");
+          try {
+            await page.waitForFunction(
+              () => {
+                const t = document.querySelector("#z92-bin-out")?.textContent || "";
+                return t !== "idle" && t.length > 2;
+              },
+              { timeout: 10000 }
+            );
+          } catch (e) {
+            throw new Error(`#btn-z92-upload-bin timed out (out=${await page.locator("#z92-bin-out").innerText()}): ${e.message}`);
+          }
+          const binRes = JSON.parse(await page.locator("#z92-bin-out").innerText());
+          assert(binRes.ok === true, `Binary upload failed: ${JSON.stringify(binRes)}`);
+          assert(binRes.fileName === "café-🚀.bin", `UTF-8 filename corrupted: ${binRes.fileName}`);
+          assert(binRes.byteLen === 256 && binRes.sha256 === expectedSha1, `256-byte SHA-256 mismatch: ${JSON.stringify(binRes)}`);
+          assert(binRes.extraLen === 6 && binRes.extraSha256 === expectedSha2, `Extra binary file SHA-256 mismatch`);
+          assert(binRes.prevSummary === "prev-ctx-92", `Mixed prevState arg lost: ${binRes.prevSummary}`);
+          assert(Array.isArray(binRes.leakedKeys) && binRes.leakedKeys.length === 0, `Internal keys leaked to server FormData: ${JSON.stringify(binRes.leakedKeys)}`);
+          assert(
+            JSON.stringify(binRes.callerKeysAfter) === JSON.stringify(["binFile", "extraFile"]),
+            `Caller FormData was mutated: ${JSON.stringify(binRes.callerKeysAfter)}`
+          );
+
+          // D. Rich JS argument & return types (Date, Map, Set, BigInt, Uint8Array, undefined)
+          await page.click("#btn-z92-rich-types");
+          try {
+            await page.waitForFunction(
+              () => {
+                const t = document.querySelector("#z92-rich-out")?.textContent || "";
+                return t !== "idle" && t.length > 2;
+              },
+              { timeout: 10000 }
+            );
+          } catch (e) {
+            throw new Error(`#btn-z92-rich-types timed out (out=${await page.locator("#z92-rich-out").innerText()}): ${e.message}`);
+          }
+          const richRaw = await page.locator("#z92-rich-out").innerText();
+          assert(!richRaw.startsWith("error:"), `Rich types Server Action threw: ${richRaw}`);
+          const richRes = JSON.parse(richRaw);
+          for (const side of ["serverChecks", "clientChecks"]) {
+            for (const [k, v] of Object.entries(richRes[side])) {
+              assert(v === true, `Rich type check ${side}.${k} failed: ${richRaw}`);
+            }
+          }
+
+          // E. Concurrent Server Functions mutating distinct cookies + immediate router.refresh()
+          await page.click("#btn-z92-cookies");
+          await waitForText(page, "#z92-cookie-a", "alpha_ok");
+          await waitForText(page, "#z92-cookie-b", "(cleared)");
+          await waitForText(page, "#z92-cookie-c", "gamma_ok");
+
+          guards.assertClean("z-92-server-functions-r19");
+          return "No-JS <form action> PRG + CSRF + useOptimistic rollback + UTF-8/binary FormData + Date/Map/Set/BigInt/Uint8Array/undefined + concurrent cookies OK";
+        } finally {
+          await page.close();
+          await ctx.close();
+        }
+      })
+    );
+
+    // Check 93 (Series Z Tanda Z-A — #Z11): Multi-User Concurrency & AsyncLocalStorage Isolation Under Real Parallel Load
+    checks.push(
+      await check("rigorous-z-93-concurrency-isolation: 128 parallel multi-user requests across Dynamic SSR, Pure PPR staggered holes, CacheSlot+sibling, Server Functions & mid-storm revalidateTag", async () => {
+        const page = await browser.newPage();
+        const guards = attachStrictPageGuards(page);
+        try {
+          await page.goto(`${base}/rigorous/z/concurrency/user-profile?nonce=init`, { waitUntil: "networkidle" });
+          await page.waitForFunction(() => Boolean(window.__BENCH_RIGOROUS__));
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.resetState();
+            await window.__BENCH_RIGOROUS__.revalidateTag("z93-catalog");
+          });
+
+          // Capture exact legitimate Server Action POST template for z93EchoSessionAction("storm-arg")
+          let capturedSf = null;
+          const onSfReq = (req) => {
+            if (req.method() === "POST" && !capturedSf) {
+              capturedSf = {
+                url: req.url(),
+                headers: req.headers(),
+                postData: req.postData() ?? "",
+              };
+            }
+          };
+          page.on("request", onSfReq);
+          await page.click("#btn-z93-sf-capture");
+          await page.waitForFunction(() => {
+            const t = document.querySelector("#z93-sf-out")?.textContent || "";
+            return t.includes("storm-arg");
+          });
+          page.off("request", onSfReq);
+          assert(capturedSf && capturedSf.postData, "failed to capture z93EchoSessionAction POST template");
+
+          // Warm shared Pure PPR shell & shared catalog slot baseline (CAT:100)
+          const warmPpr = await fetch(`${base}/rigorous/z/concurrency/ppr-dashboard?nonce=warm_n0`, {
+            headers: { cookie: "z93_session=warm_seed_u", "x-z93-tenant": "warm_seed_t" },
+          });
+          assert(warmPpr.status === 200, `warm ppr-dashboard failed: ${warmPpr.status}`);
+          const warmSlot = await fetch(`${base}/rigorous/z/concurrency/slot-mix?nonce=warm_n0`, {
+            headers: { cookie: "z93_session=warm_seed_u", "x-z93-tenant": "warm_seed_t" },
+          });
+          const warmSlotHtml = await warmSlot.text();
+          assert(warmSlot.status === 200 && warmSlotHtml.includes("CAT:100"), `warm slot-mix expected CAT:100`);
+
+          const baseSfHeaders = {};
+          for (const [k, v] of Object.entries(capturedSf.headers)) {
+            const lower = k.toLowerCase();
+            if (["content-length", "host", "connection", "cookie", "origin", "referer"].includes(lower)) continue;
+            baseSfHeaders[k] = v;
+          }
+
+          const tokenLeakRegex = /z93[utn]_b\d+_i\d+/g;
+
+          // Launch 2 bursts of 64 truly concurrent multi-user requests = 128 total
+          for (let burst = 1; burst <= 2; burst += 1) {
+            const tasks = [];
+            for (let i = 0; i < 64; i += 1) {
+              const sid = `z93u_b${burst}_i${i}`;
+              const ten = `z93t_b${burst}_i${i}`;
+              const non = `z93n_b${burst}_i${i}`;
+              const lane = i % 4;
+
+              tasks.push(
+                (async () => {
+                  if (lane === 0) {
+                    // Dynamic SSR
+                    const res = await fetch(`${base}/rigorous/z/concurrency/user-profile?nonce=${non}`, {
+                      headers: { cookie: `z93_session=${sid}`, "x-z93-tenant": ten },
+                    });
+                    const body = await res.text();
+                    assert(res.status === 200, `[b${burst} i${i} up] status=${res.status}`);
+                    assert(body.includes(`UP[${sid}|${ten}|${non}]`), `[b${burst} i${i} up] missing own marker`);
+                    if (fw.id.startsWith("dinou")) {
+                      const setCookies = res.headers.getSetCookie ? res.headers.getSetCookie().join("; ") : (res.headers.get("set-cookie") || "");
+                      assert(setCookies.includes(`z93_echo_session=${sid}`), `[b${burst} i${i} up] Set-Cookie mismatch: ${setCookies}`);
+                      assert(res.headers.get("x-z93-echo-tenant") === ten, `[b${burst} i${i} up] x-z93-echo-tenant mismatch`);
+                    }
+                    const matches = body.match(tokenLeakRegex) ?? [];
+                    for (const m of matches) {
+                      assert(m === sid || m === ten || m === non, `[b${burst} i${i} up] CROSS-USER LEAK: found ${m}`);
+                    }
+                  } else if (lane === 1) {
+                    // Pure PPR staggered holes
+                    const res = await fetch(`${base}/rigorous/z/concurrency/ppr-dashboard?nonce=${non}`, {
+                      headers: { cookie: `z93_session=${sid}`, "x-z93-tenant": ten },
+                    });
+                    const body = await res.text();
+                    assert(res.status === 200, `[b${burst} i${i} ppr] status=${res.status}`);
+                    assert(body.includes("z93-ppr-shell-pure:100"), `[b${burst} i${i} ppr] missing static shell`);
+                    assert(body.includes(`H1[${sid}|${ten}]`), `[b${burst} i${i} ppr] missing H1 marker`);
+                    assert(body.includes(`H2[${sid}|${ten}|${non}]`), `[b${burst} i${i} ppr] missing H2 marker`);
+                    const matches = body.match(tokenLeakRegex) ?? [];
+                    for (const m of matches) {
+                      assert(m === sid || m === ten || m === non, `[b${burst} i${i} ppr] CROSS-USER LEAK: found ${m}`);
+                    }
+                  } else if (lane === 2) {
+                    // Shared CacheSlot + dynamic sibling
+                    const res = await fetch(`${base}/rigorous/z/concurrency/slot-mix?nonce=${non}`, {
+                      headers: { cookie: `z93_session=${sid}`, "x-z93-tenant": ten },
+                    });
+                    const body = await res.text();
+                    assert(res.status === 200, `[b${burst} i${i} slotmix] status=${res.status}`);
+                    assert(body.includes("CAT:100") || body.includes("CAT:777"), `[b${burst} i${i} slotmix] missing catalog seq`);
+                    assert(body.includes(`SM[${sid}|${ten}|${non}]`), `[b${burst} i${i} slotmix] missing SM marker`);
+                    const matches = body.match(tokenLeakRegex) ?? [];
+                    for (const m of matches) {
+                      assert(m === sid || m === ten || m === non, `[b${burst} i${i} slotmix] CROSS-USER LEAK: found ${m}`);
+                    }
+                  } else {
+                    // Concurrent Server Function with per-user Set-Cookie
+                    const res = await fetch(capturedSf.url, {
+                      method: "POST",
+                      headers: {
+                        ...baseSfHeaders,
+                        origin: base,
+                        cookie: `z93_session=${sid}`,
+                        "x-z93-tenant": ten,
+                        "x-z93-nonce": non,
+                      },
+                      body: capturedSf.postData,
+                    });
+                    const body = await res.text();
+                    assert(res.status === 200, `[b${burst} i${i} sf] status=${res.status}`);
+                    assert(
+                      body.includes(sid) && body.includes(ten) && body.includes(non),
+                      `[b${burst} i${i} sf] missing own tokens in SF response`
+                    );
+                    const setCookies = res.headers.getSetCookie ? res.headers.getSetCookie().join("; ") : (res.headers.get("set-cookie") || "");
+                    assert(
+                      setCookies.includes(`z93_sf_echo=${sid}`) || body.includes(`z93_sf_echo=${sid}`),
+                      `[b${burst} i${i} sf] per-user Set-Cookie missing/mismatched: ${setCookies}`
+                    );
+                    const combined = `${body}\n${setCookies}`;
+                    const matches = combined.match(tokenLeakRegex) ?? [];
+                    for (const m of matches) {
+                      assert(m === sid || m === ten || m === non, `[b${burst} i${i} sf] CROSS-USER LEAK: found ${m}`);
+                    }
+                  }
+                })()
+              );
+            }
+
+            // Mid-storm revalidateTag("z93-catalog") during Burst 1 while 64 requests are in flight
+            if (burst === 1) {
+              tasks.push(
+                (async () => {
+                  await delayMs(12);
+                  await page.click("#btn-z93-reval-cat");
+                  await page.waitForFunction(() => {
+                    const t = document.querySelector("#z93-reval-out")?.textContent || "";
+                    return t.includes("777");
+                  });
+                })()
+              );
+            }
+
+            await Promise.all(tasks);
+          }
+
+          // Verify post-storm catalog reflects 777 cleanly
+          const postSlot = await fetch(`${base}/rigorous/z/concurrency/slot-mix?nonce=post_ok`, {
+            headers: { cookie: "z93_session=post_u", "x-z93-tenant": "post_t" },
+          });
+          const postSlotHtml = await postSlot.text();
+          assert(postSlot.status === 200 && postSlotHtml.includes("CAT:777"), `post-storm slot-mix expected CAT:777`);
+
+          // Verify Dinou cached PPR static shell file on disk contains ZERO private user tokens
+          if (fw.id.startsWith("dinou")) {
+            const shellPath = path.join(cwd, ".dinou", "dist2", "rigorous", "z", "concurrency", "ppr-dashboard", "shell.html");
+            if (existsSync(shellPath)) {
+              const shellContent = await readFile(shellPath, "utf8");
+              assert(
+                !tokenLeakRegex.test(shellContent) && !shellContent.includes("warm_seed_u"),
+                `Cached PPR shell.html leaked private user token!`
+              );
+            }
+          }
+
+          // Cleanup state back to baseline 100
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.resetState();
+            await window.__BENCH_RIGOROUS__.revalidateTag("z93-catalog");
+          });
+
+          guards.assertClean("z-93-concurrency-isolation");
+          return "128 parallel multi-user requests (Dynamic SSR + Pure PPR 2-hole + CacheSlot + Server Functions + mid-storm revalidateTag): 0 cross-user leaks, 0 deadlocks, pure PPR shell OK";
         } finally {
           await page.close();
         }
