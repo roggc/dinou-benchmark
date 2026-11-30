@@ -449,6 +449,49 @@ export type RigorousState = {
   cubeErrL2HostSeq: number;
   cubeErrL2SubShellSeq: number;
 
+  // Phase 6 — Exhaustive Revalidation Matrix (#79-#84)
+  cubeTmL1ShellSeq: number;
+  cubeTmL1SlotSeq: number;
+  cubeTmDynL2HostSeq: number;
+  cubeTmDynL2SlotSeq: number;
+  cubeTmL3ShellSeq: number;
+  cubeTmL3SlotSeq: number;
+  cubeTmPageShellSeq: number;
+  cubeTmPageSlotSeq: number;
+  cubeTmPageHoleSlotSeq: number;
+  cubeTmPartialASeq: number;
+  cubeTmPartialBSeq: number;
+  cubeTmPartialBThrow: boolean;
+
+  cubeRsmL1ShellSeq: number;
+  cubeRsmSharedCartSeq: number;
+  cubeRsmL1SharedTagSeq: number;
+  cubeRsmTtl1Seq: number;
+  cubeRsmPageAShellSeq: number;
+  cubeRsmPageSharedTagSeq: number;
+  cubeRsmOuterSeq: number;
+  cubeRsmInnerSeq: number;
+  cubeRsmNoCacheSeq: number;
+  cubeRsmPageBShellSeq: number;
+
+  cubeTtlCasL1Seq: number;
+  cubeTtlCasL2Seq: number;
+  cubeTtlCasL3Seq: number;
+  cubeTtlCasPageSeq: number;
+  cubeTtlAllL1ShellSeq: number;
+  cubeTtlAllL1SlotSeq: number;
+  cubeTtlAllDynL2Seq: number;
+  cubeTtlAllL3ShellSeq: number;
+  cubeTtlAllL3SlotSeq: number;
+  cubeTtlAllPageShellSeq: number;
+  cubeTtlAllPageShellSlotSeq: number;
+  cubeTtlAllPageHoleSlotSeq: number;
+  cubeTtlDynFastSeq: number;
+  cubeTtlDynSlowSeq: number;
+  cubeTtlDynLiveSeq: number;
+  cubeTtlBailoutSeq: number;
+  cubeTtlTriggerBailout: boolean;
+
   serverActionPingCount: number;
   [key: string]: any;
 };
@@ -886,6 +929,49 @@ export function createDefaultRigorousState(): RigorousState {
     cubeErrThrowL2: false,
     cubeErrL2HostSeq: 100,
     cubeErrL2SubShellSeq: 100,
+
+    // Phase 6 (#79-#84)
+    cubeTmL1ShellSeq: 100,
+    cubeTmL1SlotSeq: 100,
+    cubeTmDynL2HostSeq: 100,
+    cubeTmDynL2SlotSeq: 100,
+    cubeTmL3ShellSeq: 100,
+    cubeTmL3SlotSeq: 100,
+    cubeTmPageShellSeq: 100,
+    cubeTmPageSlotSeq: 100,
+    cubeTmPageHoleSlotSeq: 100,
+    cubeTmPartialASeq: 100,
+    cubeTmPartialBSeq: 100,
+    cubeTmPartialBThrow: false,
+
+    cubeRsmL1ShellSeq: 100,
+    cubeRsmSharedCartSeq: 100,
+    cubeRsmL1SharedTagSeq: 100,
+    cubeRsmTtl1Seq: 100,
+    cubeRsmPageAShellSeq: 100,
+    cubeRsmPageSharedTagSeq: 100,
+    cubeRsmOuterSeq: 100,
+    cubeRsmInnerSeq: 100,
+    cubeRsmNoCacheSeq: 100,
+    cubeRsmPageBShellSeq: 100,
+
+    cubeTtlCasL1Seq: 100,
+    cubeTtlCasL2Seq: 100,
+    cubeTtlCasL3Seq: 100,
+    cubeTtlCasPageSeq: 100,
+    cubeTtlAllL1ShellSeq: 100,
+    cubeTtlAllL1SlotSeq: 100,
+    cubeTtlAllDynL2Seq: 100,
+    cubeTtlAllL3ShellSeq: 100,
+    cubeTtlAllL3SlotSeq: 100,
+    cubeTtlAllPageShellSeq: 100,
+    cubeTtlAllPageShellSlotSeq: 100,
+    cubeTtlAllPageHoleSlotSeq: 100,
+    cubeTtlDynFastSeq: 100,
+    cubeTtlDynSlowSeq: 100,
+    cubeTtlDynLiveSeq: 100,
+    cubeTtlBailoutSeq: 100,
+    cubeTtlTriggerBailout: false,
 
     serverActionPingCount: 100,
   };

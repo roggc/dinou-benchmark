@@ -1381,6 +1381,252 @@ export async function getCubeErrL2SubShellState() {
   return { ...getRigorousState() };
 }
 
+// Phase 6 (#80, #82, #83, #84)
+// #80: revalidateTag() Complete Matrix
+export async function getCubeTmL1ShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-tm-l1", "cube-tm-cascade", "layout:/rigorous/cube/reval-tag-matrix");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeTmL1SlotState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-tm-shared-all", "cube-tm-l1-only", "cube-tm-l1-slot", "slot:cube-tm-l1-slot", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeTmL2SlotState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-tm-shared-all", "cube-tm-l2-only", "cube-tm-l2-slot", "slot:cube-tm-l2-slot", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeTmL3ShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-tm-l3", "cube-tm-cascade", "layout:/rigorous/cube/reval-tag-matrix/dyn-l2/l3");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeTmL3SlotState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-tm-shared-all", "cube-tm-l3-only", "cube-tm-l3-slot", "slot:cube-tm-l3-slot", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeTmPageShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-tm-page", "cube-tm-cascade", "page:/rigorous/cube/reval-tag-matrix/dyn-l2/l3");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeTmPageSlotState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-tm-shared-all", "cube-tm-page-only", "cube-tm-page-slot", "slot:cube-tm-page-slot", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeTmHoleSlotState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-tm-shared-all", "cube-tm-hole-only", "cube-tm-hole-slot", "slot:cube-tm-hole-slot", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeTmPartialAState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-tm-partial-fail", "cube-tm-partial-a", "slot:cube-tm-partial-a", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeTmPartialBState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-tm-partial-fail", "cube-tm-partial-b", "slot:cube-tm-partial-b", "slot:*");
+  const s = getRigorousState();
+  if (s.cubeTmPartialBThrow) {
+    throw new Error("TM_PARTIAL_B_BOOM");
+  }
+  return { ...s };
+}
+
+// #82: refreshSlot() Complete Matrix
+export async function getCubeRsmL1ShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-rsm-l1", "layout:/rigorous/cube/refresh-slot-matrix");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeRsmSharedCartState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("rsm-cart-tag", "cube-rsm-shared-cart", "slot:cube-rsm-shared-cart", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeRsmL1SharedTagState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("rsm-shared", "cube-rsm-l1-shared-tag", "slot:cube-rsm-l1-shared-tag", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeRsmTtl1State() {
+  "use cache";
+  cacheLife({ stale: 0, revalidate: 1, expire: 1 });
+  cacheTag("rsm-ttl1-tag", "cube-rsm-ttl1", "slot:cube-rsm-ttl1", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeRsmPageAShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-rsm-page-a", "page:/rigorous/cube/refresh-slot-matrix/page-a");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeRsmPageSharedTagState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("rsm-shared", "cube-rsm-page-shared-tag", "slot:cube-rsm-page-shared-tag", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeRsmOuterState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("rsm-outer-tag", "cube-rsm-outer", "slot:cube-rsm-outer", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeRsmInnerState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("rsm-inner-tag", "cube-rsm-inner", "slot:cube-rsm-inner", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeRsmPageBShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-rsm-page-b", "page:/rigorous/cube/refresh-slot-matrix/page-b");
+  return { ...getRigorousState() };
+}
+
+// #83: Clock-Based TTL Matrix
+export async function getCubeTtlCasL1State() {
+  "use cache";
+  cacheLife({ stale: 0, revalidate: 1, expire: 1 });
+  cacheTag("cube-ttl-cas-l1", "layout:/rigorous/cube/ttl-matrix/cascade");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeTtlCasL2State() {
+  "use cache";
+  cacheLife({ stale: 0, revalidate: 1, expire: 1 });
+  cacheTag("cube-ttl-cas-l2", "layout:/rigorous/cube/ttl-matrix/cascade/l2");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeTtlCasL3State() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-ttl-cas-l3", "layout:/rigorous/cube/ttl-matrix/cascade/l2/l3");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeTtlCasPageState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-ttl-cas-page", "page:/rigorous/cube/ttl-matrix/cascade/l2/l3");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeTtlAllL1ShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-ttl-all-l1", "layout:/rigorous/cube/ttl-matrix/all-axes-slots");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeTtlAllL1SlotState() {
+  "use cache";
+  cacheLife({ stale: 0, revalidate: 1, expire: 1 });
+  cacheTag("cube-ttl-all-l1-slot-tag", "slot:cube-ttl-all-l1-slot", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeTtlAllL3ShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-ttl-all-l3", "layout:/rigorous/cube/ttl-matrix/all-axes-slots/dyn-l2/l3");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeTtlAllL3SlotState() {
+  "use cache";
+  cacheLife({ stale: 0, revalidate: 1, expire: 1 });
+  cacheTag("cube-ttl-all-l3-slot-tag", "slot:cube-ttl-all-l3-slot", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeTtlAllPageShellState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-ttl-all-page", "page:/rigorous/cube/ttl-matrix/all-axes-slots/dyn-l2/l3");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeTtlAllPageShellSlotState() {
+  "use cache";
+  cacheLife({ stale: 0, revalidate: 1, expire: 1 });
+  cacheTag("cube-ttl-all-page-slot-tag", "slot:cube-ttl-all-page-slot", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeTtlAllPageHoleSlotState() {
+  "use cache";
+  cacheLife({ stale: 0, revalidate: 1, expire: 1 });
+  cacheTag("cube-ttl-all-hole-slot-tag", "slot:cube-ttl-all-hole-slot", "slot:*");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeTtlDynFastState() {
+  "use cache";
+  cacheLife({ stale: 0, revalidate: 1, expire: 1 });
+  cacheTag("cube-ttl-dyn-fast", "page:/rigorous/cube/ttl-matrix/dynamic-fn/fast");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeTtlDynSlowState() {
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cube-ttl-dyn-slow", "page:/rigorous/cube/ttl-matrix/dynamic-fn/slow");
+  return { ...getRigorousState() };
+}
+
+export async function getCubeTtlBailoutCachedState() {
+  "use cache";
+  cacheLife({ stale: 0, revalidate: 1, expire: 1 });
+  cacheTag("cube-ttl-bailout", "page:/rigorous/cube/ttl-matrix/mid-isr-bailout");
+  const s = getRigorousState();
+  let probe = "static";
+  if (s.cubeTtlTriggerBailout) {
+    const { headers } = await import("next/headers");
+    const h = await headers();
+    probe = h.get("x-ttl-probe") || "dyn-missing";
+  }
+  return { seq: s.cubeTtlBailoutSeq, probe };
+}
+
 export async function warmNextUseCacheBaseline() {
   await Promise.all([
     getHsL1LayoutState(),
@@ -1553,5 +1799,30 @@ export async function warmNextUseCacheBaseline() {
     getCubeErrHealthyState(),
     getCubeErrThrowHoleShellState(),
     getCubeErrL2SubShellState(),
+    // Phase 6 3600s baselines
+    getCubeTmL1ShellState(),
+    getCubeTmL1SlotState(),
+    getCubeTmL2SlotState(),
+    getCubeTmL3ShellState(),
+    getCubeTmL3SlotState(),
+    getCubeTmPageShellState(),
+    getCubeTmPageSlotState(),
+    getCubeTmHoleSlotState(),
+    getCubeTmPartialAState(),
+    getCubeTmPartialBState(),
+    getCubeRsmL1ShellState(),
+    getCubeRsmSharedCartState(),
+    getCubeRsmL1SharedTagState(),
+    getCubeRsmPageAShellState(),
+    getCubeRsmPageSharedTagState(),
+    getCubeRsmOuterState(),
+    getCubeRsmInnerState(),
+    getCubeRsmPageBShellState(),
+    getCubeTtlCasL3State(),
+    getCubeTtlCasPageState(),
+    getCubeTtlAllL1ShellState(),
+    getCubeTtlAllL3ShellState(),
+    getCubeTtlAllPageShellState(),
+    getCubeTtlDynSlowState(),
   ]);
 }

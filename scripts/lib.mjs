@@ -174,9 +174,13 @@ export function runCommand({ cwd, cmd, args, timeoutMs = 600_000, env = {} }) {
  * HTTP fetch that separately measures time to first chunk and total body completion.
  * Distinguishes a fast PPR static shell from its streaming dynamic hole.
  */
-export async function timedFetch(url, { timeoutMs = 30_000 } = {}) {
+export async function timedFetch(url, { timeoutMs = 30_000, headers, method, body: reqBody } = {}) {
   const started = performance.now();
-  const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+  const init = { signal: AbortSignal.timeout(timeoutMs) };
+  if (headers) init.headers = headers;
+  if (method) init.method = method;
+  if (reqBody !== undefined) init.body = reqBody;
+  const res = await fetch(url, init);
   let firstChunkMs = null;
   let body = "";
 

@@ -144,5 +144,35 @@ export default {
         }
       },
     },
+    {
+      name: "cube-webhook-reval",
+      async onRequest(request) {
+        const pathname = new URL(request.url).pathname;
+        if (pathname !== "/api/cube-webhook" || request.method !== "POST") {
+          return;
+        }
+        try {
+          const body = await request.json();
+          const stateSym = Symbol.for("bench.rigorous.state.v1");
+          if (body?.mutate && typeof body.mutate === "object" && globalThis[stateSym]) {
+            Object.assign(globalThis[stateSym], body.mutate);
+          }
+          const api = globalThis[Symbol.for("dinou.revalidation.api")];
+          if (!api) {
+            return Response.json({ ok: false, error: "revalidation api missing" }, { status: 500 });
+          }
+          const op = String(body?.op || "");
+          const target = String(body?.target || "");
+          if (op === "tag") await api.revalidateTag(target);
+          else if (op === "layout") await api.revalidateLayout(target);
+          else if (op === "page") await api.revalidatePage(target);
+          else if (op === "path") await api.revalidatePath(target);
+          else return Response.json({ ok: false, error: `unknown op: ${op}` }, { status: 400 });
+          return Response.json({ ok: true, surface: "dinou-plugin-webhook", op, target });
+        } catch (err) {
+          return Response.json({ ok: false, error: String(err?.message || err) }, { status: 500 });
+        }
+      },
+    },
   ],
 };

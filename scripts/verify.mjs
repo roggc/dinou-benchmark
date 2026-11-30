@@ -6619,6 +6619,1057 @@ for (const fw of frameworks) {
         }
       })
     );
+
+    // =========================================================================
+    // PHASE 6 (Checks #79-#84): Exhaustive Revalidation Matrix
+    // =========================================================================
+
+    // Check 79 (Phase 6 — Stage 1): revalidatePath() Complete Matrix
+    checks.push(
+      await check("rigorous-cube-79-reval-path: revalidatePath() across (alpha)/(beta), [[...slug]] 0/2 segs, dynamic L2 ancestor, query/hash strip, relative path & monotonic updates", async () => {
+        const page = await browser.newPage();
+        const guards = attachStrictPageGuards(page);
+        try {
+          // 1. Warm sibling route groups (alpha)/promo & (beta)/settings at baseline 100
+          await page.goto(`${base}/rigorous/cube/group-collision/promo`, { waitUntil: "networkidle" });
+          await page.waitForFunction(() => Boolean(window.__BENCH_RIGOROUS__));
+          await page.evaluate(() => window.__BENCH_RIGOROUS__.resetState());
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-grp-outer-shell-seq", "100");
+          await waitForText(page, "#cube-grp-alpha-shell-seq", "100");
+          await waitForText(page, "#cube-grp-promo-shell-seq", "100");
+
+          await page.goto(`${base}/rigorous/cube/group-collision/settings`, { waitUntil: "networkidle" });
+          await waitForText(page, "#cube-grp-beta-shell-seq", "100");
+          await waitForText(page, "#cube-grp-settings-shell-seq", "100");
+
+          // Target (alpha)/promo while poisoning outer & (beta):
+          // 1a. Standard path revalidation refreshes promo page (co-located layout only; shared parent (alpha) stays frozen until targeted)
+          await page.goto(`${base}/rigorous/cube/group-collision/promo`, { waitUntil: "networkidle" });
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeGrpOuterShellSeq: 999,
+              cubeGrpAlphaShellSeq: 801,
+              cubeGrpPromoShellSeq: 802,
+              cubeGrpBetaShellSeq: 999,
+              cubeGrpSettingsShellSeq: 999,
+            });
+            await window.__BENCH_RIGOROUS__.revalidatePath("/rigorous/cube/group-collision/promo");
+          });
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-grp-promo-shell-seq", "802");
+          await waitForText(page, "#cube-grp-outer-shell-seq", "100");
+
+          // 1b. Explicit group layout segment "/rigorous/cube/group-collision/(alpha)" refreshes (alpha) layout only
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({ cubeGrpPromoShellSeq: 999 });
+            await window.__BENCH_RIGOROUS__.revalidatePath("/rigorous/cube/group-collision/(alpha)");
+          });
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-grp-alpha-shell-seq", "801");
+          await waitForText(page, "#cube-grp-promo-shell-seq", "802");
+          await waitForText(page, "#cube-grp-outer-shell-seq", "100");
+
+          await page.goto(`${base}/rigorous/cube/group-collision/settings`, { waitUntil: "networkidle" });
+          await waitForText(page, "#cube-grp-beta-shell-seq", "100");
+          await waitForText(page, "#cube-grp-settings-shell-seq", "100");
+
+          // 2. Optional catch-all [[...slug]]: 0-segment vs 2-segment isolation
+          await page.goto(`${base}/rigorous/cube/catchall-isg`, { waitUntil: "networkidle" });
+          await waitForText(page, "#cube-ca-l2-shell-seq", "100");
+          await waitForText(page, "#cube-ca-page-shell-seq", "100");
+          await page.goto(`${base}/rigorous/cube/catchall-isg/docs/v2`, { waitUntil: "networkidle" });
+          await waitForText(page, "#cube-ca-l2-shell-seq", "100");
+          await waitForText(page, "#cube-ca-page-shell-seq", "100");
+
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeCaOuterShellSeq: 999,
+              cubeCaRootL2ShellSeq: 803,
+              cubeCaRootPageShellSeq: 804,
+              cubeCaV2L2ShellSeq: 999,
+              cubeCaV2PageShellSeq: 999,
+            });
+            await window.__BENCH_RIGOROUS__.revalidatePath("/rigorous/cube/catchall-isg");
+          });
+          await page.goto(`${base}/rigorous/cube/catchall-isg`, { waitUntil: "networkidle" });
+          await waitForText(page, "#cube-ca-l2-shell-seq", "803");
+          await waitForText(page, "#cube-ca-page-shell-seq", "804");
+          await waitForText(page, "#cube-ca-outer-shell-seq", "100");
+
+          await page.goto(`${base}/rigorous/cube/catchall-isg/docs/v2`, { waitUntil: "networkidle" });
+          await waitForText(page, "#cube-ca-l2-shell-seq", "100");
+          await waitForText(page, "#cube-ca-page-shell-seq", "100");
+
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeCaV2L2ShellSeq: 805,
+              cubeCaV2PageShellSeq: 806,
+              cubeCaRootL2ShellSeq: 999,
+              cubeCaRootPageShellSeq: 999,
+            });
+            await window.__BENCH_RIGOROUS__.revalidatePath("/rigorous/cube/catchall-isg/docs/v2");
+          });
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-ca-l2-shell-seq", "805");
+          await waitForText(page, "#cube-ca-page-shell-seq", "806");
+
+          await page.goto(`${base}/rigorous/cube/catchall-isg`, { waitUntil: "networkidle" });
+          await waitForText(page, "#cube-ca-l2-shell-seq", "803");
+          await waitForText(page, "#cube-ca-page-shell-seq", "804");
+
+          // 3. Asymmetric chain L1(S) -> Dyn L2 -> L3(S) -> Page(PPR)
+          await page.goto(`${base}/rigorous/cube/triple-asym/dyn-l2/l3`, { waitUntil: "networkidle" });
+          await waitForText(page, "#cube-ta-l1-shell-seq", "100");
+          await waitForText(page, "#cube-ta-l3-shell-seq", "100");
+          await waitForText(page, "#cube-ta-page-shell-seq", "100");
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeTaL1ShellSeq: 999,
+              cubeTaDynL2HostSeq: 807,
+              cubeTaL3ShellSeq: 808,
+              cubeTaPageShellSeq: 809,
+              cubeTaPageHoleHostSeq: 810,
+            });
+            await window.__BENCH_RIGOROUS__.revalidatePath("/rigorous/cube/triple-asym/dyn-l2/l3");
+          });
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-ta-l1-shell-seq", "100");
+          await waitForText(page, "#cube-ta-dyn-l2-host-seq", "807");
+          await waitForText(page, "#cube-ta-l3-shell-seq", "808");
+          await waitForText(page, "#cube-ta-page-shell-seq", "809");
+          await waitForText(page, "#cube-ta-page-hole-host-seq", "810");
+
+          // 4. Query/hash/trailing-slash normalization + Relative path ("../settings") + back-to-back monotonic updates
+          await page.goto(`${base}/rigorous/cube/group-collision/promo`, { waitUntil: "networkidle" });
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({ cubeGrpPromoShellSeq: 811 });
+            await window.__BENCH_RIGOROUS__.revalidatePath("/rigorous/cube/group-collision/promo/?foo=bar#hash");
+          });
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-grp-promo-shell-seq", "811");
+
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeGrpBetaShellSeq: 999,
+              cubeGrpSettingsShellSeq: 812,
+            });
+            await window.__BENCH_RIGOROUS__.revalidatePath("../settings");
+          });
+          await page.goto(`${base}/rigorous/cube/group-collision/settings`, { waitUntil: "networkidle" });
+          await waitForText(page, "#cube-grp-settings-shell-seq", "812");
+          await waitForText(page, "#cube-grp-beta-shell-seq", "100");
+
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({ cubeGrpSettingsShellSeq: 813 });
+            await window.__BENCH_RIGOROUS__.revalidatePath("/rigorous/cube/group-collision/settings");
+            await window.__BENCH_RIGOROUS__.mutateState({ cubeGrpSettingsShellSeq: 814 });
+            await window.__BENCH_RIGOROUS__.revalidatePath("/rigorous/cube/group-collision/settings");
+          });
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-grp-settings-shell-seq", "814");
+
+          guards.assertClean("cube-79-reval-path");
+
+          // Restore baseline caches cleanly
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.resetState();
+            if (window.__BENCH_RIGOROUS__.framework === "dinou") {
+              await window.__BENCH_RIGOROUS__.revalidatePath("/rigorous/cube/group-collision/(alpha)");
+              await window.__BENCH_RIGOROUS__.revalidatePath("/rigorous/cube/group-collision/promo");
+              await window.__BENCH_RIGOROUS__.revalidatePath("/rigorous/cube/group-collision/(beta)");
+              await window.__BENCH_RIGOROUS__.revalidatePath("/rigorous/cube/group-collision/settings");
+              await window.__BENCH_RIGOROUS__.revalidatePath("/rigorous/cube/catchall-isg");
+              await window.__BENCH_RIGOROUS__.revalidatePath("/rigorous/cube/catchall-isg/docs/v2");
+              await window.__BENCH_RIGOROUS__.revalidatePath("/rigorous/cube/triple-asym/dyn-l2/l3");
+            }
+          });
+          return "(alpha) promo+segment isolated · [[...slug]] 0-seg & 2-seg isolated · triple-asym L1=100 L3=808 Page=809 · ?foo=bar#hash, ../settings & monotonic 813->814 OK";
+        } finally {
+          await page.close();
+        }
+      })
+    );
+
+    // Check 80 (Phase 6 — Stage 2): revalidateTag() Complete Matrix
+    checks.push(
+      await check("rigorous-cube-80-reval-tag: 5-slot shared fan-out, raw slot ID vs tag, ancestor-first cascade & partial-failure slotBackups rollback", async () => {
+        const page = await browser.newPage();
+        const guards = attachStrictPageGuards(page, { allowErrorBoundary: !fw.id.startsWith("dinou") });
+        try {
+          await page.goto(`${base}/rigorous/cube/reval-tag-matrix/dyn-l2/l3`, { waitUntil: "networkidle" });
+          await page.waitForFunction(() => Boolean(window.__BENCH_RIGOROUS__));
+          await page.evaluate(() => window.__BENCH_RIGOROUS__.resetState());
+          await page.reload({ waitUntil: "networkidle" });
+
+          const baselineIds = [
+            "#cube-tm-l1-shell-seq",
+            "#cube-tm-l1-slot-seq",
+            "#cube-tm-l2-host-seq",
+            "#cube-tm-l2-slot-seq",
+            "#cube-tm-l3-shell-seq",
+            "#cube-tm-l3-slot-seq",
+            "#cube-tm-page-shell-seq",
+            "#cube-tm-page-slot-seq",
+            "#cube-tm-hole-slot-seq",
+            "#cube-tm-partial-a-seq",
+            "#cube-tm-partial-b-seq",
+          ];
+          for (const id of baselineIds) {
+            await waitForText(page, id, "100");
+          }
+
+          // 1. Shared 5-slot tag fan-out across all placements while ALL static shells stay poisoned at 100
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeTmL1ShellSeq: 999,
+              cubeTmL3ShellSeq: 999,
+              cubeTmPageShellSeq: 999,
+              cubeTmDynL2HostSeq: 810,
+              cubeTmL1SlotSeq: 811,
+              cubeTmDynL2SlotSeq: 812,
+              cubeTmL3SlotSeq: 813,
+              cubeTmPageSlotSeq: 814,
+              cubeTmPageHoleSlotSeq: 815,
+            });
+            await window.__BENCH_RIGOROUS__.revalidateTag("cube-tm-shared-all");
+          });
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-tm-l1-slot-seq", "811");
+          await waitForText(page, "#cube-tm-l2-slot-seq", "812");
+          await waitForText(page, "#cube-tm-l3-slot-seq", "813");
+          await waitForText(page, "#cube-tm-page-slot-seq", "814");
+          await waitForText(page, "#cube-tm-hole-slot-seq", "815");
+          await waitForText(page, "#cube-tm-l2-host-seq", "810");
+          await waitForText(page, "#cube-tm-l1-shell-seq", "100");
+          await waitForText(page, "#cube-tm-l3-shell-seq", "100");
+          await waitForText(page, "#cube-tm-page-shell-seq", "100");
+
+          // 2. Raw slot ID ("cube-tm-l1-slot") vs declared tag ("cube-tm-page-only")
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeTmL1SlotSeq: 821,
+              cubeTmPageSlotSeq: 822,
+              cubeTmL3SlotSeq: 999,
+            });
+            await window.__BENCH_RIGOROUS__.revalidateTag("cube-tm-l1-slot");
+          });
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-tm-l1-slot-seq", "821");
+          await waitForText(page, "#cube-tm-page-slot-seq", "814");
+          await waitForText(page, "#cube-tm-l3-slot-seq", "813");
+          await waitForText(page, "#cube-tm-l1-shell-seq", "100");
+
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.revalidateTag("cube-tm-page-only");
+          });
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-tm-page-slot-seq", "822");
+          await waitForText(page, "#cube-tm-l3-slot-seq", "813");
+          await waitForText(page, "#cube-tm-page-shell-seq", "100");
+
+          // 3. Combined layout + page cascade tag ("cube-tm-cascade"): L1 -> L3 -> Page
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeTmL1ShellSeq: 831,
+              cubeTmL3ShellSeq: 832,
+              cubeTmPageShellSeq: 833,
+            });
+            await window.__BENCH_RIGOROUS__.revalidateTag("cube-tm-cascade");
+          });
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-tm-l1-shell-seq", "831");
+          await waitForText(page, "#cube-tm-l3-shell-seq", "832");
+          await waitForText(page, "#cube-tm-page-shell-seq", "833");
+
+          // 4. Partial-failure rollback: Slot A commits 841 while throwing Slot B restores last-known-good 100!
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeTmPartialASeq: 841,
+              cubeTmPartialBSeq: 842,
+              cubeTmPartialBThrow: true,
+            });
+            try {
+              await window.__BENCH_RIGOROUS__.revalidateTag("cube-tm-partial-fail");
+            } catch {}
+          });
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-tm-partial-a-seq", "841");
+          await waitForText(page, "#cube-tm-partial-b-seq", "100");
+
+          // Clear fault and re-revalidate -> Slot B recovers cleanly to 842
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({ cubeTmPartialBThrow: false });
+            await window.__BENCH_RIGOROUS__.revalidateTag("cube-tm-partial-fail");
+          });
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-tm-partial-b-seq", "842");
+
+          guards.assertClean("cube-80-reval-tag");
+
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.resetState();
+            if (window.__BENCH_RIGOROUS__.framework === "dinou") {
+              await window.__BENCH_RIGOROUS__.revalidateTag("cube-tm-shared-all");
+              await window.__BENCH_RIGOROUS__.revalidateTag("cube-tm-cascade");
+              await window.__BENCH_RIGOROUS__.revalidateTag("cube-tm-partial-fail");
+            }
+          });
+          return "5-slot shared fan-out (hosts=100) · raw ID vs tag · cascade L1->L3->Page · partial-failure rollback (A=841, B kept 100 -> recovered 842) OK";
+        } finally {
+          await page.close();
+        }
+      })
+    );
+
+    // Check 81 (Phase 6 — Stage 3): revalidateLayout() & revalidatePage() Surgical Contracts, No-Op Guards & Causal _old Hydration Snapshots
+    checks.push(
+      await check("rigorous-cube-81-reval-layout-page: surgical L3 under dynamic L2, no-op guards, concurrent stampede & causal _old hydration snapshot", async () => {
+        const page = await browser.newPage();
+        const guards = attachStrictPageGuards(page);
+        let pageA = null;
+        let pageB = null;
+        try {
+          await page.goto(`${base}/rigorous/cube/triple-asym/dyn-l2/l3`, { waitUntil: "networkidle" });
+          await page.waitForFunction(() => Boolean(window.__BENCH_RIGOROUS__));
+          await page.evaluate(() => window.__BENCH_RIGOROUS__.resetState());
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-ta-l1-shell-seq", "100");
+          await waitForText(page, "#cube-ta-l3-shell-seq", "100");
+          await waitForText(page, "#cube-ta-page-shell-seq", "100");
+
+          // 1. Surgical L3 layout under dynamic L2 (L1 & Page poisoned stay 100)
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeTaL1ShellSeq: 999,
+              cubeTaL3ShellSeq: 851,
+              cubeTaPageShellSeq: 999,
+            });
+            await window.__BENCH_RIGOROUS__.revalidateLayout("/rigorous/cube/triple-asym/dyn-l2/l3");
+          });
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-ta-l3-shell-seq", "851");
+          await waitForText(page, "#cube-ta-l1-shell-seq", "100");
+          await waitForText(page, "#cube-ta-page-shell-seq", "100");
+
+          // Surgical Page only (L1=100, L3 stays 851 even when poisoned to 999)
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeTaL3ShellSeq: 999,
+              cubeTaPageShellSeq: 852,
+            });
+            await window.__BENCH_RIGOROUS__.revalidatePage("/rigorous/cube/triple-asym/dyn-l2/l3");
+          });
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-ta-page-shell-seq", "852");
+          await waitForText(page, "#cube-ta-l3-shell-seq", "851");
+          await waitForText(page, "#cube-ta-l1-shell-seq", "100");
+
+          // 2. Safe no-op guards: Dynamic L2 & non-existent route must not crash or write phantom dist2 files
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.revalidateLayout("/rigorous/cube/triple-asym/dyn-l2");
+            await window.__BENCH_RIGOROUS__.revalidateLayout("/rigorous/cube/does-not-exist-81");
+            await window.__BENCH_RIGOROUS__.revalidatePage("/rigorous/cube/does-not-exist-81");
+          });
+          if (fw.id.startsWith("dinou")) {
+            assert(
+              !existsSync(path.join(cwd, ".dinou", "dist2", "rigorous", "cube", "does-not-exist-81")),
+              "revalidateLayout/Page on non-existent path created phantom dist2 directory"
+            );
+            assert(
+              !existsSync(path.join(cwd, ".dinou", "dist2", "rigorous", "cube", "triple-asym", "dyn-l2", "layout.rsc")),
+              "revalidateLayout on Dynamic L2 wrote stale layout.rsc"
+            );
+          }
+
+          // 3. Concurrent stampede: Promise.all([revalidateLayout x2, revalidatePage, revalidateTag])
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeTaL3ShellSeq: 853,
+              cubeTaPageShellSeq: 854,
+              cubeTaL3SlotSeq: 855,
+            });
+            await Promise.all([
+              window.__BENCH_RIGOROUS__.revalidateLayout("/rigorous/cube/triple-asym/dyn-l2/l3"),
+              window.__BENCH_RIGOROUS__.revalidateLayout("/rigorous/cube/triple-asym/dyn-l2/l3"),
+              window.__BENCH_RIGOROUS__.revalidatePage("/rigorous/cube/triple-asym/dyn-l2/l3"),
+              window.__BENCH_RIGOROUS__.revalidateTag("cube-ta-l3-slot-tag"),
+            ]);
+          });
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-ta-l3-shell-seq", "853");
+          await waitForText(page, "#cube-ta-page-shell-seq", "854");
+          await waitForText(page, "#cube-ta-l3-slot-seq", "855");
+          await waitForText(page, "#cube-ta-l1-shell-seq", "100");
+
+          // 4. Live browser hydration + causal _old snapshot verification (V1=853/854 -> V2=860/861)
+          pageA = await browser.newPage();
+          const guardsA = attachStrictPageGuards(pageA);
+          let causalOldVerified = "inline-ssr";
+
+          await pageA.goto(`${base}/rigorous/cube/triple-asym/dyn-l2/l3`, { waitUntil: "networkidle" });
+          await waitForText(pageA, "#cube-ta-l3-shell-seq", "853");
+          await waitForText(pageA, "#cube-ta-page-shell-seq", "854");
+
+          let v1LayoutBuildId = "";
+          let v1PageBuildId = "";
+          if (fw.id.startsWith("dinou")) {
+            const l3MetaPath = path.join(cwd, ".dinou", "dist2", "rigorous", "cube", "triple-asym", "dyn-l2", "l3", "layout.metadata.json");
+            const pageMetaPath = path.join(cwd, ".dinou", "dist2", "rigorous", "cube", "triple-asym", "dyn-l2", "l3", "metadata.json");
+            const l3MetaV1 = JSON.parse(await readFile(l3MetaPath, "utf8"));
+            const pageMetaV1 = JSON.parse(await readFile(pageMetaPath, "utf8"));
+            v1LayoutBuildId = String(l3MetaV1.generatedAt || "");
+            v1PageBuildId = String(pageMetaV1.generatedAt || "");
+          }
+
+          // Advance server to V2 (860/861) while Tab A stays on V1!
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeTaL3ShellSeq: 860,
+              cubeTaPageShellSeq: 861,
+            });
+            await window.__BENCH_RIGOROUS__.revalidateLayout("/rigorous/cube/triple-asym/dyn-l2/l3");
+            await window.__BENCH_RIGOROUS__.revalidatePage("/rigorous/cube/triple-asym/dyn-l2/l3");
+          });
+          await waitForText(pageA, "#cube-ta-l3-shell-seq", "853");
+          await waitForText(pageA, "#cube-ta-page-shell-seq", "854");
+          guardsA.assertClean("cube-81-causal-tab-a");
+
+          if (fw.id.startsWith("dinou")) {
+            // Verify causal _old snapshots serve exact V1 (853/854) for ?____build_id____=T1 while fresh serves V2 (860/861)!
+            const oldPageRes = await timedFetch(
+              `${base}/____rsc_page____/rigorous/cube/triple-asym/dyn-l2/l3?____build_id____=${v1PageBuildId}`
+            );
+            const freshPageRes = await timedFetch(
+              `${base}/____rsc_page____/rigorous/cube/triple-asym/dyn-l2/l3`
+            );
+            const oldLayoutRes = await timedFetch(
+              `${base}/____rsc_layout____/rigorous/cube/triple-asym/dyn-l2/l3?____build_id____=${v1LayoutBuildId}`
+            );
+            const freshLayoutRes = await timedFetch(
+              `${base}/____rsc_layout____/rigorous/cube/triple-asym/dyn-l2/l3`
+            );
+            assert(
+              oldPageRes.status === 200 && oldPageRes.body.includes("854") && !oldPageRes.body.includes("861"),
+              `Causal _old page RSC (?____build_id____=${v1PageBuildId}) expected V1=854, got status=${oldPageRes.status}`
+            );
+            assert(
+              freshPageRes.status === 200 && freshPageRes.body.includes("861"),
+              `Fresh page RSC expected V2=861, got status=${freshPageRes.status}`
+            );
+            assert(
+              oldLayoutRes.status === 200 && oldLayoutRes.body.includes("853") && !oldLayoutRes.body.includes("860"),
+              `Causal _old layout RSC (?____build_id____=${v1LayoutBuildId}) expected V1=853, got status=${oldLayoutRes.status}`
+            );
+            assert(
+              freshLayoutRes.status === 200 && freshLayoutRes.body.includes("860"),
+              `Fresh layout RSC expected V2=860, got status=${freshLayoutRes.status}`
+            );
+            causalOldVerified = `_old page(854)&layout(853) vs fresh(861/860)`;
+          }
+
+          // Fresh Tab B must receive V2 (860/861) immediately!
+          pageB = await browser.newPage();
+          const guardsB = attachStrictPageGuards(pageB);
+          await pageB.goto(`${base}/rigorous/cube/triple-asym/dyn-l2/l3`, { waitUntil: "networkidle" });
+          await waitForText(pageB, "#cube-ta-l3-shell-seq", "860");
+          await waitForText(pageB, "#cube-ta-page-shell-seq", "861");
+          guardsB.assertClean("cube-81-causal-tab-b");
+
+          guards.assertClean("cube-81-reval-layout-page");
+
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.resetState();
+            if (window.__BENCH_RIGOROUS__.framework === "dinou") {
+              await window.__BENCH_RIGOROUS__.revalidateLayout("/rigorous/cube/triple-asym/dyn-l2/l3");
+              await window.__BENCH_RIGOROUS__.revalidatePage("/rigorous/cube/triple-asym/dyn-l2/l3");
+              await window.__BENCH_RIGOROUS__.revalidateTag("cube-ta-l3-slot-tag");
+            }
+          });
+          return `surgical L3/Page OK · no-op guards OK · concurrent stampede OK · causal hydration (${causalOldVerified}, Tab A=853/854, Tab B=860/861, 0 #418)`;
+        } finally {
+          if (pageA) await pageA.close();
+          if (pageB) await pageB.close();
+          await page.close();
+        }
+      })
+    );
+
+    // Check 82 (Phase 6 — Stage 4): refreshSlot() Complete Matrix
+    checks.push(
+      await check("rigorous-cube-82-refresh-slot: { fresh: false|true }, <500ms rapid sequential, shared tag, nested Outer/Inner, refreshSlot('*') & cross-route propagation", async () => {
+        const page = await browser.newPage();
+        const guards = attachStrictPageGuards(page);
+        try {
+          await page.goto(`${base}/rigorous/cube/refresh-slot-matrix/page-a`, { waitUntil: "networkidle" });
+          await page.waitForFunction(() => Boolean(window.__BENCH_RIGOROUS__));
+          await page.evaluate(() => window.__BENCH_RIGOROUS__.resetState());
+          await delayMs(1150);
+          await page.reload({ waitUntil: "networkidle" });
+
+          const baseIds = [
+            "#cube-rsm-l1-shell-seq",
+            "#cube-rsm-l1-shared-seq",
+            "#cube-rsm-ttl1-seq",
+            "#cube-rsm-pagea-shell-seq",
+            "#cube-rsm-cart-seq",
+            "#cube-rsm-page-shared-seq",
+            "#cube-rsm-outer-seq",
+            "#cube-rsm-inner-seq",
+            "#cube-rsm-nocache-seq",
+          ];
+          for (const id of baseIds) {
+            await waitForText(page, id, "100");
+          }
+
+          // Warm Page B so its static shell is cached at 100
+          await page.goto(`${base}/rigorous/cube/refresh-slot-matrix/page-b`, { waitUntil: "networkidle" });
+          await waitForText(page, "#cube-rsm-pageb-shell-seq", "100");
+          await waitForText(page, "#cube-rsm-cart-seq", "100");
+
+          // Return to Page A and poison all 3 static host shells for the remainder of the check
+          await page.goto(`${base}/rigorous/cube/refresh-slot-matrix/page-a`, { waitUntil: "networkidle" });
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeRsmL1ShellSeq: 999,
+              cubeRsmPageAShellSeq: 999,
+              cubeRsmPageBShellSeq: 999,
+              cubeRsmSharedCartSeq: 821,
+              cubeRsmTtl1Seq: 822,
+            });
+          });
+
+          // 1. { fresh: false } returns cached 100 on valid cache, then updates after revalidateTag or 1s TTL expiry
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.refreshSlot("cube-rsm-shared-cart", false);
+          });
+          await delayMs(350);
+          await waitForText(page, "#cube-rsm-cart-seq", "100");
+
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.revalidateTag("rsm-cart-tag");
+            await window.__BENCH_RIGOROUS__.refreshSlot("cube-rsm-shared-cart", false);
+          });
+          await waitForText(page, "#cube-rsm-cart-seq", "821");
+
+          await delayMs(1150);
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.refreshSlot("cube-rsm-ttl1", false);
+          });
+          await waitForText(page, "#cube-rsm-ttl1-seq", "822");
+
+          // 2. Rapid <500ms sequential { fresh: true } (823 -> 824, zero stale recentFreshSlotRenders)
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({ cubeRsmSharedCartSeq: 823 });
+            await window.__BENCH_RIGOROUS__.refreshSlot("cube-rsm-shared-cart", true);
+          });
+          await waitForText(page, "#cube-rsm-cart-seq", "823");
+
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({ cubeRsmSharedCartSeq: 824 });
+            await window.__BENCH_RIGOROUS__.refreshSlot("cube-rsm-shared-cart", true);
+          });
+          await waitForText(page, "#cube-rsm-cart-seq", "824");
+
+          // On Dinou, also verify rapid <500ms sequential HTTP ?fresh=true&t=<nonce> returns fresh values immediately
+          // while identical URLs within 500ms are safely stampede-deduplicated (recentFreshSlotRenders)
+          if (fw.id.startsWith("dinou")) {
+            await page.evaluate(async () => {
+              await window.__BENCH_RIGOROUS__.mutateState({ cubeRsmSharedCartSeq: 8241 });
+            });
+            const direct1 = await timedFetch(`${base}/____rsc_slot____/cube-rsm-shared-cart?fresh=true&t=8241`);
+            assert(direct1.status === 200 && direct1.body.includes("8241"), `Direct ?fresh=true&t=8241 expected 8241, got ${direct1.status}`);
+            await page.evaluate(async () => {
+              await window.__BENCH_RIGOROUS__.mutateState({ cubeRsmSharedCartSeq: 8242 });
+            });
+            const direct2 = await timedFetch(`${base}/____rsc_slot____/cube-rsm-shared-cart?fresh=true&t=8242`);
+            assert(
+              direct2.status === 200 && direct2.body.includes("8242"),
+              `Rapid <500ms direct ?fresh=true&t=8242 returned stale value instead of 8242`
+            );
+          }
+
+          // 3. Shared multi-slot tag refreshSlot("rsm-shared", true) updates BOTH L1 and Page A slots simultaneously
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeRsmL1SharedTagSeq: 825,
+              cubeRsmPageSharedTagSeq: 826,
+            });
+            await window.__BENCH_RIGOROUS__.refreshSlot("rsm-shared", true);
+          });
+          await waitForText(page, "#cube-rsm-l1-shared-seq", "825");
+          await waitForText(page, "#cube-rsm-page-shared-seq", "826");
+          await waitForText(page, "#cube-rsm-l1-shell-seq", "100");
+          await waitForText(page, "#cube-rsm-pagea-shell-seq", "100");
+
+          // 4. Nested Outer -> Inner isolation
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeRsmOuterSeq: 827,
+              cubeRsmInnerSeq: 828,
+            });
+            await window.__BENCH_RIGOROUS__.refreshSlot("cube-rsm-inner", true);
+          });
+          await waitForText(page, "#cube-rsm-inner-seq", "828");
+          await waitForText(page, "#cube-rsm-outer-seq", "100");
+
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({ cubeRsmInnerSeq: 999 });
+            await window.__BENCH_RIGOROUS__.refreshSlot("cube-rsm-outer", true);
+          });
+          await waitForText(page, "#cube-rsm-outer-seq", "827");
+          await waitForText(page, "#cube-rsm-inner-seq", "828");
+
+          // 5. Wildcard refreshSlot("*", true) across L1 + Page + PPR hole while shells stay 100
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeRsmL1SharedTagSeq: 829,
+              cubeRsmPageSharedTagSeq: 830,
+              cubeRsmSharedCartSeq: 831,
+              cubeRsmInnerSeq: 832,
+              cubeRsmNoCacheSeq: 833,
+            });
+            await window.__BENCH_RIGOROUS__.refreshSlot("*", true);
+          });
+          await waitForText(page, "#cube-rsm-l1-shared-seq", "829");
+          await waitForText(page, "#cube-rsm-page-shared-seq", "830");
+          await waitForText(page, "#cube-rsm-cart-seq", "831");
+          await waitForText(page, "#cube-rsm-inner-seq", "832");
+          await waitForText(page, "#cube-rsm-nocache-seq", "833");
+          await waitForText(page, "#cube-rsm-l1-shell-seq", "100");
+          await waitForText(page, "#cube-rsm-pagea-shell-seq", "100");
+
+          // 6. Cross-route shared slot propagation Page A -> Page B (soft-nav + F5) with Page B shell frozen at 100!
+          await page.click("#link-rsm-b");
+          await page.locator("#cube-rsm-page-b").waitFor({ state: "visible", timeout: 12_000 });
+          await waitForText(page, "#cube-rsm-pageb-shell-seq", "100");
+          await waitForText(page, "#cube-rsm-cart-seq", "831");
+
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-rsm-pageb-shell-seq", "100");
+          await waitForText(page, "#cube-rsm-l1-shell-seq", "100");
+          await waitForText(page, "#cube-rsm-cart-seq", "831");
+
+          guards.assertClean("cube-82-refresh-slot");
+
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.resetState();
+            if (window.__BENCH_RIGOROUS__.framework === "dinou") {
+              await window.__BENCH_RIGOROUS__.revalidateTag("rsm-cart-tag");
+              await window.__BENCH_RIGOROUS__.revalidateTag("rsm-shared");
+              await window.__BENCH_RIGOROUS__.revalidateTag("rsm-outer-tag");
+              await window.__BENCH_RIGOROUS__.revalidateTag("rsm-inner-tag");
+            }
+          });
+          return "{fresh:false} hit+tag+TTL1 · rapid <500ms {fresh:true} · shared tag · nested Outer/Inner · refreshSlot('*') · cross-route Page B(shell=100, cart=831) OK";
+        } finally {
+          await page.close();
+        }
+      })
+    );
+
+    // Check 83 (Phase 6 — Stage 5): Clock-Based TTL (revalidate = N) Exhaustive Matrix
+    checks.push(
+      await check("rigorous-cube-83-ttl-matrix: simultaneous L1(1s)+L2(1s) cascade, all-3-axes 1s slots, per-param revalidate(params) & mid-ISR dynamic bailout", async () => {
+        const page = await browser.newPage();
+        const guards = attachStrictPageGuards(page, { allowErrorBoundary: !fw.id.startsWith("dinou") });
+        try {
+          // 1. Multi-level simultaneous cascade: L1(1s) + L2(1s) expire together while L3(3600s) + Page(3600s) stay 100
+          await page.goto(`${base}/rigorous/cube/ttl-matrix/cascade/l2/l3`, { waitUntil: "networkidle" });
+          await page.waitForFunction(() => Boolean(window.__BENCH_RIGOROUS__));
+          await page.evaluate(() => window.__BENCH_RIGOROUS__.resetState());
+          await delayMs(1200);
+          await page.reload({ waitUntil: "networkidle" });
+          await delayMs(350);
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-ttl-cas-l1-seq", "100");
+          await waitForText(page, "#cube-ttl-cas-l2-seq", "100");
+          await waitForText(page, "#cube-ttl-cas-l3-seq", "100");
+          await waitForText(page, "#cube-ttl-cas-page-seq", "100");
+
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeTtlCasL1Seq: 831,
+              cubeTtlCasL2Seq: 832,
+              cubeTtlCasL3Seq: 999,
+              cubeTtlCasPageSeq: 999,
+            });
+          });
+          await delayMs(1250);
+          await page.reload({ waitUntil: "networkidle" });
+          await delayMs(500);
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-ttl-cas-l1-seq", "831");
+          await waitForText(page, "#cube-ttl-cas-l2-seq", "832");
+          await waitForText(page, "#cube-ttl-cas-l3-seq", "100");
+          await waitForText(page, "#cube-ttl-cas-page-seq", "100");
+
+          // 2. All-3-axes simultaneous 1s slots under asymmetric PPR (shells 3600s frozen at 100)
+          await page.goto(`${base}/rigorous/cube/ttl-matrix/all-axes-slots/dyn-l2/l3`, { waitUntil: "networkidle" });
+          await delayMs(1200);
+          await page.reload({ waitUntil: "networkidle" });
+          await delayMs(350);
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-ttl-all-l1-shell-seq", "100");
+          await waitForText(page, "#cube-ttl-all-l1-slot-seq", "100");
+          await waitForText(page, "#cube-ttl-all-l3-shell-seq", "100");
+          await waitForText(page, "#cube-ttl-all-l3-slot-seq", "100");
+          await waitForText(page, "#cube-ttl-all-page-shell-seq", "100");
+          await waitForText(page, "#cube-ttl-all-page-slot-seq", "100");
+          await waitForText(page, "#cube-ttl-all-hole-slot-seq", "100");
+
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeTtlAllL1ShellSeq: 999,
+              cubeTtlAllL3ShellSeq: 999,
+              cubeTtlAllPageShellSeq: 999,
+              cubeTtlAllDynL2Seq: 840,
+              cubeTtlAllL1SlotSeq: 841,
+              cubeTtlAllL3SlotSeq: 842,
+              cubeTtlAllPageShellSlotSeq: 843,
+              cubeTtlAllPageHoleSlotSeq: 844,
+            });
+          });
+          await delayMs(1250);
+          await page.reload({ waitUntil: "networkidle" });
+          await delayMs(500);
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-ttl-all-l1-slot-seq", "841");
+          await waitForText(page, "#cube-ttl-all-l3-slot-seq", "842");
+          await waitForText(page, "#cube-ttl-all-page-slot-seq", "843");
+          await waitForText(page, "#cube-ttl-all-hole-slot-seq", "844");
+          await waitForText(page, "#cube-ttl-all-dyn-l2-seq", "840");
+          await waitForText(page, "#cube-ttl-all-l1-shell-seq", "100");
+          await waitForText(page, "#cube-ttl-all-l3-shell-seq", "100");
+          await waitForText(page, "#cube-ttl-all-page-shell-seq", "100");
+
+          // 3. Per-param dynamic revalidate(params): fast (1s), slow (3600s), live (0s)
+          await page.goto(`${base}/rigorous/cube/ttl-matrix/dynamic-fn/fast`, { waitUntil: "networkidle" });
+          await waitForText(page, "#cube-ttl-dyn-seq", "100");
+          await page.goto(`${base}/rigorous/cube/ttl-matrix/dynamic-fn/slow`, { waitUntil: "networkidle" });
+          await waitForText(page, "#cube-ttl-dyn-seq", "100");
+          await page.goto(`${base}/rigorous/cube/ttl-matrix/dynamic-fn/live`, { waitUntil: "networkidle" });
+          await waitForText(page, "#cube-ttl-dyn-seq", "100");
+
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeTtlDynFastSeq: 851,
+              cubeTtlDynSlowSeq: 999,
+              cubeTtlDynLiveSeq: 852,
+            });
+          });
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-ttl-dyn-seq", "852");
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({ cubeTtlDynLiveSeq: 853 });
+          });
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-ttl-dyn-seq", "853");
+
+          await delayMs(1250);
+          await page.goto(`${base}/rigorous/cube/ttl-matrix/dynamic-fn/fast`, { waitUntil: "networkidle" });
+          await delayMs(450);
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-ttl-dyn-seq", "851");
+
+          await page.goto(`${base}/rigorous/cube/ttl-matrix/dynamic-fn/slow`, { waitUntil: "networkidle" });
+          await waitForText(page, "#cube-ttl-dyn-seq", "100");
+
+          // 4. Mid-ISR dynamic bailout (revalidate = 1 -> conditionally reads x-ttl-probe header on regen)
+          await page.goto(`${base}/rigorous/cube/ttl-matrix/mid-isr-bailout`, { waitUntil: "networkidle" });
+          await waitForText(page, "#cube-ttl-bailout-seq", "100");
+          await waitForText(page, "#cube-ttl-bailout-probe", "static");
+
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeTtlBailoutSeq: 860,
+              cubeTtlTriggerBailout: true,
+            });
+          });
+          await delayMs(1250);
+          // Trigger background ISR regeneration
+          await timedFetch(`${base}/rigorous/cube/ttl-matrix/mid-isr-bailout`, {
+            headers: { "x-ttl-probe": "trigger" },
+          });
+          await delayMs(500);
+
+          const probeA = await timedFetch(`${base}/rigorous/cube/ttl-matrix/mid-isr-bailout`, {
+            headers: { "x-ttl-probe": "live-alpha" },
+          });
+          const probeB = await timedFetch(`${base}/rigorous/cube/ttl-matrix/mid-isr-bailout`, {
+            headers: { "x-ttl-probe": "live-beta" },
+          });
+          assert(
+            probeA.status === 200 && probeA.body.includes("live-alpha") && probeA.body.includes("860"),
+            `Mid-ISR dynamic bailout failed for live-alpha (status=${probeA.status}, hasAlpha=${probeA.body.includes("live-alpha")}, hasStatic=${probeA.body.includes(">static<")})`
+          );
+          assert(
+            probeB.status === 200 && probeB.body.includes("live-beta") && probeB.body.includes("860"),
+            `Mid-ISR dynamic bailout failed for live-beta (status=${probeB.status}, hasBeta=${probeB.body.includes("live-beta")})`
+          );
+
+          guards.assertClean("cube-83-ttl-matrix");
+
+          await page.evaluate(() => window.__BENCH_RIGOROUS__.resetState());
+          return "L1(1s)+L2(1s) cascade (L3/Page=100) · all-4 1s slots (shells=100) · revalidate(params) fast/slow/live · mid-ISR bailout (live-alpha/live-beta) OK";
+        } finally {
+          await page.close();
+        }
+      })
+    );
+
+    // Check 84 (Phase 6 — Stage 6): Revalidation Trigger Surfaces x Distributed Multi-Pod / Edge Runtimes
+    checks.push(
+      await check("rigorous-cube-84-reval-surfaces: Server Function, API/Plugin Webhook, Standalone Worker & Multi-Pod/Edge KV (Redis, Deno KV, Cloudflare KV + waitUntil)", async () => {
+        const page = await browser.newPage();
+        const guards = attachStrictPageGuards(page);
+        try {
+          // Surface A: Server Function ("use server")
+          await page.goto(`${base}/rigorous/cube/reval-tag-matrix/dyn-l2/l3`, { waitUntil: "networkidle" });
+          await page.waitForFunction(() => Boolean(window.__BENCH_RIGOROUS__));
+          await page.evaluate(() => window.__BENCH_RIGOROUS__.resetState());
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-tm-l1-shell-seq", "100");
+          await waitForText(page, "#cube-tm-l1-slot-seq", "100");
+
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.mutateState({
+              cubeTmL1ShellSeq: 999,
+              cubeTmL1SlotSeq: 871,
+            });
+            await window.__BENCH_RIGOROUS__.revalidateTag("cube-tm-l1-only");
+          });
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-tm-l1-slot-seq", "871");
+          await waitForText(page, "#cube-tm-l1-shell-seq", "100");
+
+          // Surface B: Out-of-band API / Plugin Webhook POST /api/cube-webhook (outside React render!)
+          const postWebhook = async (payload) => {
+            const res = await fetch(`${base}/api/cube-webhook`, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify(payload),
+            });
+            const json = await res.json().catch(() => ({}));
+            assert(res.status === 200 && json.ok === true, `Webhook ${payload.op} failed (${res.status}): ${JSON.stringify(json)}`);
+            return json;
+          };
+
+          await postWebhook({
+            op: "tag",
+            target: "cube-tm-page-only",
+            mutate: { cubeTmPageSlotSeq: 872, cubeTmPageShellSeq: 999 },
+          });
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-tm-page-slot-seq", "872");
+          await waitForText(page, "#cube-tm-page-shell-seq", "100");
+
+          await postWebhook({
+            op: "layout",
+            target: "/rigorous/cube/reval-tag-matrix/dyn-l2/l3",
+            mutate: { cubeTmL3ShellSeq: 873 },
+          });
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-tm-l3-shell-seq", "873");
+          await waitForText(page, "#cube-tm-l1-shell-seq", "100");
+
+          await postWebhook({
+            op: "page",
+            target: "/rigorous/cube/reval-tag-matrix/dyn-l2/l3",
+            mutate: { cubeTmPageShellSeq: 874 },
+          });
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-tm-page-shell-seq", "874");
+
+          await postWebhook({
+            op: "path",
+            target: "/rigorous/cube/reval-tag-matrix/dyn-l2/l3",
+            mutate: { cubeTmL3ShellSeq: 875, cubeTmPageShellSeq: 876 },
+          });
+          await page.reload({ waitUntil: "networkidle" });
+          await waitForText(page, "#cube-tm-l3-shell-seq", "875");
+          await waitForText(page, "#cube-tm-page-shell-seq", "876");
+          await waitForText(page, "#cube-tm-l1-shell-seq", "100");
+
+          guards.assertClean("cube-84-surfaces-ab");
+
+          if (!fw.id.startsWith("dinou")) {
+            await page.evaluate(() => window.__BENCH_RIGOROUS__.resetState());
+            assert(
+              false,
+              "Surfaces A (Server Action) & B (Route Handler webhook) passed, but Surface C (standalone out-of-band worker process revalidation API) and Surface D (built-in CloudflareKVStorage+waitUntil / DenoKVStorage / RedisStorage cross-pod adapters) are not built into Next.js core"
+            );
+          }
+
+          // Surface C & Surface D (Dinou): Standalone out-of-band child Node worker + Distributed KV / Redis / Deno KV parity
+          const dinouCoreDir = resolveDinouCoreDir(fw.dir);
+          const ssrEngineUrl = pathToFileURL(path.join(cwd, ".dinou", "node", "ssr-engine.mjs")).href;
+          const rscEngineUrl = pathToFileURL(path.join(cwd, ".dinou", "node", "rsc-engine.mjs")).href;
+          const storageUrl = pathToFileURL(path.join(dinouCoreDir, "storage-adapter.js")).href;
+          const reqCtxUrl = pathToFileURL(path.join(dinouCoreDir, "request-context.js")).href;
+
+          const workerScript = `
+            import fs from "node:fs";
+            import path from "node:path";
+            const ssrMod = await import(${JSON.stringify(ssrEngineUrl)});
+            if (typeof ssrMod?.renderHtml === "function") {
+              globalThis.__DINOU_RENDER_HTML_STREAM__ = ssrMod.renderHtml;
+            }
+            const rscMod = await import(${JSON.stringify(rscEngineUrl)});
+            const { revalidateTag, revalidatePath } = rscMod;
+            const {
+              CloudflareKVStorage,
+              DenoKVStorage,
+              RedisStorage,
+              FileSystemStorage,
+              setStorageAdapter,
+            } = await import(${JSON.stringify(storageUrl)});
+            const { requestStorage } = await import(${JSON.stringify(reqCtxUrl)});
+
+            // --- Surface C: Standalone worker outside React/ALS context ---
+            const dist2 = path.resolve(process.cwd(), ".dinou/dist2");
+            setStorageAdapter(new FileSystemStorage(dist2));
+            const pageMetaPath = path.join(dist2, "rigorous/cube/reval-tag-matrix/dyn-l2/l3/metadata.json");
+            const beforeMeta = JSON.parse(fs.readFileSync(pageMetaPath, "utf8"));
+            const beforeGen = Number(beforeMeta.generatedAt || 0);
+            // Relative path without ALS context must NOT throw TypeError
+            await revalidatePath("./relative-without-als-noop");
+            await revalidateTag("cube-tm-l3-only");
+            await revalidatePath("/rigorous/cube/reval-tag-matrix/dyn-l2/l3");
+            const afterMeta = JSON.parse(fs.readFileSync(pageMetaPath, "utf8"));
+            if (Number(afterMeta.generatedAt || 0) <= beforeGen) {
+              throw new Error("Standalone worker revalidatePath did not advance metadata.json generatedAt");
+            }
+
+            // --- Surface D.1: CloudflareKVStorage Isolate A -> Cold Isolate B + per-request IoContext + waitUntil ---
+            const createMockCfKv = () => {
+              const map = new Map();
+              return {
+                async get(k) { return map.has(k) ? map.get(k).value : null; },
+                async getWithMetadata(k) {
+                  const e = map.get(k);
+                  return e ? { value: e.value, metadata: e.metadata } : { value: null, metadata: null };
+                },
+                async put(k, v, opts) { map.set(k, { value: v, metadata: opts?.metadata ?? null }); },
+                async delete(k) { map.delete(k); },
+                async list(opts = {}) {
+                  const pfx = opts?.prefix || "";
+                  const keys = [];
+                  for (const [name, entry] of map.entries()) {
+                    if (!pfx || name.startsWith(pfx)) keys.push({ name, metadata: entry.metadata });
+                  }
+                  return { keys, list_complete: true };
+                },
+              };
+            };
+            const cfSharedKv = createMockCfKv();
+            const cfTenantBKv = createMockCfKv();
+            const cfPodA = new CloudflareKVStorage(cfSharedKv, { hydrateFromDisk: true });
+            const cfPodB = new CloudflareKVStorage(cfSharedKv, { hydrateFromDisk: true });
+            const keyHtml = "rigorous/cube/reval-tag-matrix/dyn-l2/l3/index.html";
+            const keySlot = "slots/cube-tm-l1-slot/slot.json";
+            await cfPodA.set(keyHtml, "<html>v1</html>", { tags: ["cube-tm-page"], generatedAt: 1000 });
+            await cfPodA.set(keySlot, JSON.stringify({ seq: 881 }), { slotId: "cube-tm-l1-slot", tags: ["cube-tm-shared-all"] });
+            await cfPodA.markTagInvalidatedAsync("cube-tm-shared-all");
+            await cfPodA.delete(keyHtml);
+            // Cold Isolate B must see tombstone (blocking stale .dinou/dist2 resurrection) & tag invalidation!
+            if (!(await cfPodB.isKeyDeleted(keyHtml))) throw new Error("CF Isolate B missed delete tombstone");
+            if ((await cfPodB.getTagInvalidatedAtAsync("cube-tm-shared-all")) <= 0) throw new Error("CF Isolate B missed tag invalidation");
+            // Simulate waitUntil SWR background write on Isolate A
+            const waitUntilQueue = [];
+            const mockCtx = { waitUntil(p) { waitUntilQueue.push(Promise.resolve(p)); } };
+            mockCtx.waitUntil(cfPodA.set(keyHtml, "<html>v2-waituntil</html>", { tags: ["cube-tm-page"], generatedAt: 2000 }));
+            await Promise.all(waitUntilQueue);
+            if (await cfPodB.isKeyDeleted(keyHtml)) throw new Error("CF Isolate B tombstone not cleared after rewrite");
+            const cfRead = await cfPodB.get(keyHtml);
+            if (cfRead?.content !== "<html>v2-waituntil</html>") throw new Error("CF Isolate B read stale content");
+            // Per-request env.DINOU_CACHE isolation (zero cross-request IoContext leak)
+            await requestStorage.run({ env: { DINOU_CACHE: cfTenantBKv } }, async () => {
+              await cfPodA.set("tenant-b-only.txt", "isolated-b");
+            });
+            if (await cfPodB.has("tenant-b-only.txt")) throw new Error("Cross-request CF IoContext leaked into default KV");
+
+            // --- Surface D.2: RedisStorage Pod A -> Cold Pod B ---
+            const redisBacking = new Map();
+            const mockRedis = {
+              async get(k) { return redisBacking.has(k) ? redisBacking.get(k) : null; },
+              async set(k, v) { redisBacking.set(k, String(v)); return "OK"; },
+              async del(k) { return redisBacking.delete(k) ? 1 : 0; },
+              async exists(k) { return redisBacking.has(k) ? 1 : 0; },
+              async keys(pat) {
+                const pfx = pat.endsWith("*") ? pat.slice(0, -1) : pat;
+                return Array.from(redisBacking.keys()).filter((k) => k.startsWith(pfx));
+              },
+            };
+            const redisPodA = new RedisStorage(mockRedis, { hydrateFromDisk: true });
+            const redisPodB = new RedisStorage(mockRedis, { hydrateFromDisk: true });
+            await redisPodA.set(keyHtml, "<html>redis-v1</html>", { tags: ["cube-tm-page"] });
+            await redisPodA.markTagInvalidatedAsync("cube-tm-shared-all");
+            await redisPodA.delete(keyHtml);
+            if (!(await redisPodB.isKeyDeleted(keyHtml))) throw new Error("Redis Pod B missed delete tombstone");
+            if ((await redisPodB.getTagInvalidatedAtAsync("cube-tm-shared-all")) <= 0) throw new Error("Redis Pod B missed tag invalidation");
+            await redisPodA.set(keyHtml, "<html>redis-v2</html>", { tags: ["cube-tm-page"] });
+            if (await redisPodB.isKeyDeleted(keyHtml)) throw new Error("Redis Pod B tombstone not cleared after rewrite");
+            if ((await redisPodB.get(keyHtml))?.content !== "<html>redis-v2</html>") throw new Error("Redis Pod B read stale content");
+
+            // --- Surface D.3: DenoKVStorage Isolate A -> Cold Isolate B (including >20KB chunked payload) ---
+            const denoBacking = new Map();
+            const dkStr = (arr) => JSON.stringify(arr);
+            const mockDenoKv = {
+              async get(keyArr) {
+                const k = dkStr(keyArr);
+                return { key: keyArr, value: denoBacking.has(k) ? denoBacking.get(k) : null };
+              },
+              async set(keyArr, val) { denoBacking.set(dkStr(keyArr), val); return { ok: true }; },
+              async delete(keyArr) { denoBacking.delete(dkStr(keyArr)); },
+              async *list({ prefix }) {
+                for (const [k, value] of denoBacking.entries()) {
+                  const key = JSON.parse(k);
+                  if (prefix.every((p, i) => key[i] === p)) yield { key, value };
+                }
+              },
+            };
+            const denoIsoA = new DenoKVStorage(mockDenoKv, { hydrateFromDisk: true });
+            const denoIsoB = new DenoKVStorage(mockDenoKv, { hydrateFromDisk: true });
+            const bigHtml = "<html>" + "X".repeat(24000) + "</html>";
+            await denoIsoA.set(keyHtml, bigHtml, { tags: ["cube-tm-page"] });
+            await denoIsoA.markTagInvalidatedAsync("cube-tm-shared-all");
+            if ((await denoIsoB.get(keyHtml))?.content !== bigHtml) throw new Error("Deno KV Isolate B failed >20KB chunked reassembly");
+            if ((await denoIsoB.getTagInvalidatedAtAsync("cube-tm-shared-all")) <= 0) throw new Error("Deno KV Isolate B missed tag invalidation");
+            await denoIsoA.delete(keyHtml);
+            if (!(await denoIsoB.isKeyDeleted(keyHtml))) throw new Error("Deno KV Isolate B missed delete tombstone");
+
+            console.log("SURFACES_CD_OK");
+          `;
+          const tmpWorkerPath = path.join(os.tmpdir(), `dinou-reval-surfaces-84-${Date.now()}.mjs`);
+          await writeFile(tmpWorkerPath, workerScript, "utf8");
+          try {
+            const run = await runCommand({
+              cwd,
+              cmd: process.execPath,
+              args: [tmpWorkerPath],
+              env: { ...process.env, NODE_ENV: "production" },
+              timeoutMs: 60_000,
+            });
+            assert(
+              run.code === 0 && run.stdout.includes("SURFACES_CD_OK"),
+              `Surfaces C/D worker failed (code=${run.code}): ${run.stderr || run.stdout}`
+            );
+          } finally {
+            await rm(tmpWorkerPath, { force: true }).catch(() => {});
+          }
+
+          await page.evaluate(async () => {
+            await window.__BENCH_RIGOROUS__.resetState();
+            await window.__BENCH_RIGOROUS__.revalidateTag("cube-tm-shared-all");
+            await window.__BENCH_RIGOROUS__.revalidateTag("cube-tm-cascade");
+          });
+          return "Surface A (SF) + Surface B (onRequest webhook tag/layout/page/path) + Surface C (standalone worker) + Surface D (CF KV+waitUntil+IoContext, Redis, Deno KV >20KB) OK";
+        } finally {
+          await page.close();
+        }
+      })
+    );
     } finally {
       await browser.close();
     }
