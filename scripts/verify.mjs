@@ -1432,41 +1432,41 @@ for (const fw of frameworks) {
       })
     );
 
-    // Check 31: Deep Stress #9 — Unmounted sibling slot refresh on Page B + immediate remount race to Page A
+    // Check 31: Deep Stress #9 — Unmounted sibling slot refresh on static Page B while viewing Page A + soft-nav back
     checks.push(
-      await check("rigorous-hs-cache-slot-unmounted: refreshSlot for Page A while unmounted on Page B + soft-nav back", async () => {
+      await check("rigorous-hs-cache-slot-unmounted: refreshSlot for static Page B while unmounted on Page A + soft-nav back", async () => {
         const page = await browser.newPage();
         try {
-          await page.goto(`${base}/rigorous/hs-cache-slot`, { waitUntil: "networkidle" });
+          await page.goto(`${base}/rigorous/hs-cache-slot/page-b`, { waitUntil: "networkidle" });
           await page.waitForFunction(() => Boolean(window.__BENCH_RIGOROUS__));
           await page.evaluate(async () => {
             await window.__BENCH_RIGOROUS__.resetState();
             if (window.__BENCH_RIGOROUS__.framework === "dinou") {
-              await window.__BENCH_RIGOROUS__.revalidateTag("hscs-tag-page-a-slot");
+              await window.__BENCH_RIGOROUS__.revalidateTag("hscs-tag-page-b-slot");
             }
           });
           await page.reload({ waitUntil: "networkidle" });
-          await waitForText(page, "#hscs-page-a-host-seq", "100");
-          await waitForText(page, "#hscs-page-a-slot-seq", "100");
-
-          // Soft-navigate Page A -> Page B -> Page A -> Page B so both Page A & Page B are warm in client pageCache
-          await page.click("#nav-hscs-page-b");
           await waitForText(page, "#hscs-page-b-host-seq", "100");
+          await waitForText(page, "#hscs-page-b-slot-seq", "100");
+
+          // Soft-navigate Page B -> Page A -> Page B -> Page A so static Page B (revalidate=3600) is warm in client pageCache
           await page.click("#nav-hscs-page-a");
           await waitForText(page, "#hscs-page-a-host-seq", "100");
           await page.click("#nav-hscs-page-b");
           await waitForText(page, "#hscs-page-b-host-seq", "100");
+          await page.click("#nav-hscs-page-a");
+          await waitForText(page, "#hscs-page-a-host-seq", "100");
 
-          // While viewing Page B, mutate Page A's slot to 410 (and poison Page A host to 999) and refresh Page A's unmounted slot
+          // While viewing Page A, mutate static Page B's slot to 410 (and poison Page B host to 999) and refresh Page B's unmounted slot
           await page.evaluate(async () => {
             await window.__BENCH_RIGOROUS__.mutateState({
-              hscsPageAHostSeq: 999,
-              hscsPageASlotSeq: 410,
+              hscsPageBHostSeq: 999,
+              hscsPageBSlotSeq: 410,
             });
-            await window.__BENCH_RIGOROUS__.refreshSlot("hscs-tag-page-a-slot", true);
+            await window.__BENCH_RIGOROUS__.refreshSlot("hscs-tag-page-b-slot", true);
           });
 
-          // Soft-navigate back to Page A: must reuse client pageCache (0 page RSC fetches) while applying slotOverrideCache (410)
+          // Soft-navigate back to static Page B: must reuse client pageCache (0 page RSC fetches) while applying slotOverrideCache (410)
           let pageRscRequestsOnReturn = 0;
           const onReturnReq = (req) => {
             const u = req.url();
@@ -1475,23 +1475,23 @@ for (const fw of frameworks) {
             }
           };
           page.on("request", onReturnReq);
-          await page.click("#nav-hscs-page-a");
-          await waitForText(page, "#hscs-page-a-slot-seq", "410");
+          await page.click("#nav-hscs-page-b");
+          await waitForText(page, "#hscs-page-b-slot-seq", "410");
           page.off("request", onReturnReq);
 
-          const pageAHostAfterReturn = await readText(page, "#hscs-page-a-host-seq");
+          const pageBHostAfterReturn = await readText(page, "#hscs-page-b-host-seq");
           assert(
-            pageAHostAfterReturn === "100" && pageRscRequestsOnReturn === 0,
-            `expected Page A to be served from client pageCache with 0 page RSC fetches (host=100) + slotOverride=410, got host=${pageAHostAfterReturn} pageRscReqs=${pageRscRequestsOnReturn}`
+            pageBHostAfterReturn === "100" && pageRscRequestsOnReturn === 0,
+            `expected static Page B to be served from client pageCache with 0 page RSC fetches (host=100) + slotOverride=410, got host=${pageBHostAfterReturn} pageRscReqs=${pageRscRequestsOnReturn}`
           );
 
           await page.evaluate(async () => {
             await window.__BENCH_RIGOROUS__.resetState();
             if (window.__BENCH_RIGOROUS__.framework === "dinou") {
-              await window.__BENCH_RIGOROUS__.revalidateTag("hscs-tag-page-a-slot");
+              await window.__BENCH_RIGOROUS__.revalidateTag("hscs-tag-page-b-slot");
             }
           });
-          return "unmounted slot refreshed on Page B -> 410 on Page A (host=100)";
+          return "unmounted slot refreshed on Page A -> 410 on static Page B (host=100, 0 page RSC fetches)";
         } finally {
           await page.close();
         }
@@ -8527,9 +8527,47 @@ for (const fw of frameworks) {
           await page.click("#link-rc-dyn-c");
           await waitForText(page, "#cube-rc-dyn-c-seq", "876");
 
+          // 6. Client ISR TTL expiration (X-Dinou-Revalidate): 1s ISR route expires in pageCache after 1s on forward <Link>
+          if (fw.id.startsWith("dinou")) {
+            const rscStaticB = await timedFetch(`${base}/____rsc_page____${staticBPath}`);
+            assert(
+              rscStaticB.headers.get("x-dinou-cache-mode") === "static" &&
+                rscStaticB.headers.get("x-dinou-revalidate") === "3600",
+              `static-b RSC expected X-Dinou-Cache-Mode=static & X-Dinou-Revalidate=3600, got mode=${rscStaticB.headers.get("x-dinou-cache-mode")} reval=${rscStaticB.headers.get("x-dinou-revalidate")}`
+            );
+            const rscDynC = await timedFetch(`${base}/____rsc_page____${dynCPath}`);
+            assert(
+              rscDynC.headers.get("x-dinou-cache-mode") === "dynamic",
+              `dyn-c RSC expected X-Dinou-Cache-Mode=dynamic, got ${rscDynC.headers.get("x-dinou-cache-mode")}`
+            );
+
+            await page.goto(`${base}/rigorous/hs/ttl-page`, { waitUntil: "networkidle" });
+            await page.waitForFunction(() => Boolean(window.__BENCH_RIGOROUS__));
+            await page.evaluate(async () => {
+              await window.__BENCH_RIGOROUS__.resetState();
+              await window.__BENCH_RIGOROUS__.revalidatePage("/rigorous/hs/ttl-page");
+            });
+            await page.reload({ waitUntil: "networkidle" });
+            await waitForText(page, "#hs-ttl-page-only-seq", "100");
+
+            // Navigate away to /rigorous/hs, mutate hsTtlPageOnlySeq=879, wait >1s, click normal <Link> back (NO fresh!)
+            await page.click('[data-testid="nav-index"]');
+            await page.waitForSelector("#hs-index-page", { timeout: 12_000 });
+            await page.evaluate(() => window.__BENCH_RIGOROUS__.mutateState({ hsTtlPageOnlySeq: 879 }));
+            await delayMs(1250);
+            await page.click('[data-testid="nav-ttl-page"]');
+            await waitForText(page, "#hs-ttl-page-only-seq", "879");
+            await page.evaluate(async () => {
+              await window.__BENCH_RIGOROUS__.resetState();
+              await window.__BENCH_RIGOROUS__.revalidatePage("/rigorous/hs/ttl-page");
+            });
+          }
+
           guards.assertClean("cube-87-router-coherence");
 
           // Restore clean state
+          await page.goto(`${base}${staticBPath}`, { waitUntil: "networkidle" });
+          await page.waitForFunction(() => Boolean(window.__BENCH_RIGOROUS__));
           await page.evaluate(async ({ pA, sB, sub }) => {
             await window.__BENCH_RIGOROUS__.resetState();
             await window.__BENCH_RIGOROUS__.revalidateLayout("/rigorous/cube/router-coherence");
@@ -8539,7 +8577,7 @@ for (const fw of frameworks) {
             await window.__BENCH_RIGOROUS__.revalidatePage(sub);
           }, { pA: pprAPath, sB: staticBPath, sub: subLayoutPath });
 
-          return "SF revalidatePage+Link (871) + prefetched Link+revalidateTag (872) + SF redirect (873) + layoutCache revalidateLayout (874, subPage=100) + PPR hole re-visit (875, shell=100) + dyn re-visit (876) OK";
+          return "SF revalidatePage+Link (871) + prefetched Link+revalidateTag (872) + SF redirect (873) + layoutCache revalidateLayout (874, subPage=100) + PPR hole re-visit (875, shell=100) + dyn re-visit (876) + client ISR 1s TTL (879) OK";
         } finally {
           await page.close();
         }
