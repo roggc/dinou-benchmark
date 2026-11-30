@@ -5,7 +5,12 @@
  * rigorous suites (Horizontal Segmentation, Cache-Slot, PPR, Pairwise Synergies,
  * and Triple Synergy).
  *
- * Usage: node scripts/verify.mjs [--only=dinou] [--skip-build] [--runs=10]
+ * Usage:
+ *   node scripts/verify.mjs [--only=dinou|next] [--skip-build] [--runs=10]
+ *                           [--checks=62-66|14,56,62-66|62-] [--filter=text]
+ *
+ * When --checks or --filter is passed, only matching checks run and
+ * results/verify.json is NOT overwritten (protecting full-suite reports).
  */
 import { existsSync } from "node:fs";
 import { cp, rm } from "node:fs/promises";
@@ -18,8 +23,91 @@ import { startServer, timedFetch, writeJson, readJson, round } from "./lib.mjs";
 const skipBuild = process.argv.includes("--skip-build");
 const runsArg = process.argv.find((a) => a.startsWith("--runs="));
 const totalRuns = Math.max(1, Number.parseInt(runsArg ? runsArg.slice("--runs=".length) : "1", 10) || 1);
+const checksArg = process.argv.find((a) => a.startsWith("--checks="));
+const filterArg = process.argv.find((a) => a.startsWith("--filter="));
+
+function parseCheckRanges(raw) {
+  const tokens = raw
+    .split(",")
+    .map((t) => t.trim())
+    .filter(Boolean);
+  if (tokens.length === 0) {
+    throw new Error(`Invalid --checks value "${raw}": expected numbers or ranges like 62-66 or 14,62-66`);
+  }
+  const ranges = [];
+  for (const tok of tokens) {
+    if (/^\d+$/.test(tok)) {
+      const n = Number.parseInt(tok, 10);
+      if (n < 1) throw new Error(`Invalid --checks value "${tok}": check numbers are 1-based`);
+      ranges.push({ start: n, end: n });
+    } else if (/^(\d*)-(\d*)$/.test(tok)) {
+      const [, startStr, endStr] = tok.match(/^(\d*)-(\d*)$/);
+      if (!startStr && !endStr) {
+        throw new Error(`Invalid --checks range "${tok}": specify at least a start or end`);
+      }
+      const start = startStr ? Number.parseInt(startStr, 10) : 1;
+      const end = endStr ? Number.parseInt(endStr, 10) : Number.POSITIVE_INFINITY;
+      if (start < 1 || end < start) {
+        throw new Error(`Invalid --checks range "${tok}": expected 1 <= start <= end`);
+      }
+      ranges.push({ start, end });
+    } else {
+      throw new Error(`Invalid --checks token "${tok}": expected N, A-B, A-, or -B`);
+    }
+  }
+  return ranges;
+}
+
+const checkRanges = checksArg ? parseCheckRanges(checksArg.slice("--checks=".length)) : null;
+const filterTerms = filterArg
+  ? filterArg
+      .slice("--filter=".length)
+      .split(",")
+      .map((t) => t.trim().toLowerCase())
+      .filter(Boolean)
+  : null;
+if (filterArg && (!filterTerms || filterTerms.length === 0)) {
+  throw new Error(`Invalid --filter value "${filterArg}": provide a non-empty substring`);
+}
+const isFilteredRun = Boolean(checkRanges || filterTerms);
+const filterSummary = [checksArg, filterArg].filter(Boolean).join(" ");
+
+function shouldRunCheck(index, name) {
+  if (checkRanges && !checkRanges.some((r) => index >= r.start && index <= r.end)) {
+    return false;
+  }
+  if (filterTerms) {
+    const lower = name.toLowerCase();
+    if (!filterTerms.some((term) => lower.includes(term))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function resolveDinouCoreDir(appDir) {
+  const candidates = [
+    path.join(ROOT, appDir, "dinou", "core"),
+    path.join(ROOT, appDir, "node_modules", "dinou", "core"),
+    path.join(ROOT, appDir, "node_modules", "dinou", "dinou", "core"),
+    path.join(ROOT, "node_modules", "dinou", "dinou", "core"),
+    path.join(ROOT, "node_modules", "dinou", "core"),
+  ];
+  for (const dir of candidates) {
+    if (existsSync(path.join(dir, "storage-adapter.js")) && existsSync(path.join(dir, "request-context.js"))) {
+      return dir;
+    }
+  }
+  throw new Error(`Could not locate Dinou core directory (checked: ${candidates.join(", ")})`);
+}
+
 const frameworks = selectedFrameworks();
 const results = [];
+let currentCheckIndex = 0;
+
+if (isFilteredRun) {
+  console.log(`Filter active: ${filterSummary} (partial run — results/verify.json will NOT be overwritten)`);
+}
 
 async function resetMessages(app) {
   await cp(
@@ -68,12 +156,17 @@ async function removeCleanSnapshot(fw, cwd) {
 }
 
 async function check(name, fn) {
+  currentCheckIndex += 1;
+  const index = currentCheckIndex;
+  if (!shouldRunCheck(index, name)) {
+    return { index, name, skipped: true, ok: true, ms: 0, detail: "" };
+  }
   const started = Date.now();
   try {
     const detail = await fn();
-    return { name, ok: true, ms: Date.now() - started, detail: detail ?? "" };
+    return { index, name, skipped: false, ok: true, ms: Date.now() - started, detail: detail ?? "" };
   } catch (error) {
-    return { name, ok: false, ms: Date.now() - started, detail: error.message };
+    return { index, name, skipped: false, ok: false, ms: Date.now() - started, detail: error.message };
   }
 }
 
@@ -160,6 +253,7 @@ for (const fw of frameworks) {
 
     const base = server.url;
     const checks = [];
+    currentCheckIndex = 0;
     const token = `ping-${fw.id}-r${runIdx}-${Date.now().toString(36)}`;
 
   // --- Baseline Checks (1–12) ---
@@ -293,7 +387,17 @@ for (const fw of frameworks) {
   );
 
   // --- Browser E2E Checks (Baseline #13 + 7 Rigorous Suites) ---
-  const browser = await chromium.launch();
+  // Lazy Playwright launch so HTTP/Node-only filtered runs (e.g. --checks=1-12 or --checks=63) skip Chromium startup.
+  let _browser = null;
+  const browser = {
+    async newPage(...args) {
+      if (!_browser) _browser = await chromium.launch();
+      return _browser.newPage(...args);
+    },
+    async close() {
+      if (_browser) await _browser.close();
+    },
+  };
   try {
     checks.push(
       await check("mutation: Server Function visible in browser", async () => {
@@ -4410,12 +4514,9 @@ for (const fw of frameworks) {
           );
         }
 
-        const storageModUrl = pathToFileURL(
-          path.join(ROOT, "node_modules", "dinou", "dinou", "core", "storage-adapter.js")
-        ).href;
-        const reqCtxModUrl = pathToFileURL(
-          path.join(ROOT, "node_modules", "dinou", "dinou", "core", "request-context.js")
-        ).href;
+        const dinouCoreDir = resolveDinouCoreDir(fw.dir);
+        const storageModUrl = pathToFileURL(path.join(dinouCoreDir, "storage-adapter.js")).href;
+        const reqCtxModUrl = pathToFileURL(path.join(dinouCoreDir, "request-context.js")).href;
         const { CloudflareKVStorage, RedisStorage } = await import(storageModUrl);
         const { requestStorage } = await import(reqCtxModUrl);
 
@@ -4910,14 +5011,20 @@ for (const fw of frameworks) {
 
     lastPprFirst = pprFirst;
     lastPprTotal = pprTotal;
-    allRunChecks.push(checks);
+    const executedChecks = checks.filter((c) => !c.skipped);
+    if (isFilteredRun && executedChecks.length === 0) {
+      throw new Error(
+        `No checks matched filter (${filterSummary}) — available checks: 1..${currentCheckIndex}`
+      );
+    }
+    allRunChecks.push(executedChecks);
 
-    const runPassed = checks.filter((c) => c.ok).length;
+    const runPassed = executedChecks.filter((c) => c.ok).length;
     if (totalRuns > 1) {
-      console.log(`Run ${runIdx}/${totalRuns}: ${runPassed}/${checks.length} checks OK`);
-      for (const c of checks) {
+      console.log(`Run ${runIdx}/${totalRuns}: ${runPassed}/${executedChecks.length} checks OK`);
+      for (const c of executedChecks) {
         if (!c.ok) {
-          console.log(`  ✗ [Run ${runIdx}] ${c.name} — ${c.detail}`);
+          console.log(`  ✗ [Run ${runIdx}] #${c.index} ${c.name} — ${c.detail}`);
         }
       }
     }
@@ -4929,6 +5036,7 @@ for (const fw of frameworks) {
 
   const checkCount = allRunChecks[0]?.length ?? 0;
   const aggregatedChecks = [];
+  const checkIndices = [];
   for (let idx = 0; idx < checkCount; idx += 1) {
     const samples = allRunChecks.map((run) => run[idx]);
     const name = samples[0].name;
@@ -4948,6 +5056,7 @@ for (const fw of frameworks) {
           : `${passedRuns}/${totalRuns} PASS (${failedRuns}/${totalRuns} FAIL)`;
       detail = `[${statusTag}] ${detail}`;
     }
+    checkIndices.push(samples[0].index);
     aggregatedChecks.push({
       name,
       ok,
@@ -4964,12 +5073,15 @@ for (const fw of frameworks) {
   const flakyCount = aggregatedChecks.filter((c) => c.flaky).length;
   console.log(
     `\n${passed}/${aggregatedChecks.length} checks OK${
+      isFilteredRun ? ` (filtered: ${filterSummary} of ${currentCheckIndex})` : ""
+    }${
       totalRuns > 1 ? ` across ${totalRuns} runs (flaky=${flakyCount})` : ""
     }`
   );
-  for (const c of aggregatedChecks) {
+  for (let i = 0; i < aggregatedChecks.length; i += 1) {
+    const c = aggregatedChecks[i];
     const sym = c.ok ? "✓" : c.flaky ? "⚠" : "✗";
-    console.log(`  ${sym} ${c.name}${c.detail ? ` — ${c.detail}` : ""}`);
+    console.log(`  ${sym} #${checkIndices[i]} ${c.name}${c.detail ? ` — ${c.detail}` : ""}`);
   }
 
   results.push({
@@ -4984,21 +5096,29 @@ for (const fw of frameworks) {
     ppr: { shellMs: round(lastPprFirst, 2), totalMs: round(lastPprTotal, 2) },
   });
 
-  // Persist incrementally after each framework finishes its runs.
-  const validFrameworkIds = new Set(allFrameworks.map((f) => f.id));
-  const previousVerify = (await readJson(path.join(ROOT, "results", "verify.json"), [])) ?? [];
-  const mergedVerify = [
-    ...previousVerify.filter(
-      (p) => validFrameworkIds.has(p.framework) && !results.some((r) => r.framework === p.framework)
-    ),
-    ...results,
-  ];
-  await writeJson(
-    path.join(ROOT, "results", "verify.json"),
-    mergedVerify.sort((a, b) => a.framework.localeCompare(b.framework))
-  );
+  if (!isFilteredRun) {
+    // Persist incrementally after each framework finishes its runs.
+    const validFrameworkIds = new Set(allFrameworks.map((f) => f.id));
+    const previousVerify = (await readJson(path.join(ROOT, "results", "verify.json"), [])) ?? [];
+    const mergedVerify = [
+      ...previousVerify.filter(
+        (p) => validFrameworkIds.has(p.framework) && !results.some((r) => r.framework === p.framework)
+      ),
+      ...results,
+    ];
+    await writeJson(
+      path.join(ROOT, "results", "verify.json"),
+      mergedVerify.sort((a, b) => a.framework.localeCompare(b.framework))
+    );
+  }
 }
 
 const allPassed = results.every((r) => r.passed === r.total);
-console.log(`\n${allPassed ? "VERIFY OK" : "VERIFY FAILED"} — results in results/verify.json`);
+console.log(
+  `\n${allPassed ? "VERIFY OK" : "VERIFY FAILED"} — ${
+    isFilteredRun
+      ? `partial run (${filterSummary}), results/verify.json left untouched`
+      : "results in results/verify.json"
+  }`
+);
 if (!allPassed) process.exitCode = 1;
