@@ -118,5 +118,31 @@ export default {
         });
       },
     },
+    {
+      name: "cube-tenant-ctx",
+      onRequest(request, rootContext) {
+        const pathname = new URL(request.url).pathname;
+        if (
+          !pathname.includes("/rigorous/cube/plugin-ctx") &&
+          !pathname.startsWith("/____rsc_slot____")
+        ) {
+          return;
+        }
+        const headerTenant = request.headers.get("x-cube-tenant");
+        let cookieTenant = "";
+        const rawCookie = request.headers.get("cookie") || "";
+        if (rawCookie) {
+          const m = rawCookie.match(/(?:^|;\s*)cube_tenant=([^;]+)/);
+          if (m) cookieTenant = decodeURIComponent(m[1]);
+        }
+        const tenant = headerTenant || cookieTenant || "";
+        if (tenant) {
+          rootContext.cubePluginTenant = tenant;
+          if (rootContext.req) {
+            rootContext.req.cubeTraceId = `trace-${tenant}`;
+          }
+        }
+      },
+    },
   ],
 };

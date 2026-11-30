@@ -349,6 +349,70 @@ export type RigorousState = {
   cubeNfHoleBSeq: number;
   cubeNf404Seq: number;
 
+  // Phase 4 — Orthogonal Hardening & Edge-Case Tests (#67, #69, #70, #71, #72)
+  cubeGrpOuterShellSeq: number;
+  cubeGrpAlphaShellSeq: number;
+  cubeGrpAlphaSlotSeq: number;
+  cubeGrpAlphaHoleSeq: number;
+  cubeGrpPromoShellSeq: number;
+  cubeGrpPromoHoleSeq: number;
+  cubeGrpBetaShellSeq: number;
+  cubeGrpBetaSlotSeq: number;
+  cubeGrpBetaHoleSeq: number;
+  cubeGrpSettingsShellSeq: number;
+  cubeGrpSettingsHoleSeq: number;
+
+  cubeCaOuterShellSeq: number;
+  cubeCaRootL2ShellSeq: number;
+  cubeCaRootL2SlotSeq: number;
+  cubeCaRootL2HoleSeq: number;
+  cubeCaRootPageShellSeq: number;
+  cubeCaRootPageHoleSeq: number;
+  cubeCaDocsL2ShellSeq: number;
+  cubeCaDocsL2SlotSeq: number;
+  cubeCaDocsL2HoleSeq: number;
+  cubeCaDocsPageShellSeq: number;
+  cubeCaDocsPageHoleSeq: number;
+  cubeCaV2L2ShellSeq: number;
+  cubeCaV2L2SlotSeq: number;
+  cubeCaV2L2HoleSeq: number;
+  cubeCaV2PageShellSeq: number;
+  cubeCaV2PageHoleSeq: number;
+
+  cubeSfL1ShellSeq: number;
+  cubeSfL1SlotSeq: number;
+  cubeSfPageShellSeq: number;
+  cubeSfPageSlotSeq: number;
+  cubeSfHoleSeq: number;
+  cubeSfLastMutation: string;
+  cubeSfCallCount: number;
+
+  cubePlugL1ShellSeq: number;
+  cubePlugL1SlotSeq: number;
+  cubePlugL1HoleSeq: number;
+  cubePlugDynL2HostSeq: number;
+  cubePlugDynL2SlotSeq: number;
+  cubePlugPageShellSeq: number;
+  cubePlugPageHoleSeq: number;
+
+  cubeQpL1ShellSeq: number;
+  cubeQpL1SlotSeq: number;
+  cubeQpL1HoleSeq: number;
+  cubeQpPageShellSeq: number;
+  cubeQpPageHoleSeq: number;
+  cubeQpAsymL2Seq: number;
+  cubeQpAsymPageShellSeq: number;
+  cubeQpAsymPageHoleSeq: number;
+
+  cubeStagL1ShellSeq: number;
+  cubeStagPageShellSeq: number;
+  cubeStagShellSlotSeq: number;
+  cubeStagFastHoleSeq: number;
+  cubeStagSlowHoleSeq: number;
+  cubeStagSlowSlotSeq: number;
+  cubeStagSlowDelayMs: number;
+  cubeStagHubSeq: number;
+
   serverActionPingCount: number;
   [key: string]: any;
 };
@@ -687,8 +751,90 @@ export function createDefaultRigorousState(): RigorousState {
     cubeNfHoleBSeq: 100,
     cubeNf404Seq: 100,
 
+    // Phase 4 (#67, #69, #70, #71, #72)
+    cubeGrpOuterShellSeq: 100,
+    cubeGrpAlphaShellSeq: 100,
+    cubeGrpAlphaSlotSeq: 100,
+    cubeGrpAlphaHoleSeq: 100,
+    cubeGrpPromoShellSeq: 100,
+    cubeGrpPromoHoleSeq: 100,
+    cubeGrpBetaShellSeq: 100,
+    cubeGrpBetaSlotSeq: 100,
+    cubeGrpBetaHoleSeq: 100,
+    cubeGrpSettingsShellSeq: 100,
+    cubeGrpSettingsHoleSeq: 100,
+
+    cubeCaOuterShellSeq: 100,
+    cubeCaRootL2ShellSeq: 100,
+    cubeCaRootL2SlotSeq: 100,
+    cubeCaRootL2HoleSeq: 100,
+    cubeCaRootPageShellSeq: 100,
+    cubeCaRootPageHoleSeq: 100,
+    cubeCaDocsL2ShellSeq: 100,
+    cubeCaDocsL2SlotSeq: 100,
+    cubeCaDocsL2HoleSeq: 100,
+    cubeCaDocsPageShellSeq: 100,
+    cubeCaDocsPageHoleSeq: 100,
+    cubeCaV2L2ShellSeq: 100,
+    cubeCaV2L2SlotSeq: 100,
+    cubeCaV2L2HoleSeq: 100,
+    cubeCaV2PageShellSeq: 100,
+    cubeCaV2PageHoleSeq: 100,
+
+    cubeSfL1ShellSeq: 100,
+    cubeSfL1SlotSeq: 100,
+    cubeSfPageShellSeq: 100,
+    cubeSfPageSlotSeq: 100,
+    cubeSfHoleSeq: 100,
+    cubeSfLastMutation: "init",
+    cubeSfCallCount: 0,
+
+    cubePlugL1ShellSeq: 100,
+    cubePlugL1SlotSeq: 100,
+    cubePlugL1HoleSeq: 100,
+    cubePlugDynL2HostSeq: 100,
+    cubePlugDynL2SlotSeq: 100,
+    cubePlugPageShellSeq: 100,
+    cubePlugPageHoleSeq: 100,
+
+    cubeQpL1ShellSeq: 100,
+    cubeQpL1SlotSeq: 100,
+    cubeQpL1HoleSeq: 100,
+    cubeQpPageShellSeq: 100,
+    cubeQpPageHoleSeq: 100,
+    cubeQpAsymL2Seq: 100,
+    cubeQpAsymPageShellSeq: 100,
+    cubeQpAsymPageHoleSeq: 100,
+
+    cubeStagL1ShellSeq: 100,
+    cubeStagPageShellSeq: 100,
+    cubeStagShellSlotSeq: 100,
+    cubeStagFastHoleSeq: 100,
+    cubeStagSlowHoleSeq: 100,
+    cubeStagSlowSlotSeq: 100,
+    cubeStagSlowDelayMs: 450,
+    cubeStagHubSeq: 100,
+
     serverActionPingCount: 100,
   };
+}
+
+export function getCubeCatchallSeq(
+  state: RigorousState,
+  slugKey: string,
+  field: "L2Shell" | "L2Slot" | "L2Hole" | "PageShell" | "PageHole"
+): number {
+  const prefix =
+    slugKey === "root"
+      ? "cubeCaRoot"
+      : slugKey === "docs"
+        ? "cubeCaDocs"
+        : slugKey === "docs/v2"
+          ? "cubeCaV2"
+          : null;
+  if (!prefix) return 100;
+  const val = state[`${prefix}${field}Seq`];
+  return typeof val === "number" ? val : 100;
 }
 
 export function getCubeIsgSeq(

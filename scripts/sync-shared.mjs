@@ -50,8 +50,8 @@ async function syncVersions() {
     const pkgPath = path.join(ROOT, app.dir, "package.json");
     if (!(await exists(pkgPath))) continue;
     const pkgJson = JSON.parse(await readFile(pkgPath, "utf8"));
-    if (pkgJson.dependencies && pkgJson.dependencies[app.pkg] !== app.version) {
-      const prev = pkgJson.dependencies[app.pkg];
+    const prev = pkgJson.dependencies?.[app.pkg];
+    if (pkgJson.dependencies && prev !== app.version && !String(prev ?? "").startsWith("file:")) {
       pkgJson.dependencies[app.pkg] = app.version;
       await writeFile(pkgPath, JSON.stringify(pkgJson, null, 2) + "\n", "utf8");
       console.log(`Updated ${app.dir}/package.json: ${app.pkg} ${prev} -> ${app.version}`);

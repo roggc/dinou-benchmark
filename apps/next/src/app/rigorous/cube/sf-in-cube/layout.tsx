@@ -1,0 +1,46 @@
+import type { ReactNode } from "react";
+import { bumpRigorousKeys, mutateRigorousState } from "@/shared/lib/rigorous-state";
+import { RigorousClientProbe } from "@/shared/components/rigorous-ui";
+import { RigorousControls } from "../../rigorous-controls";
+import { getCubeSfL1ShellState, getCubeSfL1SlotState } from "../../next-cached-segments";
+import { sfImportedAction } from "./actions";
+import { SfSlotActionsClient } from "./sf-client";
+
+async function SfL1SlotContent() {
+  const s = await getCubeSfL1SlotState();
+  const capturedLabel = "l1-inline-closure";
+  async function inlineL1ClosureAction(arg: string) {
+    "use server";
+    const next = bumpRigorousKeys(["cubeSfCallCount"]);
+    mutateRigorousState({ cubeSfLastMutation: `${capturedLabel}:${arg}` });
+    return {
+      ok: true as const,
+      result: `${capturedLabel}:${arg}#${next.cubeSfCallCount}`,
+    };
+  }
+  return (
+    <SfSlotActionsClient
+      slotId="l1"
+      slotSeq={s.cubeSfL1SlotSeq}
+      importedAction={sfImportedAction}
+      boundAction={inlineL1ClosureAction}
+    />
+  );
+}
+
+export default async function CubeSfInCubeLayout({ children }: { children: ReactNode }) {
+  const s = await getCubeSfL1ShellState();
+  return (
+    <section id="cube-sf-l1" style={{ padding: 12 }}>
+      <RigorousControls suite="cube-69-sf-in-cube" />
+      <div style={{ border: "1px solid #1565c0", padding: 10 }}>
+        <div>
+          SF L1 Shell Seq: <span id="cube-sf-l1-shell-seq">{s.cubeSfL1ShellSeq}</span>
+        </div>
+        <RigorousClientProbe id="sf-l1" label="SF L1" />
+        <SfL1SlotContent />
+        <div id="cube-sf-l1-outlet">{children}</div>
+      </div>
+    </section>
+  );
+}
