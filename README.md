@@ -61,7 +61,7 @@ Framework versions are defined once in [`bench.config.mjs`](./bench.config.mjs) 
 | --- | --- |
 <!-- versions:frameworks:start -->
 | `dinou` | **10.0.11** (npm) |
-| `next` | **16.4.6** (npm) |
+| `next` | **16.5.0** (npm) |
 <!-- versions:frameworks:end -->
 | `react` / `react-dom` | **19.3.1** (identical across all apps) |
 | `typescript` | 5.9.3 |

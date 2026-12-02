@@ -14,7 +14,7 @@
  */
 export const versions = {
   dinou: "10.0.11",
-  next: "16.4.6",
+  next: "16.5.0",
 };
 
 export const routes = [

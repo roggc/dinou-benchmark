@@ -1,10 +1,10 @@
 # `scripts/verify.mjs` — Complete 105-Check Verification Architecture (`#1–#105`)
 
-This document is the authoritative structural map of the **105 end-to-end verification checks** in [`scripts/verify.mjs`](file:///c:/Users/roggc/Downloads/dinou-benchmark%20(1)/scripts/verify.mjs), comparing **Dinou (`10.0.10-rc` / `10.1.0-rc`)** and **Next.js (`16.4.6`, `cacheComponents: true`, `reactCompiler: true`)** in production mode (`build` + `start` + Playwright Chromium + targeted subprocess contract harnesses).
+This document is the authoritative structural map of the **105 end-to-end verification checks** in [`scripts/verify.mjs`](file:///c:/Users/roggc/Downloads/dinou-benchmark%20(1)/scripts/verify.mjs), comparing **Dinou (`10.0.11`)** and **Next.js (`16.5.0`, `cacheComponents: true`, `reactCompiler: true`)** in production mode (`build` + `start` + Playwright Chromium + targeted subprocess contract harnesses).
 
 - **Implemented & Verified (`#1–#105`):** Baseline Core + Complete 3D Caching Cube + Series Y Phases 1–8 + Selective Series Z (`#91–#100`) + Pre-Release Hardening Extension (`#101–#105`) (**105 / 105 checks complete**).
 - **Companion Documents:**
-  - Next.js `16.4.6` failure root-cause log: [`xx-reasons-nextjs-fails.md`](file:///c:/Users/roggc/Downloads/dinou-benchmark%20(1)/xx-reasons-nextjs-fails.md)
+  - Next.js `16.5.0` failure root-cause log: [`xx-reasons-nextjs-fails.md`](file:///c:/Users/roggc/Downloads/dinou-benchmark%20(1)/xx-reasons-nextjs-fails.md)
   - Dinou `10.0.10` release-candidate core changelog: [`xx-changelog-10.0.10.md`](file:///c:/Users/roggc/Downloads/dinou-benchmark%20(1)/xx-changelog-10.0.10.md)
 
 ---
