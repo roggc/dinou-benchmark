@@ -102,7 +102,7 @@ Next steps:
 Methodology guidelines:
   - Load test: 5 runs per route (200 connections, 30s duration, 5s warmup, 60s timeout);
     reports the median across runs, never cherry-picked best.
-  - Standard verify (#1–#100): 100% 1:1 Parity suite (1,000 executions/framework with
+  - Standard verify (#1-#100): 100% 1:1 Parity suite (1,000 executions/framework with
     --runs=10; use || true above since Next.js exits 1 on its parity failures).
   - Run WITHOUT taskset on 4 dedicated vCPUs so the Linux scheduler places the
     server Event Loop, autocannon, libuv workers, and V8 GC across all 4 cores.
