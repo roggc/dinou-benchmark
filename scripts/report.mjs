@@ -43,7 +43,11 @@ const fmt = (n, digits = 1) => (n === undefined || n === null ? "—" : Number(n
 function stripBracketTag(detail = "") {
   return String(detail)
     .replace(/^\[[^\]]*\]\s*/, "")
+    .replace(/\r?\n+/g, " ")
     .replace(/<Link([^>]*)>/g, "`<Link$1>`")
+    .replace(/<script\b[^>]*>/gi, (m) => `\`${m}\``)
+    .replace(/<(Suspense|title|missing|form action)>/g, "`<$1>`")
+    .replace(/\s{2,}/g, " ")
     .trim();
 }
 
@@ -81,10 +85,10 @@ lines.push(
 lines.push("");
 lines.push(`Generated: ${new Date().toISOString()}`);
 lines.push("");
-const verifyCheckCount = verify?.[0]?.total ?? verify?.[0]?.checks?.length ?? 46;
-const verifyRunsCount = verify?.[0]?.runs ?? 10;
+const verifyCheckCount = verify?.[0]?.total ?? verify?.[0]?.checks?.length ?? 100;
+const verifyRunsCount = verify?.[0]?.runs ?? 5;
 lines.push(
-  `> **Execution Environment.** Performance, build, startup, HMR, and memory figures in this report were recorded on a dedicated DigitalOcean CPU-Optimized droplet (**4 Dedicated Intel Xeon vCPUs / 8 GB RAM**, Ubuntu 24.04 LTS, provisioned via \`infra/droplet-setup.sh\`) across **\`n = 5\` independent passes** (\`200\` concurrent connections, \`30s\` per round, \`5s\` warmup). Functional and 3D Caching Cube verification (\`${verifyCheckCount} checks × ${verifyRunsCount} runs = ${verifyCheckCount * verifyRunsCount} executions\`) is documented in [\`report-verify.md\`](../report-verify.md).`
+  `> **Execution Environment.** Performance, build, startup, HMR, and memory figures in this report were recorded on a dedicated DigitalOcean CPU-Optimized droplet (**4 Dedicated Intel Xeon vCPUs / 8 GB RAM**, Ubuntu 24.04 LTS, provisioned via \`infra/droplet-setup.sh\`) across **\`n = 5\` independent passes** (\`200\` concurrent connections, \`30s\` per round, \`5s\` warmup). Functional and 3D Caching Cube verification (\`${verifyCheckCount} checks × ${verifyRunsCount} runs = ${verifyCheckCount * verifyRunsCount} executions\`) is documented in [\`report-verify-structure.md\`](../report-verify-structure.md) and [\`report-reasons-nextjs-fails.md\`](../report-reasons-nextjs-fails.md).`
 );
 lines.push("");
 
