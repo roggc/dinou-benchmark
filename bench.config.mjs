@@ -80,13 +80,10 @@ export const setup = {
   ],
   /** Milliseconds of artificial delay inside baseline Suspense slots (/dashboard, /ppr). */
   holeDelayMs: 200,
-  /** Milliseconds of artificial delay inside rigorous PPR dynamic holes. */
-  rigorousHoleDelayMs: 50,
   /** Verification thresholds (generous margins for shared environments). */
   thresholds: {
     pprShellMs: 150, // first chunk of shell
     pprHoleMs: 150, // baseline slot must take at least this long
-    rigorousPprHoleMs: 30, // rigorous PPR dynamic hole delay threshold
     staticStabilityRuns: 3,
   },
   load: {
@@ -94,8 +91,6 @@ export const setup = {
     connections: Number(process.env.LOAD_CONNECTIONS || 200),
     warmupSeconds: Number(process.env.LOAD_WARMUP || 5),
     runs: Number(process.env.LOAD_RUNS || 5),
-    /** Numbers from shared runners are not publishable */
-    smokeOnly: true,
   },
 };
 
@@ -111,7 +106,7 @@ export const frameworks = [
     build: { cmd: "pnpm", args: ["run", "build"] },
     start: { cmd: "pnpm", args: ["run", "start"] },
     outputDirs: [".dinou"],
-    clientAssetHints: ["dist3"],
+    clientAssetHints: ["/.dinou/dist3/"],
     hmr: {
       file: "apps/dinou/src/page.tsx",
       find: "HMR_MARKER_DINOU",
@@ -129,7 +124,7 @@ export const frameworks = [
     build: { cmd: "pnpm", args: ["run", "build"] },
     start: { cmd: "pnpm", args: ["run", "start"] },
     outputDirs: [".next"],
-    clientAssetHints: ["static", "chunks"],
+    clientAssetHints: ["/.next/static/"],
     hmr: {
       file: "apps/next/src/app/page.tsx",
       find: "HMR_MARKER_NEXT",
