@@ -1,26 +1,26 @@
 # Benchmark Architecture & Pipeline Reference (`dinou-benchmark`)
 
-**Date:** November 2, 2026  
+**Updated:** December 3, 2026  
 **Benchmark Repository:** `dinou-benchmark` (`master` branch)  
 **Pipeline Orchestrator:** `scripts/bench.mjs` (`pnpm bench`)  
-**Companion Reports:** [`report-run1-run2-comparison.md`](./report-run1-run2-comparison.md) · [`report-run2-results.md`](./report-run2-results.md) · [`report-run1-results.md`](./report-run1-results.md) · [`report-verify.md`](./report-verify.md) · [`report-3d-architecture.md`](./report-3d-architecture.md) · [`report-infra.md`](./report-infra.md) · [`report-timeouts-diagnosis.md`](./report-timeouts-diagnosis.md) · [`report-timeouts-diagnosis-for-dumbs.md`](./report-timeouts-diagnosis-for-dumbs.md) · [`report-deep-dive-investigation.md`](./report-deep-dive-investigation.md)
+**Companion Reports:** [`results_dinou_10.0.11_nextjs_16.5.0/REPORT.md`](./results_dinou_10.0.11_nextjs_16.5.0/REPORT.md) *(Current Official Results)* · [`report-verify-structure.md`](./report-verify-structure.md) · [`report-reasons-nextjs-fails.md`](./report-reasons-nextjs-fails.md) · [`report-3d-architecture.md`](./report-3d-architecture.md) · [`report-infra.md`](./report-infra.md) · [`report-timeouts-diagnosis.md`](./report-timeouts-diagnosis.md) · [`report-timeouts-diagnosis-for-dumbs.md`](./report-timeouts-diagnosis-for-dumbs.md) · [`report-deep-dive-investigation.md`](./report-deep-dive-investigation.md) · Archived Run 1/2: [`previous/report-run2-results.md`](./previous/report-run2-results.md) · [`previous/report-run1-results.md`](./previous/report-run1-results.md) · [`previous/report-run1-run2-comparison.md`](./previous/report-run1-run2-comparison.md) · [`previous/report-verify.md`](./previous/report-verify.md)
 
 ---
 
 ## 1. Overview of the 8-Phase Benchmark Pipeline
 
-The `dinou-benchmark` suite is orchestrated by `scripts/bench.mjs` (`pnpm bench`) and consists of **8 sequential benchmark phases** (plus **2 auxiliary maintenance utilities**). Each phase executes against the configured application targets (`apps/dinou-9`, `apps/dinou-9-u`, and `apps/next`), writes structured telemetry to `results/*.json`, and feeds into the automated report and SVG chart generator (`scripts/report.mjs`).
+The `dinou-benchmark` suite is orchestrated by `scripts/bench.mjs` (`pnpm bench`) and consists of **8 sequential benchmark phases** (plus **2 auxiliary maintenance utilities**). Each phase executes against the configured application targets (`apps/dinou` and `apps/next`, pinned centrally in [`bench.config.mjs`](./bench.config.mjs) to `dinou@10.0.11` and `next@16.5.0`), writes structured telemetry to `results/*.json`, and feeds into the automated report and SVG chart generator (`scripts/report.mjs`).
 
 | Order | Phase / Script | NPM / PNPM Command | What It Measures & Verifies | Machine / Hardware Dependent? |
 | :-: | :--- | :--- | :--- | :---: |
 | **1** | **Dev Server Cold Start** (`scripts/dev-start.mjs`) | `pnpm bench:dev` | Launches `pnpm run dev` (`NODE_ENV=development`) from a cold process `5` times (`DEV_RUNS=5`) and measures the exact elapsed time from process spawn until `/` responds `200 OK` for the first time.<br>Saves results to `results/dev-start.json`. | **Yes** (CPU / Disk I/O) |
 | **2** | **HMR (Hot Module Replacement)** (`scripts/hmr.mjs`) | `pnpm bench:hmr` | Starts `pnpm run dev`, launches headless Chromium via Playwright on `/`, edits `page.tsx` on disk (`HMR_MARKER_*`), and measures the exact millisecond latency until the updated text appears in the live browser DOM without a page reload (`HMR_RUNS=5`).<br>Saves results to `results/hmr.json`. | **Yes** (CPU / OS FS Watcher) |
 | **3** | **Production Build** (`scripts/build.mjs`) | `pnpm bench:build` | Deletes `.dinou` / `.next` (`rm -rf`), executes `pnpm run build` multiple times (`BUILD_RUNS`, default `5`), and measures:<br>• **Production build wall-clock time** (median in seconds).<br>• **Total on-disk size of the compiled output directory** (`.dinou` vs. `.next` in MB).<br>Leaves a clean production build on disk for all subsequent phases and saves results to `results/build.json`. | **Build Time: Yes** (CPU / Disk I/O)<br>**Output Size: No** *(Deterministic)* |
-| **4** | **Functional & 3D Cube Verification** (`scripts/verify.mjs`) | `pnpm bench:verify` | Executes all **36 end-to-end Playwright & HTTP verification checks** covering the 5 baseline rendering modes (`SSG`, `ISR`, `Dynamic SSR`, `PPR`, `Server Actions`) and all **7 vertices of the 3D Caching & Streaming Cube** (`HS`, `Cache-Slot`, `PPR`, the 3 pairwise synergies, and the Triple Synergy), including `1s` clock TTLs, surgical on-demand revalidation, concurrency stampedes, LWW race conditions, and `F5` hydration.<br>Supports `--runs=N` for multi-run determinism testing. Saves results to `results/verify.json` and is fully documented in `report-verify.md`. | **No** *(100% Hardware-Agnostic)* |
-| **5** | **Client JavaScript Bundle** (`scripts/bundle.mjs`) | `pnpm bench:bundle` | Walks the compiled build output, filters exclusively for client-side `.js` assets downloaded by the browser (excluding server-only bundles), and computes:<br>• **Total number of client JS files**.<br>• **Total payload size in Raw bytes, Gzip (level 9), and Brotli (quality 11)**.<br>• Top 5 largest client JS chunks.<br>Saves results to `results/bundle.json`. | **No** *(100% Deterministic & Machine-Independent)* |
-| **6** | **Production Load, Throughput & Latency** (`scripts/load.mjs`) | `pnpm bench:load` | Starts the production server (`pnpm run start`) and benchmarks all **12 routes** defined in `bench.config.mjs` (the 5 baseline routes + the 7 routes of the 3D Caching Cube) using `autocannon` (`200` concurrent connections, `5s` warmup, `5` runs of `30s` each), recording per route:<br>• **TTFB** (median and `p95` across `30` sequential probes).<br>• **Throughput (`req/s`)** (median, min, max).<br>• **Latency under load** (`p50`, `p95`, `p99`) and error rate (`%`).<br>Saves results to `results/load.json`. | **Yes** (CPU / Local Network Stack) |
+| **4** | **Functional & 3D Cube Verification** (`scripts/verify.mjs`) | `pnpm bench:verify` | Executes the standard **100-check `1:1 Parity` (`#1–#100`) Playwright & HTTP verification suite** covering the 5 baseline rendering modes (`SSG`, `ISR`, `Dynamic SSR`, `PPR`, `Server Actions`), all **7 vertices of the 3D Caching & Streaming Cube** (`HS`, `Cache-Slot`, `PPR`, pairwise synergies, Triple Synergy, asymmetric chains, TTL/revalidation matrices, parallel routes, route groups, encoded params), and **production hardening** (CSRF/security, React 19 Server Functions, concurrency isolation, env isolation, React Compiler, LRU soak, `SIGTERM`/compression, `ETag`/`OPTIONS`, `use(promise)`, `React.lazy`, middleware auth gate, skew/fuzzing/SSE, and strict per-request CSP `nonce`).<br>Supports `--runs=N` for multi-run determinism testing (plus opt-in `--dinou-core=only\|all` for 5 extra Dinou-Core checks `#101–#105` that never overwrite `results/verify.json`). Saves results to `results/verify.json` and is documented in [`report-verify-structure.md`](./report-verify-structure.md) and [`report-reasons-nextjs-fails.md`](./report-reasons-nextjs-fails.md). | **No** *(100% Hardware-Agnostic)* |
+| **5** | **Client JavaScript Bundle** (`scripts/bundle.mjs`) | `pnpm bench:bundle` | Walks the compiled build output (`/.dinou/dist3/` for Dinou, `/.next/static/` for Next.js — strictly excluding server bundles and `.next/build/chunks/`), filters exclusively for client-side `.js` assets downloaded by the browser, and computes:<br>• **Total number of client JS files**.<br>• **Total payload size in Raw bytes, Gzip (level 9), and Brotli (quality 11)**.<br>• Top 5 largest client JS chunks.<br>Saves results to `results/bundle.json`. | **No** *(100% Deterministic & Machine-Independent)* |
+| **6** | **Production Load, Throughput & Latency** (`scripts/load.mjs`) | `pnpm bench:load` | Starts the production server (`pnpm run start`) and benchmarks all **12 routes** defined in `bench.config.mjs` (the 5 baseline routes + the 7 routes of the 3D Caching Cube) using `autocannon` (`200` concurrent connections, `5s` warmup, `5` runs of `30s` each, `60s` timeout), recording per route:<br>• **TTFB** (median and `p95` across `30` sequential probes).<br>• **Throughput (`req/s`)** (median, min, max).<br>• **Latency under load** (`p50`, `p95`, `p99`) and error rate (`%`).<br>Saves results to `results/load.json`. | **Yes** (CPU / Local Network Stack) |
 | **7** | **Server Memory Footprint (RAM)** (`scripts/memory.mjs`) | `pnpm bench:memory` | Starts the production server (`pnpm run start`) and samples the full process-tree memory footprint (`ps -eo pid,ppid,rss` / `/proc/<pid>/status` `VmRSS` on Linux or `WorkingSet64` via `scripts/win-rss.ps1` on Windows):<br>• **Idle RSS (MB):** Median of `5` samples taken 3 seconds after server startup.<br>• **Peak RSS (MB):** Maximum memory consumption sampled every `400 ms` while sustaining a `200`-connection, `30s` `autocannon` load burst on `/dashboard` (plus post-load settled RSS `afterLoadBytes`).<br>Saves results to `results/memory.json`. | **Yes** (OS / Process Allocator) |
-| **8** | **Automated Report & SVG Charts** (`scripts/report.mjs`) | `pnpm bench:report` | Reads all JSON files in `results/` (or a custom directory via `--dir=<dir>`, such as `results_run1` / `results_run2`) and generates the consolidated markdown report (`REPORT.md`, including the numbered `#1`–`#36` verification breakdown table) and comparative SVG visualizations (`charts.svg`, `ttfb.svg`, `bundle.svg`). | — |
+| **8** | **Automated Report & SVG Charts** (`scripts/report.mjs`) | `pnpm bench:report` | Reads all JSON files in `results/` (or a custom directory via `--dir=<dir>`, such as `results_dinou_10.0.11_nextjs_16.5.0`) and generates the consolidated markdown report (`REPORT.md`, including the numbered `#1`–`#100` verification breakdown table) and comparative SVG visualizations (`charts.svg`, `ttfb.svg`, `bundle.svg`). | — |
 
 > [!IMPORTANT]
 > **Why `dev-start` and `hmr` Precede `build`, `bundle`, `load`, and `memory`:** Running `pnpm run dev` (`dinou dev` / `next dev`) writes development build artifacts into `.dinou` / `.next`. Executing `dev-start` and `hmr` **first**, followed by `build` (which wipes `.dinou` and `.next` clean before compiling), guarantees that `verify`, `bundle`, `load`, and `memory` always operate against an untouched production build.
@@ -32,7 +32,7 @@ The `dinou-benchmark` suite is orchestrated by `scripts/bench.mjs` (`pnpm bench`
 In addition to the 8 measurement phases, two utility scripts maintain deterministic parity across all compared frameworks:
 
 1. **`scripts/sync-shared.mjs` (`pnpm shared`):**
-   - Copies shared React components, rigorous client probes, deterministic state helpers, static data (`items.json`, `messages.json`), and `global.css` from `shared/` into `apps/dinou-9`, `apps/dinou-9-u`, and `apps/next`.
+   - Synchronizes framework versions from `bench.config.mjs` into `shared/lib/versions.ts`, `apps/*/package.json`, and `README.md`, and copies shared React components, rigorous client probes, deterministic state helpers, static data (`items.json`, `messages.json`), and `global.css` from `shared/` into `apps/dinou` and `apps/next`.
    - Verifies via SHA-256 checksums that all shared files are byte-for-byte identical across all benchmarked applications.
 2. **`scripts/reset-data.mjs` (`pnpm bench:reset-data`):**
    - Restores `data/messages.json` inside each app to its initial clean snapshot from `shared/data/messages.json` after mutation tests.
@@ -44,8 +44,8 @@ In addition to the 8 measurement phases, two utility scripts maintain determinis
 A key methodological distinction in `dinou-benchmark` is separating **structural/functional metrics** (which are invariant across machines) from **runtime performance metrics** (which depend on the host CPU, RAM, and OS):
 
 ### 3.1 Hardware-Independent (Deterministic & Directly Publishable from Any Machine)
-1. **Functional & 3D Architectural Verification (`scripts/verify.mjs` → `report-verify.md`):**
-   - Evaluates deterministic architectural invariants (`100% ✅ PASS` vs. `100% ❌ FAIL`), cache isolation, network request counts (`0` redundant layout/page fetches), sequence numbers (`100` vs. `999`), Last-Write-Wins concurrency guards, and React hydration integrity (`0` errors).
+1. **Functional & 3D Architectural Verification (`scripts/verify.mjs` → [`report-verify-structure.md`](./report-verify-structure.md) & [`report-reasons-nextjs-fails.md`](./report-reasons-nextjs-fails.md)):**
+   - Evaluates deterministic architectural invariants (`100% ✅ PASS` vs. `❌ FAIL` / `⚠️ FLAKY`), cache isolation, network request counts (`0` redundant layout/page fetches), sequence numbers (`100` vs. `999`), Last-Write-Wins concurrency guards, security/protocol invariants, strict CSP nonces, and React hydration integrity (`0` errors).
 2. **Client JavaScript Bundle Weight (`scripts/bundle.mjs` → `results/bundle.json`):**
    - Measures the exact byte count (Raw, Gzip level 9, and Brotli quality 11) of the client-side JavaScript bundles emitted by each framework's production build.
 3. **Compiled Build Output Disk Size (`scripts/build.mjs` → `outputBytes` in `results/build.json`):**
@@ -68,7 +68,7 @@ The table below details how many passes/runs each script performs by default, wh
 | **`scripts/dev-start.mjs`** | **`5` passes** | `DEV_RUNS=5` *(env var)* | • **Dev cold start:** **Median** across `DEV_RUNS` (`medianSeconds`). | **No** |
 | **`scripts/hmr.mjs`** | **`5` passes** | `HMR_RUNS=5` *(env var)* | • **HMR edit → DOM:** **Median** across `HMR_RUNS` (`medianMs`). | **No** |
 | **`scripts/build.mjs`** | **`5` passes** | `BUILD_RUNS=5` *(env var)* | • **Build time:** **Median** across `BUILD_RUNS` (`medianSeconds`).<br>• **Output size:** Exact byte count of `.dinou` / `.next`. | **No** |
-| **`scripts/verify.mjs`** | **`1` pass** *(or `N` via CLI)* | `--runs=10` *(CLI flag)* | • Per-check pass/fail rate (`36/36` vs. `30–31/36`) and flaky check detection (`passedRuns < totalRuns`).<br>• Excludes `dinou-9-u` by default so Dinou and Next.js run the exact same number of passes. | **No** |
+| **`scripts/verify.mjs`** | **`1` pass** *(or `N` via CLI)* | `--runs=5` *(CLI flag)*<br>`--dinou-core=only\|all` *(opt-in)* | • Per-check pass/fail rate across the 100 `1:1 Parity` checks (`100/100` vs. `66/100` + `2` flaky + `32` deterministic failures in `10.0.11` vs. `16.5.0`) and flaky check detection (`passedRuns < totalRuns`). | **No** |
 | **`scripts/bundle.mjs`** | **`1` scan** | N/A *(100% deterministic)* | • Exact byte totals of client `.js` files in Raw, Gzip (level 9), and Brotli (quality 11). | **No** |
 | **`scripts/load.mjs`** | **`5` rounds per route** *(+ `30` TTFB probes)* | `LOAD_RUNS=5`<br>`LOAD_DURATION=30`<br>`LOAD_CONNECTIONS=200`<br>`LOAD_WARMUP=5` *(env vars)* | • **TTFB (`p50` / `p95`):** Median and 95th percentile of `30` sequential `timedFetch` probes after warmup.<br>• **`req/s`, `p50`, `p99`:** **Median** across `LOAD_RUNS` rounds of `autocannon`. | **Yes** *(affects `req/s`, `p50`, `p99`, and `Errors`; TTFB probes are sequential)* |
 | **`scripts/memory.mjs`** | **`1` server start** *(with `5` idle samples + `1` load burst)* | Uses `LOAD_CONNECTIONS=200` & `LOAD_DURATION=30` *(env vars)* | • **Idle RSS (MB, median):** **Median** of `5` RSS samples taken `400 ms` apart in idle state (`3s` after boot, before load).<br>• **Peak RSS under load (MB):** **Maximum** RSS sampled every `400 ms` during `1` `autocannon` burst on `/dashboard`. | **Idle RSS: No**<br>**Peak RSS: Yes** *(more concurrent connections increase simultaneous in-flight SSR streams)* |
@@ -77,7 +77,7 @@ The table below details how many passes/runs each script performs by default, wh
 
 ## 5. Key Methodological Rules & Measurement Nuances (`scripts/load.mjs`)
 
-- **Production Builds Only**: All three application targets (`dinou-9`, `dinou-9-u`, `next`) are measured in production mode (`build` + `start`), never in development mode (except during the dedicated `dev-start` and `hmr` DX phases).
+- **Production Builds Only**: Both application targets (`dinou`, `next`) are measured in production mode (`build` + `start`), never in development mode (except during the dedicated `dev-start` and `hmr` DX phases).
 - **`200` Connections, `30s` Duration, `5` Runs per Route**: All HTTP load metrics represent sustained high-concurrency traffic (`150 seconds` of recorded load per route per framework).
 - **`5s` Warm-up at Full `200` Connections**: Executed prior to recording each route to warm up the V8 JIT compiler (TurboFan/Maglev), framework in-memory caches, and the Linux kernel page cache.
 - **Percentile Calculation & `p95` (`p97.5` Upper Bound)**: Each published percentile (`p50`, `p95`, `p99`) represents the **median of that respective percentile across the 5 independent rounds** (minimum and maximum throughput values across the 5 rounds are also preserved in `results/load.json`). Because `autocannon` does not record an exact `p95` bucket in its default HDR histogram percentiles, reported `p95` entries in `load.json` and `REPORT.md` represent `autocannon`'s **`p97_5` (`p97.5`) upper bound** (`latency.p95 ?? latency.p97_5`).
@@ -97,20 +97,20 @@ The table below details how many passes/runs each script performs by default, wh
 | **`/messages`** | Baseline SSR + Disk I/O | Dynamic SSR page reading a local JSON store via `fs.promises.readFile("data/messages.json")` on every request (no in-memory framework cache) + Server Function/Action form mutation. |
 | **`/rigorous/hs`** | **1. Pure HS** | Multi-level segmented layouts (`L1`, `L2`, `reset_layout`, `no_layout`) + cached page (`revalidate = 3600`), testing independent layout vs. page caching and surgical revalidation. |
 | **`/rigorous/cache-slot`** | **2. Pure Cache-Slot** | Uncached dynamic host layout & page (`revalidate = 0`) embedding **10 isolated `<DinouCacheSlot>` / `"use cache"` boundaries** (static, `1s` TTL, tagged, tag-only, and stampede slots). |
-| **`/rigorous/ppr`** | **3. Pure Rigorous PPR** | Instant static PPR shell + parallel `@sidebar` slot + static/dynamic/nested `<Suspense>` holes (`80 ms` delay). |
-| **`/rigorous/ppr-cache-slot`** | **4. Pairwise #1 (`PPR + Slot`)** | Instant static PPR shell + `<DinouCacheSlot>` / `"use cache"` inside both the static shell and streamed `<Suspense>` holes (`80 ms`). |
+| **`/rigorous/ppr`** | **3. Pure Rigorous PPR** | Instant static PPR shell + static/dynamic/nested `<Suspense>` holes (`5–30 ms` delays) and XSS guard. |
+| **`/rigorous/ppr-cache-slot`** | **4. Pairwise #1 (`PPR + Slot`)** | Instant static PPR shell + `<DinouCacheSlot>` / `"use cache"` inside both the static shell and streamed `<Suspense>` holes (`20–25 ms` delays, plus `1s` TTL slots). |
 | **`/rigorous/hs-cache-slot`** | **5. Pairwise #2 (`HS + Slot`)** | Cached HS layout & page (`revalidate = 3600`, Non-PPR) embedding cached slots, `1s` TTL slots, and one uncached dynamic slot (`revalidate = 0`). |
-| **`/rigorous/hs-ppr`** | **6. Pairwise #3 (`HS + PPR`)** | PPR layout (`L1`) with `@sidebar` hole + PPR child pages (`80 ms` holes) with independent layout/page surgical revalidation. |
-| **`/rigorous/triple`** | **7. Triple Synergy (`HS + Slot + PPR`)** | Full 3D combination: multi-level HS layouts (`L1 → L2`) + `<DinouCacheSlot>` / `"use cache"` boundaries in both static shells and streamed PPR `<Suspense>` holes (`80 ms`). |
+| **`/rigorous/hs-ppr`** | **6. Pairwise #3 (`HS + PPR`)** | PPR layout (`L1`, `20 ms` hole) with `@sidebar` hole + PPR child pages (`20–25 ms` holes) with independent layout/page surgical revalidation. |
+| **`/rigorous/triple`** | **7. Triple Synergy (`HS + Slot + PPR`)** | Full 3D combination: multi-level HS layouts (`L1 → L2`, `20 ms` hole) + `<DinouCacheSlot>` / `"use cache"` boundaries (`3600s` & `1s` TTL) in both static shells and streamed PPR `<Suspense>` holes (`25 ms`). |
 
 ### 5.2 How to Interpret HTTP Load Results
 
 - **The Initial Connection Burst Phenomenon (Why `p50` and `p99` Are Reported Instead of `max`)**:
   Each `autocannon` round opens `200` TCP connections simultaneously on `localhost` at `t = 0`. While Node.js's single-threaded Event Loop is saturated servicing active HTTP/1.1 keep-alive streams, newly opened connections wait in the Linux kernel listen backlog until accepted across successive loop turns. **This occurs in both frameworks and is an OS/event-loop queueing dynamic, not a framework bug.** Because this initial `t = 0` burst primarily inflates the single worst-case (`max`) request, **`p50` (median) and `p99` (99th percentile) latencies are reported instead of maximums**:
-  - On `/` (SSG), this initial queueing affects only **`~0.04%`** of requests in Dinou, leaving `p99` unaffected (`172–176 ms`).
-  - In Next.js, because each `/` response transfers `~2.6×` more bytes (`~73 KB/req` vs. `~28 KB/req`) and takes longer per Event Loop tick, the initial backlog drain affects **`~0.7%`** of requests—falling close to the 99th percentile and raising Next.js's `p99` on `/` to `392–432 ms` despite a `p50` of `191–199 ms`.
+  - On `/` (SSG), this initial queueing leaves Dinou's `p99` tight at **`165 ms`** (`p50 = 126 ms`, `1,418.6 req/s`).
+  - In Next.js, because each `/` response transfers `~2.6×` more bytes and takes longer per Event Loop tick, `p99` on `/` climbs to **`373 ms`** (`p50 = 205 ms`, `681.0 req/s`).
 - **True Event Loop Saturation on Dynamic & 3D Cube Routes in Next.js**:
-  On `/dashboard`, `/ppr`, and `/messages`, Next.js's median latency (`p50`) reaches **`~904–1,073 ms`** with tail queues (`p99`) reaching **`6.3–10.0 seconds`** (and **`15.9–22.1 seconds`** across the 3D Cube routes). In contrast, Dinou maintains a **`~365–481 ms` `p50`** and a **sub-second `p99` (`475–725 ms` on `/ppr` and `/dashboard`, and `312–325 ms` on `/rigorous/hs-cache-slot`)**—staying close to the baseline architectural latency of each route (`200 ms` per dynamic slot) while Next.js accumulates compounding queue dwell times.
+  Across the 3D Caching Cube dynamic/synergy routes (`/rigorous/cache-slot`, `/rigorous/ppr-cache-slot`, `/rigorous/hs-cache-slot`, `/rigorous/hs-ppr`, `/rigorous/triple`), Next.js `16.5.0`'s median latency (`p50`) climbs to **`898–1,375 ms`** with tail queues (`p99`) reaching **`12.3–19.9 seconds`**. In contrast, Dinou `10.0.11` maintains **`354–668 ms` `p50`** and significantly tighter `p99` (`5.2–8.6s`, and **`550 ms`** on `/ppr` vs. **`2.00 s`** in Next.js) while leading throughput on **12 / 12 routes**.
 - **`0 Errors` & Client Timeout Thresholds vs. Tail Latency**:
   In preliminary diagnostic runs using `autocannon`'s default `10s` timeout, client timeouts occurred whenever queue dwell time exceeded 10 seconds. With `timeout = 60s` (`2 × duration` in Run 2, or `30s` on fast routes in Run 1), delayed requests from the initial connection burst are recorded accurately as **tail latency (`p99` / `max`)** rather than premature client-side aborts. Error rates from `60s`-timeout runs should therefore not be compared directly against runs using `10s` or `30s` timeout thresholds (see [`report-timeouts-diagnosis.md`](./report-timeouts-diagnosis.md)).
 
@@ -119,10 +119,10 @@ The table below details how many passes/runs each script performs by default, wh
 ## 6. Limitations & Boundary Conditions
 
 - **Colocated Client & Server (`loopback`)**: The load generator (`autocannon`) and application servers ran on the same 4-vCPU dedicated host over Linux loopback (`127.0.0.1`). Because a single-process Node.js server uses `~1.0 vCPU` and `autocannon` uses `~0.6–0.8 vCPU`, `~2.0` dedicated vCPUs remain free for OS networking, `libuv`, and V8 GC; interference is minimal and identical across frameworks, though non-zero (see [`report-infra.md`](./report-infra.md)).
-- **Sample Size & Multi-Run Reproducibility**: The benchmark repository includes **two complete, independent cloud runs** (`results_run1/` and `results_run2/`, each comprising `5` independent `30s` rounds per route across `12` routes and `10` verification passes across `36` checks = `720` total verification executions per framework). Total wall-clock pipeline duration replicated within **`0.41%`** (`6,073s` vs. `6,048s`), and per-route medians replicated within **`~1%–5%`** (see [`report-run1-run2-comparison.md`](./report-run1-run2-comparison.md)).
-- **Synthetic Delays**: The `200 ms` (`await sleep(200)`) delays on `/dashboard` and `/ppr` and the `80 ms` (`await sleep(80)`) delays on the 7 `/rigorous/*` 3D Cube routes simulate realistic database query and upstream API latencies without introducing external network jitter.
-- **Single-Process Node.js Execution**: Results reflect single-process Node.js execution (`node start.js` / `next start`). Multi-core production deployments (`node:cluster`, PM2, or multiple container replicas behind Nginx/Envoy) scale horizontally with different absolute throughput ceilings.
-- **Next.js 16 Architecture (`cacheComponents: true`)**: Next.js 16 replaces `experimental.ppr` with `cacheComponents: true` (`"use cache"`, `cacheLife`, `cacheTag`, `updateTag`, `connection()`). Both framework implementations follow their respective idiomatic conventions across all 12 routes and 36 verification checks.
+- **Sample Size & Multi-Run Reproducibility**: The current official run ([`results_dinou_10.0.11_nextjs_16.5.0/`](./results_dinou_10.0.11_nextjs_16.5.0/)) executes **`5` independent passes** across every phase (`5 × 30s` per route across `12` routes; `5` runs × `100` `1:1 Parity` checks = **`500` verification executions/framework**). Earlier Run 1 & Run 2 archives (`previous/results_run1/` and `previous/results_run2/`) also confirmed run-to-run cloud reproducibility within **`0.41%`** wall-clock variance and **`~1%–5%`** per-route median variance (see [`previous/report-run1-run2-comparison.md`](./previous/report-run1-run2-comparison.md)).
+- **Synthetic Delays**: The `200 ms` (`await sleep(200)`) delays on `/dashboard` and `/ppr` and the `5–30 ms` (`await sleep(5–30)`) delays inside the `/rigorous/*` PPR dynamic holes simulate realistic database query and upstream API latencies without introducing external network jitter.
+- **Single-Process Node.js Execution**: Results reflect single-process Node.js execution (`dinou start` / `next start`). Multi-core production deployments (`node:cluster`, PM2, or multiple container replicas behind Nginx/Envoy) scale horizontally with different absolute throughput ceilings.
+- **Next.js 16 Architecture (`cacheComponents: true`, `reactCompiler: true`)**: Next.js 16 replaces `experimental.ppr` with `cacheComponents: true` (`"use cache"`, `cacheLife`, `cacheTag`, `updateTag`, `connection()`) and enables React Compiler (`reactCompiler: true`). Both framework implementations follow their respective idiomatic conventions across all 12 benchmarked routes and all 100 `1:1 Parity` verification checks.
 
 ---
 
@@ -133,14 +133,14 @@ The table below details how many passes/runs each script performs by default, wh
 For rigorous, clean reproduction without noisy-neighbor CPU interference, deploy a dedicated cloud instance (**DigitalOcean CPU-Optimized, 4 Dedicated vCPUs / 8 GB RAM on Ubuntu 24.04 LTS**) and run the automated provisioning script:
 
 ```bash
-git clone https://github.com/roggc/dinou-benchmark
-cd dinou-benchmark
+git clone https://github.com/roggc/dinou-benchmark /opt/dinou-benchmark
+cd /opt/dinou-benchmark
 
 # Option A: Automated droplet provisioning (recommended)
-# Installs Node 22 LTS, pnpm 12.15.0, autocannon 8.0.0, k6 0.54.0, Playwright Chromium,
+# Installs Node 24 LTS, pnpm 12.15.0, autocannon 8.0.0, k6 0.54.0, Playwright Chromium,
 # configures 4 GB swap, tunes kernel network/file limits (somaxconn=65535, nofile=1048576),
 # and runs pnpm install --frozen-lockfile + pnpm shared:
-sudo bash infra/droplet-setup.sh
+bash infra/droplet-setup.sh
 ```
 
 If reproducing manually or on an already provisioned machine, initialize dependencies and sync shared components explicitly:
@@ -152,18 +152,19 @@ pnpm shared
 pnpm exec playwright install --with-deps chromium
 ```
 
-### 7.2 Running the Official Cloud Benchmark Workflow (`verify --runs=10` + `bench --skip=verify`)
+### 7.2 Running the Official Cloud Benchmark Workflow (`verify --runs=5` + `bench --skip=verify`)
 
 ```bash
 # 1. Log exact hardware and runtime parameters
 mkdir -p results
-{ date -u; uname -a; lscpu; free -h; df -h; node -v; pnpm -v; } > results/env.txt
+{ date -u; uname -a; lscpu; free -h; df -h; node -v; pnpm -v; git rev-parse HEAD; } > results/env.txt
 
-# 2. Run the 10-pass 3D verification determinism suite (36 checks × 10 runs = 360 executions/framework):
+# 2. Run the 5-pass 1:1 Parity verification suite (100 checks × 5 runs = 500 executions/framework):
+#    (Hardware-independent: can be executed on the droplet or locally; || true because Next.js exits 1 on parity failures)
 ulimit -n 65535
-node scripts/verify.mjs --only=dinou-9,next --runs=10
+node scripts/verify.mjs --runs=5 || true
 
-# 3. Run the remaining hardware-dependent benchmark phases (defaults: 5 runs, 200 connections, 30s duration, 5s warmup):
+# 3. Run the hardware-dependent benchmark phases (defaults: 5 runs, 200 connections, 30s duration, 5s warmup):
 node scripts/bench.mjs --skip=verify
 ```
 
@@ -173,8 +174,8 @@ node scripts/bench.mjs --skip=verify
 # Run the entire 8-phase pipeline end to end:
 pnpm bench
 
-# Run the dedicated-hardware benchmark skipping verify (reusing existing verify.json):
-node scripts/bench.mjs --skip=verify
+# Run the dedicated-hardware benchmark skipping verify (and optionally report):
+node scripts/bench.mjs --skip=verify,report
 
 # Run only specific phases (e.g., build + bundle + report):
 node scripts/bench.mjs --only-steps=build,bundle,report
@@ -182,14 +183,16 @@ node scripts/bench.mjs --only-steps=build,bundle,report
 # Customize pass counts or load parameters via environment variables if desired (defaults are already 5 runs / 200 conn / 30s):
 BUILD_RUNS=5 DEV_RUNS=5 HMR_RUNS=5 LOAD_RUNS=5 LOAD_CONNECTIONS=200 LOAD_DURATION=30 LOAD_WARMUP=5 node scripts/bench.mjs --skip=verify
 
-# Filter any phase to specific frameworks (dinou-9, dinou-9-u, next):
-pnpm bench:verify --only=dinou-9,next
-pnpm bench:bundle --only=dinou-9,next
-pnpm bench:load --only=dinou-9,next
+# Filter any phase to specific frameworks (dinou, next):
+pnpm bench:verify --only=dinou,next
+pnpm bench:bundle --only=dinou,next
+pnpm bench:load --only=dinou,next
 
-# Regenerate REPORT.md and SVG charts directly inside archived run directories:
-node scripts/report.mjs --dir=results_run1
-node scripts/report.mjs --dir=results_run2
+# Optional Dinou-Core infrastructure checks (#101-#105, never overwrites results/verify.json):
+node scripts/verify.mjs --only=dinou --skip-build --dinou-core=only
+
+# Regenerate REPORT.md and SVG charts directly inside an archived results directory:
+node scripts/report.mjs --dir=results_dinou_10.0.11_nextjs_16.5.0
 ```
 
 

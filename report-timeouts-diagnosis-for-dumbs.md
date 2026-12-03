@@ -1,7 +1,10 @@
 # Plain-English Guide to the `/rigorous/cache-slot` Timeouts ("For Humans")
 
-> **Companion to**: [`report-timeouts-diagnosis.md`](./report-timeouts-diagnosis.md) · [`report-deep-dive-investigation.md`](./report-deep-dive-investigation.md) · [`report-run1-results.md`](./report-run1-results.md) · [`report-run2-results.md`](./report-run2-results.md) · [`report-run1-run2-comparison.md`](./report-run1-run2-comparison.md).  
+> **Companion to**: [`results_dinou_10.0.11_nextjs_16.5.0/REPORT.md`](./results_dinou_10.0.11_nextjs_16.5.0/REPORT.md) *(Current Official Results)* · [`report-timeouts-diagnosis.md`](./report-timeouts-diagnosis.md) · [`report-deep-dive-investigation.md`](./report-deep-dive-investigation.md) · Archived Run 1/2: [`previous/report-run1-results.md`](./previous/report-run1-results.md) · [`previous/report-run2-results.md`](./previous/report-run2-results.md) · [`previous/report-run1-run2-comparison.md`](./previous/report-run1-run2-comparison.md).  
 > **Goal of this document**: Explain in plain, visual, everyday language what is actually happening inside Node.js, Dinou, and Next.js during the `/rigorous/cache-slot` load test, why `autocannon` reports timeouts on Dinou while Dinou is running faster, and how our diagnostic tools prove it.
+
+> [!NOTE]
+> **Historical Diagnostic Context:** The concrete `k6` and `autocannon` figures cited in this walkthrough come from the Run 1 → Run 2 diagnostic investigation (`Dinou 9.0.3` vs. `Next.js 16.4.3`) that led to setting `timeout = 60s` (`2 × duration`) in [`scripts/load.mjs`](./scripts/load.mjs). The underlying Node.js / Linux `epoll` explanation applies identically today, and the `timeout = 60s` fix continues to achieve **`0` errors across all 12 routes** in [`Dinou 10.0.11` vs. `Next.js 16.5.0`](./results_dinou_10.0.11_nextjs_16.5.0/REPORT.md).
 
 ---
 
@@ -86,7 +89,7 @@ Because when Next.js combines a dynamic route (`await connection()`) with `"use 
 As currently designed, our two diagnostic scripts split the job as follows:
 
 1. **[`scripts/diagnose-timeouts.mjs`](./scripts/diagnose-timeouts.mjs) runs specifically against Dinou (Port `3121`)**:
-   - **Why?** Because in addition to running 4 `autocannon` client scenarios (200-conn clean burst, 200-conn warmup burst, 50-conn moderate concurrency, and 200-conn without Keep-Alive), it queries the internal **`/__stats` and `/__reset_stats` endpoints** that we wired into [`apps/dinou-9/dinou.config.js`](./apps/dinou-9/dinou.config.js).
+   - **Why?** Because in addition to running 4 `autocannon` client scenarios (200-conn clean burst, 200-conn warmup burst, 50-conn moderate concurrency, and 200-conn without Keep-Alive), it queries the internal **`/__stats` and `/__reset_stats` endpoints** that we wired into [`apps/dinou/dinou.config.js`](./apps/dinou/dinou.config.js).
    - Those endpoints hook directly into Node.js's low-level `req.socket` events to count exact accepted TCP sockets (`122 out of 200`), exact time spent inside Node (`4.67 ms` average, `17 ms` max), and requests over 1 second (`0`).
    - Next.js hides its raw Node.js `http.Server` behind the `next start` CLI, so `diagnose-timeouts.mjs` focuses on instrumenting Dinou's internal socket queue (`/__stats`), while `k6-diagnose.mjs` profiles both frameworks side by side from the outside.
 
@@ -175,7 +178,7 @@ Originally, when `duration` was `10` seconds, the formula `timeout: Math.max(30,
 
 Inside `autocannon`'s source code (`node_modules/autocannon/lib/run.js`, lines 86–118), `autocannon` starts the 200 customers' `timeout` stopwatches (`initialiseClients`) **about 40 milliseconds before** it starts the `stopTimer` that closes the store at the end of the 30-second test!
 - So at **`+30.04s`** — literally **10 milliseconds before `autocannon` rang the closing bell to end the 30-second test** — the 30-second personal stopwatch of the `76` sidewalk customers beeped first!
-- When we restored the safety margin in [`scripts/load.mjs`](./scripts/load.mjs) by setting **`timeout: 60` (`2 × duration`)** and ran **Run 2** ([`report-run2-results.md`](./report-run2-results.md)), **100% of timeouts disappeared across all 12 routes in both Dinou (`339 → 0`) and Next.js (`279 → 0`)**, while throughput (`215.5 → 222.1 req/s`), median latency (`359 → 350 ms`), and `p99` (`6,282 → 5,973 ms`) remained rock-solid.
+- When we restored the safety margin in [`scripts/load.mjs`](./scripts/load.mjs) by setting **`timeout: 60` (`2 × duration`)** and ran **Run 2** ([`previous/report-run2-results.md`](./previous/report-run2-results.md)), **100% of timeouts disappeared across all 12 routes in both Dinou (`339 → 0`) and Next.js (`279 → 0`)**, while throughput (`215.5 → 222.1 req/s`), median latency (`359 → 350 ms`), and `p99` (`6,282 → 5,973 ms`) remained rock-solid (and the latest [`Dinou 10.0.11` vs. `Next.js 16.5.0` run](./results_dinou_10.0.11_nextjs_16.5.0/REPORT.md) likewise records **`0` timeouts across all 12 routes**).
 
 
 

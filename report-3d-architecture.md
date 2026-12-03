@@ -1,7 +1,7 @@
 # True End-to-End Orthogonal 3D Architecture (Dinou) vs. Server-Only Coupled Caching (Next.js)
 
-> **Core Thesis**: **Next.js 16** implements 3D caching at server render time, but collapses into **1D (full-route) invalidation** on the client. **Dinou 9** is a **True End-to-End Orthogonal 3D Framework** across **Server, Network, and Client**: every one of the three axes (Horizontal Layout/Page Segmentation, Vertical Cache-Slots, and Temporal PPR Streaming) can be cached, streamed, and surgically invalidated without dragging down or re-executing the other two.  
-> **Companion Reports:** [`report-verify.md`](./report-verify.md) · [`report-run1-run2-comparison.md`](./report-run1-run2-comparison.md) · [`report-run2-results.md`](./report-run2-results.md) · [`report-run1-results.md`](./report-run1-results.md) · [`report-bench-structure.md`](./report-bench-structure.md) · [`report-infra.md`](./report-infra.md) · [`report-timeouts-diagnosis.md`](./report-timeouts-diagnosis.md) · [`report-timeouts-diagnosis-for-dumbs.md`](./report-timeouts-diagnosis-for-dumbs.md) · [`report-deep-dive-investigation.md`](./report-deep-dive-investigation.md)
+> **Core Thesis**: **Next.js 16** implements 3D caching at server render time, but collapses into **1D (full-route) invalidation** on the client and suffers monolithic route-cache write races (`RC-14` in `16.5.0`). **Dinou 10** is a **True End-to-End Orthogonal 3D Framework** across **Server, Network, and Client**: every one of the three axes (Horizontal Layout/Page Segmentation, Vertical Cache-Slots, and Temporal PPR Streaming) can be cached, streamed, and surgically invalidated without dragging down or re-executing the other two.  
+> **Companion Reports:** [`results_dinou_10.0.11_nextjs_16.5.0/REPORT.md`](./results_dinou_10.0.11_nextjs_16.5.0/REPORT.md) *(Current Official Results)* · [`report-verify-structure.md`](./report-verify-structure.md) · [`report-reasons-nextjs-fails.md`](./report-reasons-nextjs-fails.md) · [`report-bench-structure.md`](./report-bench-structure.md) · [`report-infra.md`](./report-infra.md) · [`report-timeouts-diagnosis.md`](./report-timeouts-diagnosis.md) · [`report-timeouts-diagnosis-for-dumbs.md`](./report-timeouts-diagnosis-for-dumbs.md) · [`report-deep-dive-investigation.md`](./report-deep-dive-investigation.md) · Archived Run 1/2: [`previous/report-run2-results.md`](./previous/report-run2-results.md) · [`previous/report-run1-results.md`](./previous/report-run1-results.md) · [`previous/report-run1-run2-comparison.md`](./previous/report-run1-run2-comparison.md) · [`previous/report-verify.md`](./previous/report-verify.md)
 
 ---
 
@@ -12,7 +12,7 @@ Modern React Server Components (RSC) frameworks face a three-dimensional caching
 2. All **3 pairwise axis intersections** (`PPR + Cache-Slot`, `HS + Cache-Slot`, `HS + PPR`), and
 3. The **Triple Synergy vertex** (`HS + Cache-Slot + PPR` simultaneously).
 
-By subjecting every vertex of this cube to **36 end-to-end Playwright behavioral checks** (`scripts/verify.mjs`) and **12 high-concurrency HTTP load routes** (`scripts/load.mjs`), Dinou v9.0.3 was iteratively refined until all three axes achieved **complete mathematical orthogonality** across both the server cache engine and the client DOM reconciler.
+By subjecting every vertex of this cube (and the surrounding production-hardening surface) to **100 end-to-end `1:1 Parity` Playwright & HTTP behavioral checks × `5` passes = `500` executions/framework** (`scripts/verify.mjs`) and **12 high-concurrency HTTP load routes** (`scripts/load.mjs`), **Dinou `10.0.11`** achieves **complete mathematical orthogonality** across both the server cache engine and the client DOM reconciler.
 
 ---
 
@@ -30,8 +30,8 @@ In geometry and systems engineering, three dimensions only constitute a true **3
                                  / │                     / │
      /rigorous/ppr-cache-slot   ●───────────────────────●  │  ◄── /rigorous/triple (X ∩ Y ∩ Z)
                   (Y ∩ Z)       │  │                    │  │      [TRIPLE SYNERGY VERTEX]
-                                │  │                    │  │      • Dinou: 206.8–209.7 req/s (36/36 PASS)
-                                │  ●────────────────────│──●      • Next:   93.7–100.3 req/s (30–31/36 PASS)
+                                │  │                    │  │      • Dinou 10.0.11: 221.4 req/s (100/100 PASS · 500/500)
+                                │  ●────────────────────│──●      • Next 16.5.0:   115.2 req/s (66/100 + 2 flaky · 337/500)
                                 │ /  (Baseline Origin)  │ /        /rigorous/hs (X-Axis)
                                 │/                      │/
   /rigorous/cache-slot (Y-Axis) ●───────────────────────●────────► X-Axis: Horizontal Segmentation (HS)
@@ -53,9 +53,9 @@ In geometry and systems engineering, three dimensions only constitute a true **3
 
 ---
 
-## 3. Why Dinou 9.0.3 Is a True End-to-End Orthogonal 3D Framework
+## 3. Why Dinou 10.0.11 Is a True End-to-End Orthogonal 3D Framework
 
-In **Dinou 9.0.3**, the three axes exist as first-class citizens **both in the server caching engine and in the browser router/reconciler**:
+In **Dinou 10.0.11**, the three axes exist as first-class citizens **both in the server caching engine and in the browser router/reconciler**:
 
 ### 3.1 Orthogonal X-Axis (Horizontal Segmentation)
 - **Server-Side Independence & Lazy HTML Re-Composition**:
@@ -76,70 +76,71 @@ In **Dinou 9.0.3**, the three axes exist as first-class citizens **both in the s
 
 ### 3.3 Orthogonal Z-Axis (Temporal Segmentation & Triple Synergy)
 - In Dinou, `<DinouCacheSlot>` boundaries can be placed simultaneously inside the **`t = 0` PPR Static Shell** and inside **`t > 0` Dynamic `<Suspense>` Holes**, nested underneath a **Horizontally Segmented (`HS`) PPR Layout** with parallel `@sidebar` holes.
-- Across all **36 verification checks × 20 total runs across Run 1 & Run 2 (`720 / 720` checks = `100.0%` PASS)**, Dinou maintains strict isolation across all three axes.
+- Across all **100 `1:1 Parity` verification checks × 5 full runs (`500 / 500` check executions = `100.0%` PASS, `0` flaky)**, Dinou `10.0.11` maintains strict isolation across all three axes and every asymmetric intersection (`S→D→S→D`, nested slots in PPR holes, parallel `@slots`, route groups, catch-all ISG, and strict per-request CSP nonces over cached PPR shells).
 
 ---
 
-## 4. Why Next.js 16.4.3 Is "2.5D": Server-Only Coupled Caching
+## 4. Why Next.js 16.5.0 Is "2.5D": Server-Only Coupled Caching
 
-**Next.js 16.4.3** (with `cacheComponents: true`, `"use cache"`, `cacheLife`, `cacheTag`, and PPR) attempts to cover the three dimensions on the server, but suffers from a fundamental architectural limitation: **its segmentation exists during server rendering, but collapses into a single coupled pipeline whenever the client refreshes or invalidates state**.
+**Next.js 16.5.0** (with `cacheComponents: true`, `reactCompiler: true`, `"use cache"`, `cacheLife`, `cacheTag`, and PPR) attempts to cover the three dimensions on the server, but suffers from a fundamental architectural limitation: **its segmentation exists during server rendering, but collapses into a single coupled pipeline whenever the client refreshes or invalidates state — and in `16.5.0` also suffers monolithic route-cache stale-write-wins poisoning (`RC-14`) under back-to-back invalidations**.
 
-This structural coupling directly explains why Next.js fails **5 out of 36 verification checks deterministically (`0/10` pass rate on all 5)**, exhibits **flakiness on a 6th check (`Check #28: rigorous-cache-slot-stampede`, `[8/10 PASS · 2/10 FAIL]` in Run 1, yielding `30/36` non-flaky passes)**, and suffers a **`6.67×` throughput collapse** when Horizontal Segmentation meets Dynamic Cache-Slots (`/rigorous/hs-cache-slot`) and a **`2.21×` throughput drop** at the Triple Synergy vertex (`/rigorous/triple`):
+Across the **100-check `1:1 Parity` suite (`5` runs = `500` executions/framework)**, Next.js `16.5.0` achieves **`66 / 100` PASS (`5/5`)**, **`2` FLAKY checks (`#66` `3/5`, `#78` `4/5`)**, and **`32` deterministic failures (`0/5`)** — **`337 / 500` executions (`67.4%`)** across `14` unique root causes (`RC-01` – `RC-14`; full source-verified audit in [`report-reasons-nextjs-fails.md`](./report-reasons-nextjs-fails.md)). Under `200`-connection production load, Dinou `10.0.11` outperforms Next.js `16.5.0` across **all `7 / 7` vertices of the 3D Cube** (`1.30×` to `2.07×` higher throughput and up to `3.40×` lower `p99` tail latency):
 
-### 4.1 Fracture #1: Next.js's Vertical Axis (`"use cache"`) Is Blind from the Client & Eventually Consistent on Invalidation
-- In Next.js, `"use cache"` is purely **server-side function memoization**; it has no addressable slot identity in the client DOM or network protocol, nor a synchronous atomic slot state machine:
-  1. **Client Blindness**: When you invalidate a `"use cache"` boundary from the client (via a Server Action calling `updateTag()` or `revalidateTag()`), Next.js **cannot request or re-render just that cached component**. Instead, Next.js is forced to **re-execute the entire route hierarchy top-down** (re-running the host Layout and dynamic host Page) just to encounter the `"use cache"` function call during route rendering. *To move along the Vertical Axis (Y) in Next.js, you are forced to destroy the Horizontal Axis (X).*
-     - **Check #27 (`rigorous-cache-slot-advanced`) — `[0/10 FAIL]`**: Wildcard slot refresh forces Next.js to re-execute both the host layout (`999`) and host page (`999`).
-     - **Check #33 (`rigorous-cache-slot-tagonly`) — `[0/10 FAIL]`**: Refreshing a tag-only slot forces Next.js to re-execute the dynamic host page (`expected 100, got 999`).
-  2. **Background `<Suspense>` Re-Render Race Under Stampede Concurrency (`Check #28` Flakiness)**: In Dinou, `<DinouCacheSlot>` is backed by pure RPC Server Functions paired with a synchronous slot state table and a singleflight in-flight Promise coalescer: calling `revalidateTag("cs-tag-stampede")` invalidates the slot cleanly without triggering any background page render, so 6 immediate concurrent cold-miss requests deterministically coalesce into exactly `1` slot execution (`10/10 PASS` across both Run 1 and Run 2). In Next.js, when a Server Action (`POST`) calls `updateTag()`, Next.js automatically launches a background `<Suspense>` page re-render (`generateFlight`) while resolving the client `await` prematurely on Chunk #1; under immediate concurrent bursts, that dangling background render races with subsequent invalidations and `GET` requests (`execCount = 2` instead of `1`), causing **Check #28 (`rigorous-cache-slot-stampede`) to fail `2/10` times (`[8/10 PASS · 2/10 FAIL]`, flaky) in Run 1**.
+### 4.1 Fracture #1: Next.js's Vertical Axis (`"use cache"`) Is Blind from the Client (`RC-01`, `11` Primary + `1` Underlying Failures)
+- In Next.js, `"use cache"` is purely **server-side function memoization**; it has no addressable slot identity in the client DOM or network protocol:
+  - When you invalidate a `"use cache"` boundary from the client (via a Server Action calling `updateTag()` or `revalidateTag()`), Next.js **cannot request or re-render just that cached component**. Instead, Next.js is forced to **re-execute the entire route hierarchy top-down** (re-running enclosing dynamic Layouts, dynamic Pages, and PPR dynamic `<Suspense>` holes) just to encounter the `"use cache"` function call during route rendering. *To move along the Vertical Axis (Y) in Next.js, you are forced to destroy the Horizontal Axis (X) and Temporal Axis (Z).*
+  - **Empirical proof (`0/5` deterministic failures):** Checks `#27` (wildcard `refreshSlot('*')`), `#33` (tag-only slot), `#41` (slot inside PPR hole), `#44` & `#45` (3D Triple Synergy slots), `#56` (slot inside dynamic L2), `#59` (nested slot inside PPR hole), `#63` (`@sidebar` slot across `S→D→S`), `#68` (plugin/proxy context slot), plus `#60` underlying.
 
-### 4.2 Fracture #2: Next.js's Horizontal Axis Collapses on `router.refresh()`
-- Although Next.js segments Layouts and Pages during forward `<Link>` transitions, calling `router.refresh()` on the client **unconditionally invalidates and re-executes the entire route hierarchy from the Root Layout down to the Page leaf**.
-- Next.js provides no distinction between a page-only refresh (`router.refresh()`) and a layout-inclusive refresh (`router.refresh({ layout: true })`).
-  - **Empirical proof in `verify.mjs`**:
-    - **Check #24 (`rigorous-hs: router.refresh() page-only vs layout`) — `[0/10 FAIL]`**: `router.refresh()` re-executed the parent layout (`expected 100, got 270`).
+### 4.2 Fracture #2: Next.js's Horizontal Axis Collapses on `router.refresh()` (`RC-01`) & Coarse `revalidatePath()` (`RC-04`)
+- Although Next.js segments Layouts and Pages during forward `<Link>` transitions, calling `router.refresh()` on the client **unconditionally invalidates and re-executes the entire route hierarchy from the Root Layout down to the Page leaf** — with no page-only refresh scope distinct from layout refresh:
+  - **Check `#24` (`0/5` FAIL):** `router.refresh()` re-executed the parent dynamic layout (`expected 100, got 270`).
+  - **Check `#69` (`0/5` FAIL):** `router.refresh()` re-executed the ancestor L1 PPR dynamic hole (`expected 100, got 815`).
+- On the server, native `revalidatePath(leafPath)` purges ancestor layouts (`Check #80`, `0/5` FAIL) and collides outer layouts with 0-segment optional catch-all `[[...slug]]/layout.tsx` (`Check #75`, `0/5` FAIL).
 
-### 4.3 Fracture #3: No Fine-Grained Client State Synchronization for Slots
-Because Next.js treats invalidation at the route/Flight-tree level rather than at the addressable slot level:
-1. **Unmounted Route Eviction**: Calling `updateTag()` for a slot on `Page A` while the user is on `Page B` invalidates `Page A`'s entire client router cache entry, forcing **3 full page RSC network fetches (`pageRscReqs=3`)** when soft-navigating back to `Page A` (**Check #31 — `[0/10 FAIL]`**).
-2. **Out-of-Order Concurrency Race (No Per-Slot LWW)**: When a slow `250 ms` slot refresh and a fast `10 ms` slot refresh race concurrently, Next.js's client reconciler lacks per-slot monotonic ordering and overwrites the newer fast DOM state (`402/fresh-fast`) with the late stale response (`401/stale-slow`) (**Check #29 — `[0/10 FAIL]`**).
+### 4.3 Fracture #3: Missing Client Slot Lifecycle (`RC-02`), Atomic Rollback (`RC-03`) & `16.5.0` Route-Cache Poisoning (`RC-14`)
+Because Next.js lacks an addressable client slot runtime and packs all static segments into a monolithic PPR route cache:
+1. **Out-of-Order Concurrency Race (`RC-02`, Check `#29` — `0/5` FAIL):** No per-slot monotonic generation counter or `AbortController`; a late slow `250 ms` slot refresh (`401/stale-slow`) overwrites a newer fast `10 ms` refresh (`402/fresh-fast`).
+2. **Unmounted Route Eviction & Wildcard Leakage (`RC-02`, Checks `#31` & `#64` — `0/5` FAIL):** Refreshing an unmounted slot purges the client Router Cache globally (forcing network `_rsc` refetches on return in `#31` and corrupting `Back` history in `#64`).
+3. **No Atomic Last-Known-Good Rollback (`RC-03`, Checks `#53` & `#76` — `0/5` FAIL):** A slot throwing during revalidation evicts the previously valid cache entry (`100`) instead of rolling back atomically.
+4. **NEW in Next.js `16.5.0` — Stale-Write-Wins Route-Cache Poisoning (`RC-14`, `5` checks: `#42`, `#60`, `#86` `0/5` FAIL; `#66` `3/5` & `#78` `4/5` FLAKY):** Confirmed via `NEXT_PRIVATE_DEBUG_CACHE=1` traces, Next.js `16.5.0`'s `ResponseCache.revalidateBatcher` batches post-invalidation refreshes onto an already-in-flight pre-invalidation render, and `FileSystemCache.set()` stamps `lastModified` at *write-completion time* (`T_write > expiredAt`) — permanently poisoning monolithic route shells & embedded Resume Data Caches at `"100"` even across full `F5` reloads.
 
-### 4.4 Fracture #4: Server-Side Axis De-Optimization Under Load (`6.22×–6.67×` Collapse on `HS ∩ Cache-Slot` & `2.09×–2.21×` on `Triple Synergy`)
-When the axes intersect under high concurrency (`200` connections on the 4-vCPU production droplet across both full benchmark runs: **Run 1** and **Run 2**), Next.js's lack of server-side axis orthogonality is exposed directly in HTTP throughput and tail latency:
-- **On `/rigorous/hs-cache-slot` (`X ∩ Y`)**: A cached Horizontal Segmentation layout and page (`revalidate: 3600`) embeds an uncached dynamic slot (`revalidate: 0`). Because Dinou's X-Axis and Y-Axis are orthogonal on the server, Dinou preserves the cached outer HS layout/page and re-renders *only* the dynamic slot in `~1.4 ms` of CPU (**`684.7–689.0 req/s`**, `p50 = 205–208 ms`, **`p99 = 312–325 ms`**). In Next.js 16.4.3, `await connection()` inside the dynamic slot **de-optimizes the entire route out of Horizontal Segmentation into full dynamic SSR**, collapsing throughput by **`6.22×–6.67×`** to **`102.7–110.7 req/s`** and driving `p99` tail latency to **`19,344–19,753 ms` (~20 seconds, `60.8×–62.0×` worse)**.
-- **Across all 4 PPR & Synergy Vertices (`/rigorous/ppr`, `/rigorous/ppr-cache-slot`, `/rigorous/hs-ppr`, `/rigorous/triple`)**: Dinou outperforms Next.js by **`1.41×` to `2.21×` in throughput** (`206.8–209.7 req/s` vs. `93.7–100.3 req/s` on `/rigorous/triple`) while cutting `p99` tail latencies in half (`11.4–11.8s` vs. `21.7–22.0s`).
+### 4.4 Fracture #4: Server-Side Throughput & Tail-Latency Gap Across All 7 Vertices of the 3D Cube
+Under high concurrency (`200` connections on the 4-vCPU dedicated production droplet, `5 × 30s` rounds, `0` errors across all routes; [`results_dinou_10.0.11_nextjs_16.5.0/REPORT.md`](./results_dinou_10.0.11_nextjs_16.5.0/REPORT.md)), **Dinou `10.0.11` beats Next.js `16.5.0` on every single one of the `7 / 7` 3D Cube vertices** (and `12 / 12` routes overall):
+- **On `/rigorous/hs` (`X-Axis`, Pure HS):** Dinou delivers **`1,713.9 req/s`** with a **sub-millisecond TTFB (`0.95 ms`)** and **`146 ms` `p99`** vs. Next.js's `1,288.8 req/s` (`1.92 ms` TTFB, `205 ms` `p99`) — **`1.33×` faster throughput and `2.02×` faster TTFB**.
+- **On `/rigorous/hs-cache-slot` (`X ∩ Y`):** Dinou leads by **`2.07×` in throughput** (`212.7` vs. `102.7 req/s`), **`2.99×` lower `p50`** (`366` vs. `1,093 ms`), and **`3.21×` lower `p99`** (`6.20 s` vs. `19.92 s`).
+- **At `/rigorous/triple` (`X ∩ Y ∩ Z`, Triple Synergy Vertex):** Dinou leads by **`1.92×` in throughput** (`221.4` vs. `115.2 req/s`), **`3.56×` lower `p50`** (`386` vs. `1,375 ms`), and **`2.99×` lower `p99`** (`5.85 s` vs. `17.53 s`).
 
-| 3D Cube Route / Vertex | Dinou 9.0.3 (`Run 1` → `Run 2`: `req/s` · `p50` / `p99` · `TTFB`) | Next.js 16.4.3 (`Run 1` → `Run 2`: `req/s` · `p50` / `p99` · `TTFB`) | Dinou Architectural Advantage (Run 1 / Run 2) |
+| 3D Cube Route / Vertex | Dinou `10.0.11` (`req/s` · `p50` / `p99` · `TTFB`) | Next.js `16.5.0` (`req/s` · `p50` / `p99` · `TTFB`) | Dinou `10.0.11` Advantage |
 | :--- | :---: | :---: | :--- |
-| **`/rigorous/hs`** *(X-Axis)* | `1,126.5` → **`1,180.0 req/s`** · `153` / `200 ms` · **`1.20 ms`** | `1,150.4` → `1,245.9 req/s` · `142` / `183 ms` · `2.23 ms` | **Tied req/s · `1.60×–1.86×` faster TTFB** *(+ surgical HS invalidation)* |
-| **`/rigorous/cache-slot`** *(Y-Axis)* | `215.5` → **`222.1 req/s`** · **`350` / `5,973 ms`** · `4.70 ms` | `124.7` → `133.3 req/s` · `917` / `18,552 ms` · `2.74 ms` | **`1.67×–1.73×` higher throughput · `2.62×` lower `p50` · `3.11×` lower `p99`** |
-| **`/rigorous/ppr`** *(Z-Axis)* | **`196.4` → `196.4 req/s`** · **`918` / `7,380 ms`** · **`2.29 ms`** | `130.6` → `139.7 req/s` · `1,095` / `15,892 ms` · `3.04 ms` | **`1.41×–1.50×` higher throughput · `2.15×–2.33×` lower `p99`** |
-| **`/rigorous/ppr-cache-slot`** *(Y ∩ Z)* | `187.7` → **`190.3 req/s`** · **`904` / `10,714 ms`** · **`2.70 ms`** | `98.6` → `107.1 req/s` · `1,392` / `19,607 ms` · `3.26 ms` | **`1.78×–1.90×` higher throughput · `1.54×` lower `p50` · `1.83×` lower `p99`** |
-| **`/rigorous/hs-cache-slot`** *(X ∩ Y)* | `684.7` → **`689.0 req/s`** · **`205` / `312 ms`** · **`1.75 ms`** | `102.7` → `110.7 req/s` · `1,029` / `19,344 ms` · `2.96 ms` | **`6.22×–6.67×` higher throughput · `5.0×` lower `p50` · `60.8×–62.0×` lower `p99`** |
-| **`/rigorous/hs-ppr`** *(X ∩ Z)* | `191.5` → **`194.7 req/s`** · **`980` / `5,787 ms`** · **`2.17 ms`** | `119.7` → `127.3 req/s` · `1,164` / `18,068 ms` · `3.13 ms` | **`1.53×–1.60×` higher throughput · `3.12×` lower `p99` · `1.44×` faster TTFB** |
-| **`/rigorous/triple`** *(X ∩ Y ∩ Z)* | `206.8` → **`209.7 req/s`** · **`720` / `11,381 ms`** · `3.74 ms` | `93.7` → `100.3 req/s` · `1,428` / `21,651 ms` · `3.36 ms` | **`2.09×–2.21×` higher throughput · `1.98×` lower `p50` · `1.87×–1.90×` lower `p99`** |
+| **`/rigorous/hs`** *(X-Axis)* | **`1,713.9 req/s`** · **`106` / `146 ms`** · **`0.95 ms`** | `1,288.8 req/s` · `139` / `205 ms` · `1.92 ms` | **`1.33×` req/s · `2.02×` faster TTFB · `1.40×` lower `p99`** |
+| **`/rigorous/cache-slot`** *(Y-Axis)* | **`245.3 req/s`** · **`354` / `5,209 ms`** · `4.70 ms` | `150.4 req/s` · `898` / `17,720 ms` · `2.68 ms` | **`1.63×` req/s · `2.54×` lower `p50` · `3.40×` lower `p99`** |
+| **`/rigorous/ppr`** *(Z-Axis)* | **`241.4 req/s`** · **`668` / `10,486 ms`** · **`2.59 ms`** | `186.4 req/s` · `994` / `9,975 ms` · `2.87 ms` | **`1.30×` req/s · `1.49×` lower `p50` · faster TTFB** |
+| **`/rigorous/ppr-cache-slot`** *(Y ∩ Z)* | **`214.3 req/s`** · **`397` / `6,222 ms`** · `3.01 ms` | `149.9 req/s` · `1,214` / `12,333 ms` · `2.79 ms` | **`1.43×` req/s · `3.06×` lower `p50` · `1.98×` lower `p99`** |
+| **`/rigorous/hs-cache-slot`** *(X ∩ Y)* | **`212.7 req/s`** · **`366` / `6,202 ms`** · `4.52 ms` | `102.7 req/s` · `1,093` / `19,916 ms` · `3.49 ms` | **`2.07×` req/s · `2.99×` lower `p50` · `3.21×` lower `p99`** |
+| **`/rigorous/hs-ppr`** *(X ∩ Z)* | **`274.7 req/s`** · **`541` / `8,639 ms`** · **`2.71 ms`** | `152.7 req/s` · `1,099` / `13,976 ms` · `3.14 ms` | **`1.80×` req/s · `2.03×` lower `p50` · `1.62×` lower `p99`** |
+| **`/rigorous/triple`** *(X ∩ Y ∩ Z)* | **`221.4 req/s`** · **`386` / `5,854 ms`** · `3.22 ms` | `115.2 req/s` · `1,375` / `17,527 ms` · `3.02 ms` | **`1.92×` req/s · `3.56×` lower `p50` · `2.99×` lower `p99`** |
 
 ---
 
-## 5. Side-by-Side Architectural Summary: Dinou 9.0.3 vs. Next.js 16.4.3
+## 5. Side-by-Side Architectural Summary: Dinou 10.0.11 vs. Next.js 16.5.0
 
-| Architectural Capability Across the 3D Cube | Dinou v9.0.3 (True End-to-End 3D) | Next.js v16.4.3 (Server-Coupled 2.5D) |
+| Architectural Capability Across the 3D Cube | Dinou `10.0.11` (True End-to-End 3D) | Next.js `16.5.0` (Server-Coupled 2.5D) |
 | :--- | :--- | :--- |
-| **X-Axis: Surgical Server Invalidation** | Separate `revalidateLayout()` and `revalidatePage()` with lazy `index.html` re-composition (0 child re-executions) | Coupled `revalidatePath()` / `revalidateTag()` |
-| **X-Axis: Surgical Client Refresh** | `router.refresh()` (page-only) vs. `router.refresh({ layout: true })` (**PASS `20/20` across Run 1 + Run 2**) | `router.refresh()` always re-executes Root Layout → Page (**FAIL `0/20`**) |
-| **Y-Axis: Addressable Client Slot Refresh** | `refreshSlot(idOrTag)` fetches & patches *only* the slot RSC subtree without running host Layout or Page (**PASS `20/20`**) | `"use cache"` has no client identity; `updateTag()` re-executes host Layout & dynamic Page (**FAIL `0/20`**) |
-| **Y-Axis: Atomic Tag Eviction & Stampede Coalescing** | Pure RPC Server Functions + synchronous slot invalidation + singleflight Promise coalescing (`6` concurrent requests → `1` execution, **PASS `20/20`**, `0` flaky) | Server Action `POST` (`updateTag`) launches a hidden background `<Suspense>` re-render that races with concurrent `GET` bursts (`got 2` executions instead of `1`, **FLAKY `8/10` in Run 1**) |
-| **Y-Axis: Per-Slot Concurrency Ordering (LWW)** | Monotonic per-slot sequence guard prevents slow stale refreshes from overwriting newer fast refreshes (**PASS `20/20`**) | Out-of-order Server Action responses overwrite fresh DOM state (**FAIL `0/20`**) |
-| **Y-Axis: Unmounted Route Slot Patching** | `slotOverrideCache` patches slots on unmounted pages while keeping their client `pageCache` intact (**PASS `20/20`**) | Invalidates the entire unmounted route cache entry, forcing full RSC re-fetches on back-nav (**FAIL `0/20`**) |
-| **X ∩ Y Server Isolation (`HS + Dynamic Slot`)** | Preserves outer HS cache and re-renders only the dynamic slot (**`684.7–689.0 req/s`**, `p99 = 312–325 ms`) | Dynamic slot (`await connection()`) de-optimizes entire route (`102.7–110.7 req/s`, `p99 = 19.3–19.8s` — **`6.22×–6.67×` slower**) |
-| **X ∩ Y ∩ Z Intersection (`Triple Synergy`)** | **`206.8–209.7 req/s`** (`p50 = 720–732 ms`, `p99 = 11.4–11.8s`) | `93.7–100.3 req/s` (`p50 = 1,428–1,448 ms`, `p99 = 21.7–22.0s`) — **`2.09×–2.21×` slower** |
-| **Overall 3D Behavioral Verification Score** | **`36 / 36` in Run 1 & Run 2 (`720 / 720` total check executions — `100.0%`, `0` flaky)** | **`30 / 36` non-flaky in Run 1 (`308/360`) · `31 / 36` in Run 2 (`310/360`) — `618 / 720` total (`85.8%`)** |
+| **X-Axis: Surgical Server Invalidation** | Separate `revalidateLayout()` and `revalidatePage()` + leaf-scoped `revalidatePath()` with lazy `index.html` re-composition (0 child re-executions) | Coupled `revalidatePath()` blasts ancestor layouts & collides on `[[...slug]]` (**FAIL `0/5`** on `#75`, `#80`) |
+| **X-Axis: Surgical Client Refresh** | `router.refresh()` (page-only) vs. `router.refresh({ layout: true })` (**PASS `5/5`**) | `router.refresh()` always re-executes Root Layout → Page (**FAIL `0/5`** on `#24`, `#69`) |
+| **Y-Axis: Addressable Client Slot Refresh** | `refreshSlot(idOrTag)` fetches & patches *only* the slot RSC subtree without running host Layout, Page, or PPR hole (**PASS `5/5`**) | `"use cache"` has no client identity; `updateTag() + router.refresh()` re-executes dynamic hosts (**FAIL `0/5`** across `9` primary checks) |
+| **Y-Axis: Per-Slot Concurrency Ordering (LWW)** | Monotonic per-slot sequence guard + `AbortController` prevents slow stale refreshes from overwriting newer fast refreshes (**PASS `5/5`**) | Out-of-order Server Action responses overwrite fresh DOM state (**FAIL `0/5`** on `#29`) |
+| **Y-Axis: Unmounted Route Slot Patching & Rollback** | `slotOverrideCache` patches unmounted pages with `0` page RSC fetches + atomic `slotBackups` rollback on throw (**PASS `5/5`**) | Evicts Router Cache globally & drops valid cache on throw (**FAIL `0/5`** on `#31`, `#53`, `#64`, `#76`) |
+| **3D Concurrency Safety (`RC-14` Route-Cache Races)** | Independent per-slot storage + monotonic invalidation epochs (**PASS `5/5`**, `0` flaky across all `100` checks) | `ResponseCache.revalidateBatcher` + post-render `FileSystemCache.set()` poisons route caches at `"100"` (**FAIL `0/5`** on `#42`, `#60`, `#86`; **FLAKY** on `#66` `3/5`, `#78` `4/5`) |
+| **X ∩ Y Server Isolation (`HS + Dynamic Slot`)** | **`212.7 req/s`** (`p50 = 366 ms`, `p99 = 6.20 s`) | `102.7 req/s` (`p50 = 1,093 ms`, `p99 = 19.92 s` — **`2.07×` slower**) |
+| **X ∩ Y ∩ Z Intersection (`Triple Synergy`)** | **`221.4 req/s`** (`p50 = 386 ms`, `p99 = 5.85 s`) | `115.2 req/s` (`p50 = 1,375 ms`, `p99 = 17.53 s` — **`1.92×` slower**) |
+| **Overall Standard `1:1 Parity` Verification Score** | **`100 / 100` PASS (`500 / 500` executions — `100.0%`, `0` flaky)** | **`66 / 100` PASS · `2` flaky · `32` FAIL (`337 / 500` executions — `67.4%`)** |
 
 ---
 
-## 6. The Broader Ecosystem: Why Dinou 9 Is Currently the Only Pure 3D Framework in the World
+## 6. The Broader Ecosystem: Why Dinou 10 Is Currently the Only Pure 3D Framework in the World
 
-Evaluating the current web framework landscape against the three orthogonal axes `(X, Y, Z)` reveals a striking conclusion: **as of today, Dinou 9 is objectively the only framework in the world that implements a complete, end-to-end orthogonal 3D architecture.**
+Evaluating the current web framework landscape against the three orthogonal axes `(X, Y, Z)` reveals a striking conclusion: **as of today, Dinou 10 is objectively the only framework in the world that implements a complete, end-to-end orthogonal 3D architecture.**
 
 A survey of every major category in the ecosystem shows why no other framework currently spans all three dimensions:
 
@@ -157,13 +158,13 @@ A survey of every major category in the ecosystem shows why no other framework c
 
 ### 6.3 Next.js 16 (The Only Other Contender Attempting the 3D Cube)
 - Vercel's **Next.js 15/16** is the **only other framework in the world** that attempted to assemble all three pieces (`App Router` nested layouts + `"use cache"` / `cacheComponents` + `PPR`).
-- However, as proven empirically by [`scripts/verify.mjs`](./scripts/verify.mjs) and [`scripts/load.mjs`](./scripts/load.mjs) across both full runs:
-  - In Next.js 16, `"use cache"` is an opaque server-only directive with no identity in the browser DOM: refreshing a cached slot from the client forces Next.js to re-execute the entire host Layout and dynamic host Page.
-  - Its client `router.refresh()` destroys Horizontal Segmentation by re-executing ancestor layouts.
-  - It lacks per-slot LWW concurrency protection, evicts unmounted route caches when updating a slot tag, and launches hidden background `<Suspense>` re-renders inside Server Action `POST`s that race with cold-stampede deduplication.
-  - Under production load, embedding a dynamic slot inside a Horizontally Segmented route (`/rigorous/hs-cache-slot`) de-optimizes the entire route in Next.js (`102.7–110.7 req/s` vs. Dinou's **`684.7–689.0 req/s` — `6.22×–6.67×` faster**), and at the `/rigorous/triple` vertex Dinou leads by **`2.09×–2.21×` in throughput** (`206.8–209.7 req/s` vs. `93.7–100.3 req/s`).
+- However, as proven empirically by [`scripts/verify.mjs`](./scripts/verify.mjs) and [`scripts/load.mjs`](./scripts/load.mjs) in [`results_dinou_10.0.11_nextjs_16.5.0/REPORT.md`](./results_dinou_10.0.11_nextjs_16.5.0/REPORT.md):
+  - In Next.js `16.5.0`, `"use cache"` is an opaque server-only directive with no identity in the browser DOM: refreshing a cached slot from the client forces Next.js to re-execute enclosing dynamic Layouts, dynamic Pages, and PPR dynamic holes (`RC-01`).
+  - Its client `router.refresh()` destroys Horizontal Segmentation by unconditionally re-executing ancestor layouts (`#24`, `#69`), and server `revalidatePath()` blasts ancestor layouts (`#75`, `#80`).
+  - It lacks per-slot LWW concurrency protection (`#29`), evicts unmounted route caches (`#31`, `#64`), drops valid caches on throw (`#53`, `#76`), and in `16.5.0` introduces `ResponseCache.revalidateBatcher` + `FileSystemCache.set()` stale-write-wins route-cache poisoning (`RC-14`, failing `#42`, `#60`, `#86` deterministically and flaking `#66` `3/5` & `#78` `4/5`).
+  - Under production load, Dinou `10.0.11` leads Next.js `16.5.0` across **all `7 / 7` vertices of the 3D Cube** (`1.30×` to `2.07×` higher throughput — including `2.07×` on `/rigorous/hs-cache-slot` and `1.92×` on `/rigorous/triple` — with up to `3.56×` lower `p50` and `3.40×` lower `p99`).
 
 ### Conclusion
-This is not a marketing claim, but a reproducible engineering measurement: **`dinou-benchmark` defines a public, automated 36-check end-to-end verification suite and 12-route stress test across all 7 vertices of the 3D Caching & Streaming Cube, and Dinou 9.0.3 is currently the only framework in the world that achieves `36 / 36` (`720 / 720` across 20 runs — `100.0%`).**
+This is not a marketing claim, but a reproducible engineering measurement: **`dinou-benchmark` defines a public, automated `100`-check `1:1 Parity` end-to-end verification suite and `12`-route stress test across all `7` vertices of the 3D Caching & Streaming Cube, and Dinou `10.0.11` achieves `100 / 100` (`500 / 500` across `5` runs — `100.0%`, `0` flaky) while outperforming Next.js `16.5.0` (`66 / 100` + `2` flaky, `337 / 500`) across all `12 / 12` production routes.**
 
 
