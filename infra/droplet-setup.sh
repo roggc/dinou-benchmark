@@ -25,16 +25,15 @@ if [ ! -f /swapfile ] && [ "$(free -m | awk '/^Swap:/ {print $2}')" -eq 0 ]; the
   echo '/swapfile none swap sw 0 0' >> /etc/fstab
 fi
 
-echo "==> Node.js 22 LTS"
+echo "==> Node.js 24 LTS"
 if ! command -v node >/dev/null 2>&1; then
-  curl -fsSL https://deb.nodesource.com/setup_22.x | bash - >/dev/null
+  curl -fsSL https://deb.nodesource.com/setup_24.x | bash - >/dev/null
   apt-get install -y -qq nodejs >/dev/null
 fi
 node -v
 
-echo "==> pnpm 12.15.0 (via corepack, pinned in package.json)"
-corepack enable
-corepack prepare pnpm@12.15.0 --activate
+echo "==> pnpm 12.15.0 (pinned to match packageManager in package.json)"
+npm install -g pnpm@12.15.0 >/dev/null
 pnpm -v
 
 echo "==> autocannon (load generator) and k6 (alternative)"
@@ -55,8 +54,10 @@ EOF
 sysctl --system >/dev/null
 
 cat >/etc/security/limits.d/99-bench.conf <<'EOF'
-* soft nofile 1048576
-* hard nofile 1048576
+*    soft nofile 1048576
+*    hard nofile 1048576
+root soft nofile 1048576
+root hard nofile 1048576
 EOF
 
 echo "==> Repository setup"
@@ -76,6 +77,9 @@ pnpm install --frozen-lockfile
 pnpm shared
 pnpm exec playwright install --with-deps chromium
 
+DINOU_VER="$(node -e "import('./bench.config.mjs').then(m => console.log(m.versions.dinou))" 2>/dev/null || echo "current")"
+NEXT_VER="$(node -e "import('./bench.config.mjs').then(m => console.log(m.versions.next))" 2>/dev/null || echo "current")"
+
 cat <<NOTES
 
 -----------------------------------------------------------------------
@@ -83,22 +87,23 @@ Next steps:
 -----------------------------------------------------------------------
 1) OFFICIAL CLOUD BENCHMARK WORKFLOW (Recommended)
    Evaluates both targets sequentially across all 8 phases:
-   (Dinou 10.0.2 on port 3121 and Next.js 16.4.6 on port 3111)
+   (Dinou ${DINOU_VER} on port 3121 and Next.js ${NEXT_VER} on port 3111)
 
      cd $REPO_DIR
      mkdir -p results
      { date -u; uname -a; lscpu; free -h; df -h; node -v; pnpm -v; } > results/env.txt
      ulimit -n 65535
-     node scripts/verify.mjs --runs=10
+     node scripts/verify.mjs --runs=10 || true
      node scripts/bench.mjs --skip=verify
 
-2) SINGLE-COMMAND PIPELINE (With 1 Verify Pass)
+2) SINGLE-COMMAND PIPELINE (With 1 Standard Verify Pass)
      cd $REPO_DIR && ulimit -n 65535 && pnpm bench
 
 Methodology guidelines:
-  - 5 runs per route (200 connections, 30s duration, 5s warmup, 60s timeout);
+  - Load test: 5 runs per route (200 connections, 30s duration, 5s warmup, 60s timeout);
     reports the median across runs, never cherry-picked best.
-  - 10 consecutive passes of all 46 E2E verification checks (460 executions/framework).
+  - Standard verify (#1–#100): 100% 1:1 Parity suite (1,000 executions/framework with
+    --runs=10; use || true above since Next.js exits 1 on its parity failures).
   - Run WITHOUT taskset on 4 dedicated vCPUs so the Linux scheduler places the
     server Event Loop, autocannon, libuv workers, and V8 GC across all 4 cores.
   - Do not run background tasks on the droplet while measuring.
