@@ -7,10 +7,18 @@
  *
  * Usage:
  *   node scripts/verify.mjs [--only=dinou|next] [--skip-build] [--runs=10]
+ *                           [--dinou-core=only|all]
  *                           [--checks=62-66|14,56,62-66|62-] [--filter=text]
  *
- * When --checks or --filter is passed, only matching checks run and
- * results/verify.json is NOT overwritten (protecting full-suite reports).
+ * Scope & persistence rules:
+ *   - Default (no --dinou-core, no --checks, no --filter): runs the 100 standard
+ *     1:1 Parity checks (#1–#100) and writes results/verify.json.
+ *   - --dinou-core=only: runs ONLY the 5 Dinou-Core exclusive checks (#101–#105);
+ *     results/verify.json is NOT overwritten.
+ *   - --dinou-core=all: runs all 105 checks (#1–#100 1:1 Parity + #101–#105 Dinou-Core);
+ *     results/verify.json is NOT overwritten.
+ *   - Whenever --dinou-core, --checks, or --filter is passed, results/verify.json
+ *     is NOT overwritten (protecting standard 100-check 1:1 parity reports).
  */
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -31,6 +39,19 @@ const runsArg = process.argv.find((a) => a.startsWith("--runs="));
 const totalRuns = Math.max(1, Number.parseInt(runsArg ? runsArg.slice("--runs=".length) : "1", 10) || 1);
 const checksArg = process.argv.find((a) => a.startsWith("--checks="));
 const filterArg = process.argv.find((a) => a.startsWith("--filter="));
+const dinouCoreArg = process.argv.find((a) => a === "--dinou-core" || a.startsWith("--dinou-core="));
+
+function parseDinouCoreMode(arg) {
+  if (!arg) return "none";
+  if (!arg.startsWith("--dinou-core=")) {
+    throw new Error(`Invalid flag "${arg}": specify --dinou-core=only or --dinou-core=all`);
+  }
+  const value = arg.slice("--dinou-core=".length).trim().toLowerCase();
+  if (value === "only" || value === "all") return value;
+  throw new Error(`Invalid --dinou-core value "${value}": expected "only" or "all"`);
+}
+
+const dinouCoreMode = parseDinouCoreMode(dinouCoreArg);
 
 function parseCheckRanges(raw) {
   const tokens = raw
@@ -75,10 +96,24 @@ const filterTerms = filterArg
 if (filterArg && (!filterTerms || filterTerms.length === 0)) {
   throw new Error(`Invalid --filter value "${filterArg}": provide a non-empty substring`);
 }
-const isFilteredRun = Boolean(checkRanges || filterTerms);
-const filterSummary = [checksArg, filterArg].filter(Boolean).join(" ");
+const isFilteredRun = Boolean(checkRanges || filterTerms || dinouCoreMode !== "none");
+const filterSummary = [dinouCoreArg, checksArg, filterArg].filter(Boolean).join(" ");
 
-function shouldRunCheck(index, name) {
+function shouldRunCheck(index, name, isDinouCore = false) {
+  if (dinouCoreMode === "only" && !isDinouCore) {
+    return false;
+  }
+  if (dinouCoreMode === "none" && isDinouCore) {
+    // Default standard verify runs only the 100 1:1 Parity checks (#1–#100).
+    // Allow Dinou-Core checks (#101–#105) without --dinou-core ONLY if --checks
+    // explicitly addresses a finite index range covering this check.
+    const explicitlyRequested =
+      checkRanges &&
+      checkRanges.some((r) => Number.isFinite(r.end) && index >= r.start && index <= r.end);
+    if (!explicitlyRequested) {
+      return false;
+    }
+  }
   if (checkRanges && !checkRanges.some((r) => index >= r.start && index <= r.end)) {
     return false;
   }
@@ -112,7 +147,7 @@ const results = [];
 let currentCheckIndex = 0;
 
 if (isFilteredRun) {
-  console.log(`Filter active: ${filterSummary} (partial run — results/verify.json will NOT be overwritten)`);
+  console.log(`Non-default scope/filter active: ${filterSummary} (results/verify.json will NOT be overwritten)`);
 }
 
 async function resetMessages(app) {
@@ -161,10 +196,10 @@ async function removeCleanSnapshot(fw, cwd) {
   await rm(snapshot, { recursive: true, force: true });
 }
 
-async function check(name, fn) {
+async function check(name, fn, { dinouCore = false } = {}) {
   currentCheckIndex += 1;
   const index = currentCheckIndex;
-  if (!shouldRunCheck(index, name)) {
+  if (!shouldRunCheck(index, name, dinouCore)) {
     return { index, name, skipped: true, ok: true, ms: 0, detail: "" };
   }
   const started = Date.now();
@@ -4354,7 +4389,7 @@ for (const fw of frameworks) {
     );
 
     // =========================================================================
-    // Phase 3 — Final Hardening & Edge-Case Checks (#62–#66, y-phase3-cube-tests.md)
+    // Phase 3 — Final Hardening & Edge-Case Checks (#62–#65)
     // =========================================================================
 
     // Check 62 (Phase 3 — Stage 1): Dynamic Route Params [id] + On-Demand ISG Under 3D Triple Synergy
@@ -4514,153 +4549,9 @@ for (const fw of frameworks) {
       })
     );
 
-    // Check 63 (Phase 3 — Stage 2): Distributed Storage (CloudflareKVStorage Per-Request Bindings & Multi-Pod RedisStorage)
+    // Check 63 (Phase 3 — Stage 3): Parallel Routes (@sidebar / @panel) Inside Asymmetric Chains (S -> D -> S)
     checks.push(
-      await check("rigorous-cube-63-distributed-storage: built-in CloudflareKVStorage per-request IoContext isolation & multi-pod RedisStorage 3D consistency", async () => {
-        if (!fw.id.startsWith("dinou")) {
-          assert(
-            false,
-            "built-in distributed storage adapters (CloudflareKVStorage per-request bindings / multi-pod RedisStorage) not included in Next.js core — requires custom cacheHandlers / external adapters"
-          );
-        }
-
-        const dinouCoreDir = resolveDinouCoreDir(fw.dir);
-        const storageModUrl = pathToFileURL(path.join(dinouCoreDir, "storage-adapter.js")).href;
-        const reqCtxModUrl = pathToFileURL(path.join(dinouCoreDir, "request-context.js")).href;
-        const { CloudflareKVStorage, RedisStorage } = await import(storageModUrl);
-        const { requestStorage } = await import(reqCtxModUrl);
-
-        // 1. CloudflareKVStorage per-request binding isolation + >1024B metadata companion recovery + empty root "" key
-        const kvBacking = new Map();
-        let activeRequestId = 1;
-        let req1TouchCountDuringReq2 = 0;
-        const makeStrictKv = (ownerReqId) => ({
-          async get(k) {
-            if (activeRequestId !== ownerReqId) {
-              req1TouchCountDuringReq2 += 1;
-              throw new Error("Cannot perform I/O on behalf of a different request");
-            }
-            const entry = kvBacking.get(k);
-            return entry ? entry.value : null;
-          },
-          async getWithMetadata(k) {
-            if (activeRequestId !== ownerReqId) {
-              req1TouchCountDuringReq2 += 1;
-              throw new Error("Cannot perform I/O on behalf of a different request");
-            }
-            const entry = kvBacking.get(k);
-            return entry ? { value: entry.value, metadata: entry.metadata } : { value: null, metadata: null };
-          },
-          async put(k, v, opts) {
-            if (activeRequestId !== ownerReqId) {
-              req1TouchCountDuringReq2 += 1;
-              throw new Error("Cannot perform I/O on behalf of a different request");
-            }
-            if (opts?.metadata && Buffer.byteLength(JSON.stringify(opts.metadata)) > 1024) {
-              throw new Error("KV metadata exceeds 1024 bytes limit");
-            }
-            kvBacking.set(k, { value: String(v), metadata: opts?.metadata ?? null });
-          },
-          async delete(k) {
-            if (activeRequestId !== ownerReqId) {
-              req1TouchCountDuringReq2 += 1;
-              throw new Error("Cannot perform I/O on behalf of a different request");
-            }
-            kvBacking.delete(k);
-          },
-          async list({ prefix = "" } = {}) {
-            if (activeRequestId !== ownerReqId) {
-              req1TouchCountDuringReq2 += 1;
-              throw new Error("Cannot perform I/O on behalf of a different request");
-            }
-            const keys = [...kvBacking.keys()].filter((k) => k.startsWith(prefix)).map((name) => ({ name }));
-            return { keys, list_complete: true };
-          },
-        });
-
-        const req1Kv = makeStrictKv(1);
-        const req2Kv = makeStrictKv(2);
-        const cfStorage = new CloudflareKVStorage(req1Kv);
-
-        // Request 1 populates root "", large-metadata layout (>1024B), and slot
-        const largeMeta = { tags: ["cf-tag-1"], generatedAt: Date.now(), pad: "x".repeat(1200) };
-        await requestStorage.run({ env: { DINOU_CACHE: req1Kv } }, async () => {
-          await cfStorage.set("", "<html>root</html>", { tags: ["root-tag"] });
-          await cfStorage.set("l1/shell.layout.own.json", '{"layout":1}', largeMeta);
-          await cfStorage.set("slots/cf-slot/slot.json", '{"slot":1}', { tags: ["cf-slot-tag"] });
-        });
-
-        // Request 2 uses strictly req2Kv — touching req1Kv throws IoContext error!
-        activeRequestId = 2;
-        await requestStorage.run({ env: { DINOU_CACHE: req2Kv } }, async () => {
-          const rootItem = await cfStorage.get("");
-          assert(rootItem && rootItem.content === "<html>root</html>", "CF KV failed reading root '' key");
-          const layoutItem = await cfStorage.get("l1/shell.layout.own.json");
-          assert(layoutItem && layoutItem.content === '{"layout":1}', "CF KV failed reading layout fragment");
-          assert(
-            layoutItem.metadata && layoutItem.metadata.pad && layoutItem.metadata.pad.length === 1200,
-            "CF KV lost >1024B companion metadata on recovery"
-          );
-          assert((await cfStorage.has("slots/cf-slot/slot.json")) === true, "CF KV has() returned false");
-          await cfStorage.markTagInvalidatedAsync("cf-tag-1");
-          assert((await cfStorage.getTagInvalidatedAtAsync("cf-tag-1")) > 0, "CF KV tag invalidation not persisted");
-          await cfStorage.delete("slots/cf-slot/slot.json");
-          assert((await cfStorage.isKeyDeleted("slots/cf-slot/slot.json")) === true, "CF KV distributed tombstone missing");
-        });
-        assert(req1TouchCountDuringReq2 === 0, `CloudflareKVStorage leaked ${req1TouchCountDuringReq2} call(s) to Request 1 KV binding`);
-
-        // 2. Multi-pod RedisStorage 3D Cube consistency (independent podA & podB sharing Redis store)
-        const redisMap = new Map();
-        const sharedRedisClient = {
-          async get(k) {
-            return redisMap.has(k) ? redisMap.get(k) : null;
-          },
-          async set(k, v) {
-            redisMap.set(k, String(v));
-            return "OK";
-          },
-          async del(k) {
-            return redisMap.delete(k) ? 1 : 0;
-          },
-          async exists(k) {
-            return redisMap.has(k) ? 1 : 0;
-          },
-          async keys(pattern) {
-            const prefix = pattern.endsWith("*") ? pattern.slice(0, -1) : pattern;
-            return [...redisMap.keys()].filter((k) => k.startsWith(prefix));
-          },
-        };
-
-        const podA = new RedisStorage(sharedRedisClient, "bench:cube63:");
-        const podB = new RedisStorage(sharedRedisClient, "bench:cube63:");
-
-        await podA.set("l1/shell.layout.own.json", '{"l1":1}', { tags: ["pod-l1"] });
-        await podA.set("l1/l2/shell.layout.own.json", '{"l2":1}', { tags: ["pod-l2"] });
-        await podA.set("l1/l2/shell.page.json", '{"page":1}', { tags: ["pod-page"] });
-        await podA.set("slots/shared-slot/slot.json", '{"slot":1}', { tags: ["pod-shared-tag"] });
-
-        assert((await podB.get("l1/shell.layout.own.json"))?.content === '{"l1":1}', "podB missed L1 fragment");
-        assert((await podB.get("slots/shared-slot/slot.json"))?.content === '{"slot":1}', "podB missed shared slot");
-
-        // Pod A deletes shared slot & invalidates shared tag -> Pod B observes remote tombstones & tag timestamp!
-        await podA.delete("slots/shared-slot/slot.json");
-        await podA.markTagInvalidatedAsync("pod-shared-tag");
-
-        assert((await podB.isKeyDeleted("slots/shared-slot/slot.json")) === true, "podB missed remote slot.json tombstone");
-        assert(
-          (await podB.isKeyDeleted("slots/shared-slot/slot.metadata.json")) === true,
-          "podB missed remote companion slot.metadata.json tombstone"
-        );
-        assert((await podB.get("slots/shared-slot/slot.json")) === null, "podB still read deleted slot");
-        assert((await podB.getTagInvalidatedAtAsync("pod-shared-tag")) > 0, "podB missed remote tag invalidation timestamp");
-
-        return "CloudflareKV per-request IoContext (0 leaks, >1024B metadata, root '') · Redis multi-pod tombstones & tag sync OK";
-      })
-    );
-
-    // Check 64 (Phase 3 — Stage 3): Parallel Routes (@sidebar / @panel) Inside Asymmetric Chains (S -> D -> S)
-    checks.push(
-      await check("rigorous-cube-64-parallel-asym: parallel @sidebar (PPR+Slot) & @panel across S->D->S asymmetric chain + soft-nav", async () => {
+      await check("rigorous-cube-63-parallel-asym: parallel @sidebar (PPR+Slot) & @panel across S->D->S asymmetric chain + soft-nav", async () => {
         const page = await browser.newPage();
         const guards = attachStrictPageGuards(page);
         try {
@@ -4778,9 +4669,9 @@ for (const fw of frameworks) {
       })
     );
 
-    // Check 65 (Phase 3 — Stage 4): Client Lifecycle Stress (refreshSlot -> no_layout / reset_layout -> Browser Back / Forward)
+    // Check 64 (Phase 3 — Stage 4): Client Lifecycle Stress (refreshSlot -> no_layout / reset_layout -> Browser Back / Forward)
     checks.push(
-      await check("rigorous-cube-65-client-lifecycle: refreshSlot -> no_layout / reset_layout -> wildcard isolation -> Back/Forward history", async () => {
+      await check("rigorous-cube-64-client-lifecycle: refreshSlot -> no_layout / reset_layout -> wildcard isolation -> Back/Forward history", async () => {
         const page = await browser.newPage();
         const guards = attachStrictPageGuards(page);
         const slotReqs = [];
@@ -4913,9 +4804,9 @@ for (const fw of frameworks) {
       })
     );
 
-    // Check 66 (Phase 3 — Stage 5): 404 / not_found.tsx Under Cached PPR Layout & res.status(404) / res.cookie() Inside PPR Dynamic Holes
+    // Check 65 (Phase 3 — Stage 5): 404 / not_found.tsx Under Cached PPR Layout & res.status(404) / res.cookie() Inside PPR Dynamic Holes
     checks.push(
-      await check("rigorous-cube-66-ppr-not-found: 404 not_found.tsx under cached PPR L1 + missing/res.status(404) & res.cookie() inside PPR dynamic hole", async () => {
+      await check("rigorous-cube-65-ppr-not-found: 404 not_found.tsx under cached PPR L1 + missing/res.status(404) & res.cookie() inside PPR dynamic hole", async () => {
         const page = await browser.newPage();
         const guards = attachStrictPageGuards(page);
         try {
@@ -5015,12 +4906,12 @@ for (const fw of frameworks) {
     );
 
     // =========================================================================
-    // Phase 4 — Orthogonal Hardening & Edge-Case Tests (#67–#72)
+    // Phase 4 — Orthogonal Hardening & Edge-Case Tests (#66–#70)
     // =========================================================================
 
-    // Check 67 (Phase 4 — Stage 1): Sibling Route Groups (alpha)/(beta) & Optional Catch-All [[...slug]] ISG
+    // Check 66 (Phase 4 — Stage 1): Sibling Route Groups (alpha)/(beta) & Optional Catch-All [[...slug]] ISG
     checks.push(
-      await check("rigorous-cube-67-groups-catchall: sibling route groups (alpha)/(beta) & [[...slug]] catch-all cold ISG under 3D Triple Synergy", async () => {
+      await check("rigorous-cube-66-groups-catchall: sibling route groups (alpha)/(beta) & [[...slug]] catch-all cold ISG under 3D Triple Synergy", async () => {
         const page = await browser.newPage();
         const guards = attachStrictPageGuards(page);
         try {
@@ -5197,149 +5088,9 @@ for (const fw of frameworks) {
       })
     );
 
-    // Check 68 (Phase 4 — Stage 2): Distributed DenoKVStorage Consistency (Cross-Isolate Tombstones, Tag Invalidations & >16KB Chunks)
+    // Check 67 (Phase 4 — Stage 3): Server Functions (Imported, Bound Inline Closure, .bind(), useActionState & PPR Hole redirect()) Inside 3D Cube
     checks.push(
-      await check("rigorous-cube-68-deno-kv-storage: built-in DenoKVStorage cross-isolate tombstones, tag sync & >16KB chunked payload lifecycle", async () => {
-        if (!fw.id.startsWith("dinou")) {
-          assert(
-            false,
-            "built-in distributed DenoKVStorage adapter not included in Next.js core — requires custom cacheHandlers / external adapters"
-          );
-        }
-
-        const dinouCoreDir = resolveDinouCoreDir(fw.dir);
-        const storageModUrl = pathToFileURL(path.join(dinouCoreDir, "storage-adapter.js")).href;
-        const { DenoKVStorage } = await import(storageModUrl);
-
-        // Faithful in-memory Deno KV mock supporting get, set, delete, atomic(), and async-iterable list({ prefix })
-        const kvEntries = new Map();
-        const keyToStr = (keyArr) => JSON.stringify(keyArr);
-        const sharedDenoKv = {
-          async get(keyArr) {
-            const k = keyToStr(keyArr);
-            return kvEntries.has(k) ? { key: keyArr, value: kvEntries.get(k) } : { key: keyArr, value: null };
-          },
-          async set(keyArr, value) {
-            kvEntries.set(keyToStr(keyArr), value);
-            return { ok: true };
-          },
-          async delete(keyArr) {
-            kvEntries.delete(keyToStr(keyArr));
-          },
-          atomic() {
-            const ops = [];
-            const tx = {
-              set(keyArr, value) {
-                ops.push({ type: "set", keyArr, value });
-                return tx;
-              },
-              delete(keyArr) {
-                ops.push({ type: "delete", keyArr });
-                return tx;
-              },
-              async commit() {
-                for (const op of ops) {
-                  if (op.type === "set") kvEntries.set(keyToStr(op.keyArr), op.value);
-                  else kvEntries.delete(keyToStr(op.keyArr));
-                }
-                return { ok: true };
-              },
-            };
-            return tx;
-          },
-          list({ prefix = [] } = {}) {
-            const matches = [];
-            for (const [kStr, value] of kvEntries.entries()) {
-              const keyArr = JSON.parse(kStr);
-              if (prefix.length <= keyArr.length && prefix.every((seg, i) => keyArr[i] === seg)) {
-                matches.push({ key: keyArr, value });
-              }
-            }
-            return {
-              async *[Symbol.asyncIterator]() {
-                for (const item of matches) yield item;
-              },
-            };
-          },
-        };
-
-        const isolateA = new DenoKVStorage(sharedDenoKv);
-        const isolateB = new DenoKVStorage(sharedDenoKv);
-
-        // 1. Cross-isolate tombstones & distributed tag invalidations
-        const slotKey = "slots/deno-kv-slot/slot.json";
-        await isolateA.set(slotKey, '{"slot":"v1"}', { tags: ["deno-tag-1"], generatedAt: Date.now() });
-        const initRead = await isolateB.get(slotKey);
-        assert(initRead?.content === '{"slot":"v1"}', "Isolate B must read initial slot from shared Deno KV");
-
-        await isolateA.markTagInvalidatedAsync("deno-tag-1");
-        await isolateA.delete(slotKey);
-
-        assert((await isolateB.isKeyDeleted(slotKey)) === true, "cold Isolate B must observe distributed tombstone");
-        assert((await isolateB.getTagInvalidatedAtAsync("deno-tag-1")) > 0, "cold Isolate B must observe distributed tag invalidation");
-        assert((await isolateB.get(slotKey)) === null, "deleted slot must not return stale data in Isolate B");
-
-        const listedKeys = await isolateB.keys();
-        assert(
-          !listedKeys.some((k) => k.includes("tombstone") || k.includes("tag_inv")),
-          `DenoKVStorage.keys() leaked internal bookkeeping keys: ${JSON.stringify(listedKeys)}`
-        );
-
-        // Fresh write clears tombstone on Isolate B
-        await isolateA.set(slotKey, '{"slot":"v2"}', { tags: ["deno-tag-1"], generatedAt: Date.now() + 50 });
-        assert((await isolateB.isKeyDeleted(slotKey)) === false, "fresh write must clear distributed tombstone");
-        const freshRead = await isolateB.get(slotKey);
-        assert(freshRead?.content === '{"slot":"v2"}', "Isolate B must see v2 after tombstone cleared");
-
-        // 2. Chunked (>16KB KV_CHUNK_SIZE=16384) write, lossless read, smaller overwrite cleanup & delete
-        const largeKey = "cube/l1/shell.layout.own.json";
-        const largePayload = `{"shell":"${"X".repeat(22000)}"}`;
-        await isolateA.set(largeKey, largePayload, { tags: ["deno-l1-tag"], generatedAt: Date.now() });
-
-        const chunkKeysBefore = [...kvEntries.keys()].filter((k) => k.includes("dinou_cache_chunk") && k.includes(largeKey));
-        assert(chunkKeysBefore.length >= 2, `expected >=2 KV chunks for >16KB payload (got ${chunkKeysBefore.length})`);
-
-        const readLargeB = await isolateB.get(largeKey);
-        assert(readLargeB?.content === largePayload, "Isolate B must reassemble >16KB chunked payload losslessly");
-        assert(readLargeB?.metadata?.tags?.includes("deno-l1-tag"), "chunked payload metadata must survive round-trip");
-
-        // Overwrite with <16KB payload -> orphan chunks must be cleaned up
-        await isolateA.set(largeKey, '{"shell":"small-v2"}', { tags: ["deno-l1-tag"], generatedAt: Date.now() + 100 });
-        const chunkKeysAfterShrink = [...kvEntries.keys()].filter((k) => k.includes("dinou_cache_chunk") && k.includes(largeKey));
-        assert(chunkKeysAfterShrink.length === 0, `shrinking chunked payload left ${chunkKeysAfterShrink.length} orphan chunks`);
-        assert((await isolateB.get(largeKey))?.content === '{"shell":"small-v2"}', "Isolate B must read shrunk payload cleanly");
-
-        // Delete a chunked entry -> removes header + chunks + writes tombstone
-        const delChunkKey = "cube/l1/chunk-del.html";
-        await isolateA.set(delChunkKey, "H".repeat(22000), { tags: ["deno-del"] });
-        await isolateA.delete(delChunkKey);
-        const orphanDelChunks = [...kvEntries.keys()].filter((k) => k.includes("dinou_cache_chunk") && k.includes(delChunkKey));
-        assert(orphanDelChunks.length === 0, `deleting chunked key left ${orphanDelChunks.length} orphan chunks`);
-        assert((await isolateB.isKeyDeleted(delChunkKey)) === true, "deleting chunked key must leave distributed tombstone");
-
-        // 3. Multi-isolate 3D cache consistency (L1 + L2 + Slot)
-        await isolateA.set("cube/3d/l1/shell.layout.own.json", '{"l1":"v1"}', { tags: ["d3-l1"] });
-        await isolateA.set("cube/3d/l1/l2/shell.layout.own.json", '{"l2":"v1"}', { tags: ["d3-l2"] });
-        await isolateA.set("slots/d3-slot/slot.json", '{"slot":"v1"}', { tags: ["d3-slot"] });
-
-        // Isolate A revalidates L1 + slot; leaves L2 frozen
-        await isolateA.markTagInvalidatedAsync("d3-slot");
-        await isolateA.set("cube/3d/l1/shell.layout.own.json", '{"l1":"v2"}', { tags: ["d3-l1"] });
-        await isolateA.set("slots/d3-slot/slot.json", '{"slot":"v2"}', { tags: ["d3-slot"] });
-
-        const coldIsolateC = new DenoKVStorage(sharedDenoKv);
-        assert((await coldIsolateC.get("cube/3d/l1/shell.layout.own.json"))?.content === '{"l1":"v2"}', "cold Isolate C must read fresh L1 v2");
-        assert((await coldIsolateC.get("slots/d3-slot/slot.json"))?.content === '{"slot":"v2"}', "cold Isolate C must read fresh slot v2");
-        assert((await coldIsolateC.get("cube/3d/l1/l2/shell.layout.own.json"))?.content === '{"l2":"v1"}', "cold Isolate C must preserve frozen L2 v1");
-        assert((await coldIsolateC.getTagInvalidatedAtAsync("d3-slot")) > 0, "cold Isolate C must observe d3-slot tag invalidation");
-
-        return "DenoKV cross-isolate tombstones & tag sync OK · >16KB chunk write/shrink/delete cleanup OK · 3D multi-isolate consistent";
-      })
-    );
-
-    // Check 69 (Phase 4 — Stage 3): Server Functions (Imported, Bound Inline Closure, .bind(), useActionState & PPR Hole redirect()) Inside 3D Cube
-    checks.push(
-      await check("rigorous-cube-69-sf-in-cube: Server Functions, bound inline closures, useActionState & PPR hole redirect() inside CacheSlot & PPR", async () => {
+      await check("rigorous-cube-67-sf-in-cube: Server Functions, bound inline closures, useActionState & PPR hole redirect() inside CacheSlot & PPR", async () => {
         const page = await browser.newPage();
         const guards = attachStrictPageGuards(page);
         try {
@@ -5450,9 +5201,9 @@ for (const fw of frameworks) {
       })
     );
 
-    // Check 70 (Phase 4 — Stage 4): Custom Middleware / Plugin Context Propagation Across Every 3D Cube Path
+    // Check 68 (Phase 4 — Stage 4): Custom Middleware / Plugin Context Propagation Across Every 3D Cube Path
     checks.push(
-      await check("rigorous-cube-70-plugin-ctx: custom plugin/proxy context propagation across SSR, soft-nav, live refreshSlot & background reval", async () => {
+      await check("rigorous-cube-68-plugin-ctx: custom plugin/proxy context propagation across SSR, soft-nav, live refreshSlot & background reval", async () => {
         const page = await browser.newPage();
         const guards = attachStrictPageGuards(page);
         try {
@@ -5568,9 +5319,9 @@ for (const fw of frameworks) {
       })
     );
 
-    // Check 71 (Phase 4 — Stage 5): Same-Pathname Query Transitions (?tab=a <-> ?tab=b -> Back) + router.refresh() / router.refresh({ layout: true })
+    // Check 69 (Phase 4 — Stage 5): Same-Pathname Query Transitions (?tab=a <-> ?tab=b -> Back) + router.refresh() / router.refresh({ layout: true })
     checks.push(
-      await check("rigorous-cube-71-query-ppr: same-pathname query transitions (?tab=a<->?tab=b->Back) & surgical router.refresh() vs { layout: true }", async () => {
+      await check("rigorous-cube-69-query-ppr: same-pathname query transitions (?tab=a<->?tab=b->Back) & surgical router.refresh() vs { layout: true }", async () => {
         const page = await browser.newPage();
         const guards = attachStrictPageGuards(page);
         try {
@@ -5705,9 +5456,9 @@ for (const fw of frameworks) {
       })
     );
 
-    // Check 72 (Phase 4 — Stage 6): Staggered Slow/Fast PPR Streaming Holes + Mid-Flight Navigation Abort & Concurrent refreshSlot Resilience
+    // Check 70 (Phase 4 — Stage 6): Staggered Slow/Fast PPR Streaming Holes + Mid-Flight Navigation Abort & Concurrent refreshSlot Resilience
     checks.push(
-      await check("rigorous-cube-72-staggered-ppr: staggered fast/slow PPR holes, mid-stream HTTP & soft-nav abort, and concurrent refreshSlot", async () => {
+      await check("rigorous-cube-70-staggered-ppr: staggered fast/slow PPR holes, mid-stream HTTP & soft-nav abort, and concurrent refreshSlot", async () => {
         const page = await browser.newPage();
         const guards = attachStrictPageGuards(page);
         try {
@@ -5833,12 +5584,12 @@ for (const fw of frameworks) {
     );
 
     // =========================================================================
-    // Phase 5 — Remaining Orthogonal Attack Angles & Runtime Parity (#73–#78)
+    // Phase 5 — Remaining Orthogonal Attack Angles & Runtime Parity (#71–#74)
     // =========================================================================
 
-    // Check 73 (Phase 5 — Stage 1): Unbundled Classic Node Runtime (isEdgeRuntime() === false) & revalidating.js 3D Cube Parity
+    // Check 71 (Phase 5 — Stage 1): Unbundled Classic Node Runtime (isEdgeRuntime() === false) & revalidating.js 3D Cube Parity
     checks.push(
-      await check("rigorous-cube-73-classic-node-reval: unbundled classic Node runtime (isEdgeRuntime=false) & revalidating.js 3D PPR/HS parity", async () => {
+      await check("rigorous-cube-71-classic-node-reval: unbundled classic Node runtime (isEdgeRuntime=false) & revalidating.js 3D PPR/HS parity", async () => {
         // 1. Live 3D route parity check on production server (both frameworks)
         const probeRoutes = [
           "/rigorous/cube/triple-asym/dyn-l2/l3",
@@ -5959,196 +5710,9 @@ for (const fw of frameworks) {
       })
     );
 
-    // Check 74 (Phase 5 — Stage 2): Static Site Export (dinou export-static) Under Full 3D Cube Topologies
+    // Check 72 (Phase 5 — Stage 3): Perimeter Guard Contracts (validateParams, allowISG=false, getProps redirect(), 404) Inside 3D PPR
     checks.push(
-      await check("rigorous-cube-74-static-export: dinou export-static with (group), [[...slug]], CacheSlot, zero-hole PPR, reset_layout & no_layout", async () => {
-        if (!fw.id.startsWith("dinou")) {
-          assert(
-            false,
-            "Next.js output:'export' is mutually exclusive with cacheComponents/PPR, Proxy, and Server Actions — cannot export static 3D Cube topologies alongside dynamic/PPR app routes"
-          );
-        }
-
-        const outDir = path.join(cwd, "out");
-        const exportScript = path.join(resolveDinouCoreDir(fw.dir), "export-static.js");
-        let staticServer = null;
-        const page = await browser.newPage();
-        const guards = attachStrictPageGuards(page);
-        try {
-          // 1. Run export-static.js against existing .dinou/dist2 & .dinou/dist3
-          const expRun = await runCommand({
-            cwd,
-            cmd: process.execPath,
-            args: [exportScript],
-            env: { ...process.env, NODE_ENV: "production", DINOU_BUILD_TOOL: "esbuild" },
-            timeoutMs: 60_000,
-          });
-          assert(expRun.code === 0, `export-static.js failed (code=${expRun.code}): ${expRun.stderr || expRun.stdout}`);
-
-          // 2. Artifact completeness & hygiene in out/
-          const mustExist = [
-            "rigorous/cube/static-export/a/index.html",
-            "rigorous/cube/static-export/a/page.rsc",
-            "rigorous/cube/static-export/(alpha)/layout.rsc",
-            "rigorous/cube/static-export/b/index.html",
-            "rigorous/cube/static-export/b/page.rsc",
-            "rigorous/cube/static-export/(beta)/layout.rsc",
-            "rigorous/cube/static-export/ca/index.html",
-            "rigorous/cube/static-export/ca/page.rsc",
-            "rigorous/cube/static-export/ca/[[...slug]]/layout.rsc",
-            "rigorous/cube/static-export/ca/guide/index.html",
-            "rigorous/cube/static-export/ca/guide/page.rsc",
-            "rigorous/cube/static-export/ca/guide/layout.rsc",
-            "rigorous/cube/static-export/ca/guide/intro/index.html",
-            "rigorous/cube/static-export/ca/guide/intro/page.rsc",
-            "rigorous/cube/static-export/ca/guide/intro/layout.rsc",
-            "rigorous/cube/static-export/reset-branch/index.html",
-            "rigorous/cube/static-export/reset-branch/layout.rsc",
-            "rigorous/cube/static-export/no-layout-branch/index.html",
-            "rigorous/cube/static-export/no-layout-branch/page.rsc",
-          ];
-          for (const rel of mustExist) {
-            assert(existsSync(path.join(outDir, rel)), `Missing exported static file in out/: ${rel}`);
-          }
-
-          // Walk out/ to verify zero server-only internal files leaked
-          const leaked = [];
-          const walkOut = async (dir, rel = "") => {
-            const entries = await readdir(dir, { withFileTypes: true });
-            for (const e of entries) {
-              const r = rel ? `${rel}/${e.name}` : e.name;
-              if (e.isDirectory()) {
-                if (e.name === "slots") {
-                  leaked.push(r);
-                  continue;
-                }
-                await walkOut(path.join(dir, e.name), r);
-              } else if (
-                e.name === "metadata.json" ||
-                e.name === "layout.metadata.json" ||
-                e.name === "slot.metadata.json" ||
-                e.name === "shell.page.json" ||
-                e.name === "shell.layout.json" ||
-                e.name === "shell.layout.own.json" ||
-                e.name === "shell.layout.own._old.json" ||
-                e.name === "shell.layout._old.json" ||
-                e.name === "slot.json"
-              ) {
-                leaked.push(r);
-              }
-            }
-          };
-          await walkOut(outDir);
-          assert(leaked.length === 0, `Server-only internal artifacts leaked into out/: ${leaked.slice(0, 5).join(", ")}`);
-
-          // 3. Boot a dumb zero-logic static file HTTP server over out/ (ephemeral port)
-          const mimeTypes = {
-            ".html": "text/html; charset=utf-8",
-            ".js": "application/javascript; charset=utf-8",
-            ".mjs": "application/javascript; charset=utf-8",
-            ".css": "text/css; charset=utf-8",
-            ".rsc": "text/x-component; charset=utf-8",
-            ".json": "application/json; charset=utf-8",
-            ".svg": "image/svg+xml",
-            ".png": "image/png",
-          };
-          const static404s = [];
-          staticServer = http.createServer(async (req, res) => {
-            try {
-              const u = new URL(req.url || "/", "http://127.0.0.1");
-              const decodedPath = decodeURIComponent(u.pathname).replace(/^\/+/, "");
-              let target = path.join(outDir, decodedPath);
-              if (!target.startsWith(outDir)) {
-                res.statusCode = 403;
-                res.end("Forbidden");
-                return;
-              }
-              if (existsSync(target) && (await readdir(target).then(() => true).catch(() => false))) {
-                target = path.join(target, "index.html");
-              } else if (!existsSync(target) && existsSync(path.join(target, "index.html"))) {
-                target = path.join(target, "index.html");
-              }
-              if (!existsSync(target)) {
-                static404s.push(u.pathname);
-                res.statusCode = 404;
-                res.end("Not Found");
-                return;
-              }
-              const ext = path.extname(target).toLowerCase();
-              res.statusCode = 200;
-              res.setHeader("Content-Type", mimeTypes[ext] || "application/octet-stream");
-              res.end(await readFile(target));
-            } catch (err) {
-              res.statusCode = 500;
-              res.end(String(err));
-            }
-          });
-          await new Promise((resolve) => staticServer.listen(0, "127.0.0.1", resolve));
-          const { port } = staticServer.address();
-          const staticBase = `http://127.0.0.1:${port}`;
-
-          // 4. Browser E2E soft-nav across (alpha)/a -> (beta)/b -> ca(0/1/2) -> reset -> no_layout -> (alpha)/a
-          await page.goto(`${staticBase}/rigorous/cube/static-export/a`, { waitUntil: "networkidle" });
-          const isStaticFlag = await page.evaluate(() => window.__DINOU_STATIC_EXPORT__ === true);
-          assert(isStaticFlag, "window.__DINOU_STATIC_EXPORT__ must be true in exported HTML");
-          await waitForText(page, "#cube-se-outer-shell-seq", "100");
-          await waitForText(page, "#cube-se-outer-slot-seq", "100");
-          await waitForText(page, "#cube-se-alpha-slot-seq", "100");
-          await page.waitForSelector("#cube-se-page-a", { timeout: 10_000 });
-
-          await page.click("#se-outer-btn");
-          await waitForText(page, "#se-outer-count", "1");
-          const outerMount = await readText(page, "#se-outer-mount");
-
-          // Soft-nav to sibling route group (beta)/b — outer probe must survive!
-          await page.click("#link-se-beta");
-          await page.waitForSelector("#cube-se-page-b", { timeout: 10_000 });
-          await waitForText(page, "#cube-se-beta-slot-seq", "100");
-          assert((await readText(page, "#se-outer-mount")) === outerMount, "outer mount must persist (alpha)->(beta) on static export");
-          assert((await readText(page, "#se-outer-count")) === "1", "outer state must persist (alpha)->(beta) on static export");
-
-          // Soft-nav across [[...slug]] 0, 1, 2 segments
-          await page.click("#link-se-ca0");
-          await waitForText(page, "#cube-se-ca-slug", "root");
-          await waitForText(page, "#cube-se-ca-page-slug", "root");
-          assert((await readText(page, "#se-outer-mount")) === outerMount, "outer mount must persist to ca 0-seg");
-
-          await page.click("#link-se-ca1");
-          await waitForText(page, "#cube-se-ca-slug", "guide");
-          await waitForText(page, "#cube-se-ca-page-slug", "guide");
-          assert((await readText(page, "#se-outer-mount")) === outerMount, "outer mount must persist to ca 1-seg");
-
-          await page.click("#link-se-ca2");
-          await waitForText(page, "#cube-se-ca-slug", "guide/intro");
-          await waitForText(page, "#cube-se-ca-page-slug", "guide/intro");
-          assert((await readText(page, "#se-outer-mount")) === outerMount, "outer mount must persist to ca 2-seg");
-
-          // Soft-nav to reset_layout -> no_layout -> back to (alpha)/a
-          await page.click("#link-se-reset");
-          await page.waitForSelector("#cube-se-reset-page", { timeout: 10_000 });
-          await page.click("#link-se-reset-to-nolayout");
-          await page.waitForSelector("#cube-se-nolayout-page", { timeout: 10_000 });
-          await page.click("#link-se-nolayout-to-alpha");
-          await page.waitForSelector("#cube-se-page-a", { timeout: 10_000 });
-          await waitForText(page, "#cube-se-alpha-slot-seq", "100");
-
-          assert(static404s.length === 0, `Static export soft-nav hit 404 on dumb server: ${static404s.join(", ")}`);
-          guards.assertClean("cube-74-static-export");
-
-          return "export-static 0 leaked internals · dumb static server 0 404s · (alpha)<->(beta)<->[[...slug]](0/1/2)<->reset<->no_layout · outer state preserved · 0 errors";
-        } finally {
-          await page.close();
-          if (staticServer) {
-            await new Promise((r) => staticServer.close(r));
-          }
-          await rm(outDir, { recursive: true, force: true });
-        }
-      })
-    );
-
-    // Check 75 (Phase 5 — Stage 3): Perimeter Guard Contracts (validateParams, allowISG=false, getProps redirect(), 404) Inside 3D PPR
-    checks.push(
-      await check("rigorous-cube-75-perimeter-guards: validateParams, allowISG=false, getProps redirect() & 404 isolation under cached PPR L1", async () => {
+      await check("rigorous-cube-72-perimeter-guards: validateParams, allowISG=false, getProps redirect() & 404 isolation under cached PPR L1", async () => {
         const page = await browser.newPage();
         const guards = attachStrictPageGuards(page);
         try {
@@ -6252,9 +5816,9 @@ for (const fw of frameworks) {
       })
     );
 
-    // Check 76 (Phase 5 — Stage 4): React 19 useId() Global Uniqueness & Label-Input Focus Integrity Across 9 3D Cube Regions
+    // Check 73 (Phase 5 — Stage 4): React 19 useId() Global Uniqueness & Label-Input Focus Integrity Across 9 3D Cube Regions
     checks.push(
-      await check("rigorous-cube-76-use-id: React 19 useId() uniqueness, 0 duplicate DOM IDs & accessible label->input focus across 9 3D Cube regions", async () => {
+      await check("rigorous-cube-73-use-id: React 19 useId() uniqueness, 0 duplicate DOM IDs & accessible label->input focus across 9 3D Cube regions", async () => {
         const page = await browser.newPage();
         const guards = attachStrictPageGuards(page);
         const owners = [
@@ -6376,9 +5940,9 @@ for (const fw of frameworks) {
       })
     );
 
-    // Check 77 (Phase 5 — Stage 5): error.tsx & Client ErrorBoundary Fault Isolation, reset(), and Soft-Nav Recovery Inside Asymmetric 3D PPR
+    // Check 74 (Phase 5 — Stage 5): error.tsx & Client ErrorBoundary Fault Isolation, reset(), and Soft-Nav Recovery Inside Asymmetric 3D PPR
     checks.push(
-      await check("rigorous-cube-77-error-cube: error.tsx & ErrorBoundary fault isolation, reset(), soft-nav recovery & zero dist2 poisoning", async () => {
+      await check("rigorous-cube-74-error-cube: error.tsx & ErrorBoundary fault isolation, reset(), soft-nav recovery & zero dist2 poisoning", async () => {
         const page = await browser.newPage();
         const guards = attachStrictPageGuards(page, { allowErrorBoundary: true });
         try {
@@ -6494,145 +6058,13 @@ for (const fw of frameworks) {
       })
     );
 
-    // Check 78 (Phase 5 — Stage 6): Standalone Compiled Single-File Binaries (Node × Bun × Deno) Under Full 3D Cube Topologies
-    checks.push(
-      await check("rigorous-cube-78-compiled-binaries: standalone single-file executables (Node/Bun/Deno compile) serving embedded 3D Cube topologies", async () => {
-        if (!fw.id.startsWith("dinou")) {
-          assert(
-            false,
-            "single-file standalone binary compilation (Node/Bun/Deno compile with embedded 3D Cube assets) is not built into Next.js core"
-          );
-        }
-
-        const isWin = process.platform === "win32";
-        const ext = isWin ? ".exe" : "";
-        const distDir = path.join(cwd, "dist");
-        const dinouRoot = path.dirname(resolveDinouCoreDir(fw.dir));
-        const tempWorkDir = await mkdtemp(path.join(os.tmpdir(), "dinou-bench-bin-"));
-        const binSpecs = [
-          {
-            label: "node-compile",
-            prepare: null, // .dinou/node/server.mjs already compiled by build!
-            compileCmd: "bun",
-            compileArgs: ["build", "--compile", ".dinou/node/server.mjs", "--outfile", `dist/bench-node${ext}`],
-            binPath: path.join(distDir, `bench-node${ext}`),
-            port: 3181,
-          },
-          {
-            label: "bun-compile",
-            prepare: { cmd: process.execPath, args: [path.join(dinouRoot, "bun", "build.js")] },
-            compileCmd: "bun",
-            compileArgs: ["build", "--compile", ".dinou/bun/server.js", "--outfile", `dist/bench-bun${ext}`],
-            binPath: path.join(distDir, `bench-bun${ext}`),
-            port: 3182,
-          },
-          {
-            label: "deno-compile",
-            prepare: { cmd: process.execPath, args: [path.join(dinouRoot, "deno", "build.js")] },
-            compileCmd: "deno",
-            compileArgs: [
-              "compile",
-              "--unstable-kv",
-              "--no-check",
-              "--no-config",
-              "--allow-net",
-              "--allow-read",
-              "--allow-write",
-              "--allow-env",
-              "--allow-sys",
-              "--output",
-              `dist/bench-deno${ext}`,
-              ".dinou/deno/main.js",
-            ],
-            binPath: path.join(distDir, `bench-deno${ext}`),
-            port: 3183,
-          },
-        ];
-
-        const verifiedLabels = [];
-        try {
-          for (const spec of binSpecs) {
-            if (spec.prepare) {
-              const prep = await runCommand({
-                cwd,
-                cmd: spec.prepare.cmd,
-                args: spec.prepare.args,
-                env: { ...process.env, NODE_ENV: "production", DINOU_BUILD_TOOL: "esbuild" },
-                timeoutMs: 180_000,
-              });
-              assert(prep.code === 0, `[${spec.label}] build prep failed (code=${prep.code}): ${(prep.stderr || prep.stdout).slice(-1000)}`);
-            }
-
-            const comp = await runCommand({
-              cwd,
-              cmd: spec.compileCmd,
-              args: spec.compileArgs,
-              env: { ...process.env, NODE_ENV: "production" },
-              timeoutMs: 180_000,
-            });
-            assert(comp.code === 0, `[${spec.label}] compile failed (code=${comp.code}): ${(comp.stderr || comp.stdout).slice(-1000)}`);
-            assert(existsSync(spec.binPath), `[${spec.label}] expected binary missing at ${spec.binPath}`);
-
-            // Boot standalone binary from an EMPTY temp directory so it MUST serve embedded .dinou/dist2 assets!
-            const binCwd = await mkdtemp(path.join(tempWorkDir, `${spec.label}-`));
-            const binServer = await startServer({
-              cwd: binCwd,
-              cmd: spec.binPath,
-              args: [],
-              port: spec.port,
-              readyPath: "/",
-              timeoutMs: 45_000,
-            });
-            try {
-              const binBase = binServer.url;
-              // 1. Asymmetric 3D Triple Synergy (SSR + layout RSC + page RSC)
-              const asymHtml = await timedFetch(`${binBase}/rigorous/cube/triple-asym/dyn-l2/l3`);
-              assert(asymHtml.status === 200 && asymHtml.body.includes("cube-ta-l1-shell-seq"), `[${spec.label}] triple-asym SSR failed (${asymHtml.status})`);
-              const asymLay = await timedFetch(`${binBase}/____rsc_layout____/rigorous/cube/triple-asym/dyn-l2/l3`);
-              assert(asymLay.status === 200 && asymLay.body.length > 50, `[${spec.label}] triple-asym layout RSC failed (${asymLay.status})`);
-              const asymPage = await timedFetch(`${binBase}/____rsc_page____/rigorous/cube/triple-asym/dyn-l2/l3`);
-              assert(asymPage.status === 200 && asymPage.body.length > 50, `[${spec.label}] triple-asym page RSC failed (${asymPage.status})`);
-
-              // 2. Sibling Route Groups (alpha)/(beta)
-              const grpA = await timedFetch(`${binBase}/rigorous/cube/group-collision/promo`);
-              const grpB = await timedFetch(`${binBase}/rigorous/cube/group-collision/settings`);
-              assert(grpA.status === 200 && grpA.body.includes('data-group="alpha"'), `[${spec.label}] group (alpha) failed (${grpA.status})`);
-              assert(grpB.status === 200 && grpB.body.includes('data-group="beta"'), `[${spec.label}] group (beta) failed (${grpB.status})`);
-
-              // 3. Optional Catch-All Cold On-Demand ISG (0 & 2 segments)
-              const ca0 = await timedFetch(`${binBase}/rigorous/cube/catchall-isg`);
-              const ca2 = await timedFetch(`${binBase}/rigorous/cube/catchall-isg/docs/v2`);
-              assert(ca0.status === 200 && ca0.body.includes("root"), `[${spec.label}] catchall 0-seg failed (${ca0.status})`);
-              assert(ca2.status === 200 && ca2.body.includes("docs/v2"), `[${spec.label}] catchall 2-seg failed (${ca2.status})`);
-
-              // 4. Live <DinouCacheSlot> endpoint & embedded Server Function route
-              const slotRes = await timedFetch(`${binBase}/____rsc_slot____/cube-ta-l1-slot?fresh=true`);
-              assert(slotRes.status === 200 && slotRes.body.length > 20, `[${spec.label}] /____rsc_slot____ failed (${slotRes.status})`);
-              const sfRes = await timedFetch(`${binBase}/rigorous/cube/sf-in-cube`);
-              assert(sfRes.status === 200 && sfRes.body.includes("cube-sf-l1-shell-seq"), `[${spec.label}] sf-in-cube failed (${sfRes.status})`);
-
-              verifiedLabels.push(spec.label);
-            } finally {
-              await binServer.stop();
-            }
-          }
-          return `3/3 compiled standalone binaries (${verifiedLabels.join(" + ")}) booted from empty cwd & passed all embedded 3D Cube probes`;
-        } finally {
-          for (const spec of binSpecs) {
-            await rm(spec.binPath, { force: true }).catch(() => {});
-          }
-          await rm(tempWorkDir, { recursive: true, force: true }).catch(() => {});
-        }
-      })
-    );
-
     // =========================================================================
-    // PHASE 6 (Checks #79-#84): Exhaustive Revalidation Matrix
+    // PHASE 6 (Checks #75–#80): Exhaustive Revalidation Matrix
     // =========================================================================
 
-    // Check 79 (Phase 6 — Stage 1): revalidatePath() Complete Matrix
+    // Check 75 (Phase 6 — Stage 1): revalidatePath() Complete Matrix
     checks.push(
-      await check("rigorous-cube-79-reval-path: revalidatePath() across (alpha)/(beta), [[...slug]] 0/2 segs, dynamic L2 ancestor, query/hash strip, relative path & monotonic updates", async () => {
+      await check("rigorous-cube-75-reval-path: revalidatePath() across (alpha)/(beta), [[...slug]] 0/2 segs, dynamic L2 ancestor, query/hash strip, relative path & monotonic updates", async () => {
         const page = await browser.newPage();
         const guards = attachStrictPageGuards(page);
         try {
@@ -6797,9 +6229,9 @@ for (const fw of frameworks) {
       })
     );
 
-    // Check 80 (Phase 6 — Stage 2): revalidateTag() Complete Matrix
+    // Check 76 (Phase 6 — Stage 2): revalidateTag() Complete Matrix
     checks.push(
-      await check("rigorous-cube-80-reval-tag: 5-slot shared fan-out, raw slot ID vs tag, ancestor-first cascade & partial-failure slotBackups rollback", async () => {
+      await check("rigorous-cube-76-reval-tag: 5-slot shared fan-out, raw slot ID vs tag, ancestor-first cascade & partial-failure slotBackups rollback", async () => {
         const page = await browser.newPage();
         const guards = attachStrictPageGuards(page, { allowErrorBoundary: !fw.id.startsWith("dinou") });
         try {
@@ -6928,9 +6360,9 @@ for (const fw of frameworks) {
       })
     );
 
-    // Check 81 (Phase 6 — Stage 3): revalidateLayout() & revalidatePage() Surgical Contracts, No-Op Guards & Causal _old Hydration Snapshots
+    // Check 77 (Phase 6 — Stage 3): revalidateLayout() & revalidatePage() Surgical Contracts, No-Op Guards & Causal _old Hydration Snapshots
     checks.push(
-      await check("rigorous-cube-81-reval-layout-page: surgical L3 under dynamic L2, no-op guards, concurrent stampede & causal _old hydration snapshot", async () => {
+      await check("rigorous-cube-77-reval-layout-page: surgical L3 under dynamic L2, no-op guards, concurrent stampede & causal _old hydration snapshot", async () => {
         const page = await browser.newPage();
         const guards = attachStrictPageGuards(page);
         let pageA = null;
@@ -7101,9 +6533,9 @@ for (const fw of frameworks) {
       })
     );
 
-    // Check 82 (Phase 6 — Stage 4): refreshSlot() Complete Matrix
+    // Check 78 (Phase 6 — Stage 4): refreshSlot() Complete Matrix
     checks.push(
-      await check("rigorous-cube-82-refresh-slot: { fresh: false|true }, <500ms rapid sequential, shared tag, nested Outer/Inner, refreshSlot('*') & cross-route propagation", async () => {
+      await check("rigorous-cube-78-refresh-slot: { fresh: false|true }, <500ms rapid sequential, shared tag, nested Outer/Inner, refreshSlot('*') & cross-route propagation", async () => {
         const page = await browser.newPage();
         const guards = attachStrictPageGuards(page);
         try {
@@ -7274,9 +6706,9 @@ for (const fw of frameworks) {
       })
     );
 
-    // Check 83 (Phase 6 — Stage 5): Clock-Based TTL (revalidate = N) Exhaustive Matrix
+    // Check 79 (Phase 6 — Stage 5): Clock-Based TTL (revalidate = N) Exhaustive Matrix
     checks.push(
-      await check("rigorous-cube-83-ttl-matrix: simultaneous L1(1s)+L2(1s) cascade, all-3-axes 1s slots, per-param revalidate(params) & mid-ISR dynamic bailout", async () => {
+      await check("rigorous-cube-79-ttl-matrix: simultaneous L1(1s)+L2(1s) cascade, all-3-axes 1s slots, per-param revalidate(params) & mid-ISR dynamic bailout", async () => {
         const page = await browser.newPage();
         const guards = attachStrictPageGuards(page, { allowErrorBoundary: !fw.id.startsWith("dinou") });
         try {
@@ -7424,9 +6856,9 @@ for (const fw of frameworks) {
       })
     );
 
-    // Check 84 (Phase 6 — Stage 6): Revalidation Trigger Surfaces x Distributed Multi-Pod / Edge Runtimes
+    // Check 80 (Phase 6 — Stage 6): Revalidation Trigger Surfaces x Distributed Multi-Pod / Edge Runtimes
     checks.push(
-      await check("rigorous-cube-84-reval-surfaces: Server Function, API/Plugin Webhook, Standalone Worker & Multi-Pod/Edge KV (Redis, Deno KV, Cloudflare KV + waitUntil)", async () => {
+      await check("rigorous-cube-80-reval-surfaces: Server Function & API/Plugin Webhook revalidation (tag/layout/page/path)", async () => {
         const page = await browser.newPage();
         const guards = attachStrictPageGuards(page);
         try {
@@ -7501,10 +6933,7 @@ for (const fw of frameworks) {
 
           if (!fw.id.startsWith("dinou")) {
             await page.evaluate(() => window.__BENCH_RIGOROUS__.resetState());
-            assert(
-              false,
-              "Surfaces A (Server Action) & B (Route Handler webhook) passed, but Surface C (standalone out-of-band worker process revalidation API) and Surface D (built-in CloudflareKVStorage+waitUntil / DenoKVStorage / RedisStorage cross-pod adapters) are not built into Next.js core"
-            );
+            return "Surface A (Server Action) + Surface B (Route Handler webhook tag/layout/page/path) OK";
           }
 
           // Surface C & Surface D (Dinou): Standalone out-of-band child Node worker + Distributed KV / Redis / Deno KV parity
@@ -7677,9 +7106,9 @@ for (const fw of frameworks) {
       })
     );
 
-    // Check 85 (Phase 7 — Stage 1): Mid-ISR Non-200 Outcome Transitions (200 -> 404/410/302/ClientRedirect + Causal _old + Edge/Multi-Pod Tombstones)
+    // Check 81 (Phase 7 — Stage 1): Mid-ISR Non-200 Outcome Transitions (200 -> 404/410/302/ClientRedirect + Causal _old + Edge/Multi-Pod Tombstones)
     checks.push(
-      await check("rigorous-cube-85-mid-isr-status: 200 static/PPR -> notFound(404), res.status(410), redirect/res.redirect/ClientRedirect, causal _old & Edge/Multi-Pod tombstones", async () => {
+      await check("rigorous-cube-81-mid-isr-status: 200 static/PPR -> notFound(404), res.status(410), redirect/res.redirect/ClientRedirect, causal _old & Edge/Multi-Pod tombstones", async () => {
         const page = await browser.newPage();
         const guards = attachStrictPageGuards(page);
         const nfPath = "/rigorous/cube/mid-isr-status/to-not-found/promo-2026";
@@ -8153,9 +7582,9 @@ for (const fw of frameworks) {
       })
     );
 
-    // Check 86 (Phase 7 — Stage 2): React 19 Document Metadata Hoisting & Scoped CSS Modules Under 3D PPR + Slots + Soft-Nav
+    // Check 82 (Phase 7 — Stage 2): React 19 Document Metadata Hoisting & Scoped CSS Modules Under 3D PPR + Slots + Soft-Nav
     checks.push(
-      await check("rigorous-cube-86-meta-css-ppr: React 19 <title>/<meta>/<link> hoisting & 5-layer CSS Module RGB parity across SSR, soft-nav Back/Forward, refreshSlot & revalidatePage", async () => {
+      await check("rigorous-cube-82-meta-css-ppr: React 19 <title>/<meta>/<link> hoisting & 5-layer CSS Module RGB parity across SSR, soft-nav Back/Forward, refreshSlot & revalidatePage", async () => {
         const page = await browser.newPage();
         const guards = attachStrictPageGuards(page);
         const routeAPath = "/rigorous/cube/meta-css-ppr/dyn-l2/route-a";
@@ -8402,9 +7831,9 @@ for (const fw of frameworks) {
       })
     );
 
-    // Check 87 (Phase 8 — Stage 1): Client Router Cache Coherence Across revalidate*() Server Functions, <Link prefetch>, redirect() & PPR/Dynamic Re-Visits
+    // Check 83 (Phase 8 — Stage 1): Client Router Cache Coherence Across revalidate*() Server Functions, <Link prefetch>, redirect() & PPR/Dynamic Re-Visits
     checks.push(
-      await check("rigorous-cube-87-router-coherence: client pageCache/layoutCache coherence after SF revalidate*, <Link prefetch>, redirect() & PPR/dyn A->B->A re-visits", async () => {
+      await check("rigorous-cube-83-router-coherence: client pageCache/layoutCache coherence after SF revalidate*, <Link prefetch>, redirect() & PPR/dyn A->B->A re-visits", async () => {
         const page = await browser.newPage();
         const guards = attachStrictPageGuards(page);
         const pprAPath = "/rigorous/cube/router-coherence/ppr-a";
@@ -8588,9 +8017,9 @@ for (const fw of frameworks) {
       })
     );
 
-    // Check 88 (Phase 8 — Stage 2): Unicode, Spaces & Percent-Encoded Dynamic Parameters Across 3D Cube SSG/ISG, RSC, CacheSlot & revalidate*()
+    // Check 84 (Phase 8 — Stage 2): Unicode, Spaces & Percent-Encoded Dynamic Parameters Across 3D Cube SSG/ISG, RSC, CacheSlot & revalidate*()
     checks.push(
-      await check("rigorous-cube-88-encoded-params: Unicode/space/+ encoded dynamic params (café, hello world, 東京) across SSR/ISG, trailing slash, CacheSlot & revalidate*()", async () => {
+      await check("rigorous-cube-84-encoded-params: Unicode/space/+ encoded dynamic params (café, hello world, 東京) across SSR/ISG, trailing slash, CacheSlot & revalidate*()", async () => {
         const page = await browser.newPage();
         const guards = attachStrictPageGuards(page);
         const cafeEnc = "/rigorous/cube/encoded-params/caf%C3%A9/cr%C3%A8me%20br%C3%BBl%C3%A9e";
@@ -8785,9 +8214,9 @@ for (const fw of frameworks) {
       })
     );
 
-    // Check 89 (Phase 8 — Stage 3): HTTP HEAD Method Semantics & Custom HTTP Headers Preservation Across 3D Cube
+    // Check 85 (Phase 8 — Stage 3): HTTP HEAD Method Semantics & Custom HTTP Headers Preservation Across 3D Cube
     checks.push(
-      await check("rigorous-cube-89-http-head-headers: RFC 9110 HEAD (empty body, exact status, 0 spurious PPR hole execs) & custom Cache-Control/Vary/X-* header preservation", async () => {
+      await check("rigorous-cube-85-http-head-headers: RFC 9110 HEAD (empty body, exact status, 0 spurious PPR hole execs) & custom Cache-Control/Vary/X-* header preservation", async () => {
         const page = await browser.newPage();
         const guards = attachStrictPageGuards(page);
         const staticPath = "/rigorous/cube/http-head-headers/static-cached";
@@ -8968,9 +8397,9 @@ for (const fw of frameworks) {
       })
     );
 
-    // Check 90 (Phase 8 — Stage 4): Cross-Primitive CF Edge Races, Multi-Slot Tag Resolution, Slot Edge Placements & React.cache() Isolation
+    // Check 86 (Phase 8 — Stage 4): Cross-Primitive CF Edge Races, Multi-Slot Tag Resolution, Slot Edge Placements & React.cache() Isolation
     checks.push(
-      await check("rigorous-cube-90-edge-races-slots-cache: CF Workers concurrent reval races, multi-slot shared-tag TTL, revalidate=false/0.5/-1, not_found/error slots & React.cache() isolation", async () => {
+      await check("rigorous-cube-86-edge-races-slots-cache: CF Workers concurrent reval races, multi-slot shared-tag TTL, revalidate=false/0.5/-1, not_found/error slots & React.cache() isolation", async () => {
         const page = await browser.newPage();
         const guards = attachStrictPageGuards(page);
         const multiPath = "/rigorous/cube/edge-races/multi-slots";
@@ -9287,9 +8716,9 @@ for (const fw of frameworks) {
       })
     );
 
-    // Check 91 (Series Z Tanda Z-A — #Z2): HTTP Security & Hardening (CSRF, Body Caps, Production Error Redaction, Open Redirect, Path Traversal, Range 206/416)
+    // Check 87 (Series Z Tanda Z-A — #Z2): HTTP Security & Hardening (CSRF, Body Caps, Production Error Redaction, Open Redirect, Path Traversal, Range 206/416)
     checks.push(
-      await check("rigorous-z-91-http-security: CSRF Origin/XFH/Sec-Fetch-Site, 413 body cap, prod error redaction (SF/SSR/RSC/PPR/Slot), Open Redirect, traversal & Range 206/416", async () => {
+      await check("rigorous-z-87-http-security: CSRF Origin/XFH/Sec-Fetch-Site, 413 body cap, prod error redaction (SF/SSR/RSC/PPR/Slot), Open Redirect, traversal & Range 206/416", async () => {
         const rawHttpReq = (reqPath, { method = "GET", headers = {}, body = null } = {}) =>
           new Promise((resolve, reject) => {
             const parsedBase = new URL(base);
@@ -9659,9 +9088,9 @@ for (const fw of frameworks) {
       })
     );
 
-    // Check 92 (Series Z Tanda Z-A — #Z3): Advanced React 19 Server Functions & Progressive Enhancement
+    // Check 88 (Series Z Tanda Z-A — #Z3): Advanced React 19 Server Functions & Progressive Enhancement
     checks.push(
-      await check("rigorous-z-92-server-functions-r19: no-JS <form action>, useOptimistic+useActionState+useFormStatus rollback, binary File/UTF-8 FormData, rich JS types & concurrent cookies", async () => {
+      await check("rigorous-z-88-server-functions-r19: no-JS <form action>, useOptimistic+useActionState+useFormStatus rollback, binary File/UTF-8 FormData, rich JS types & concurrent cookies", async () => {
         // Reset state via helper page first
         const resetPage = await browser.newPage();
         try {
@@ -9858,9 +9287,9 @@ for (const fw of frameworks) {
       })
     );
 
-    // Check 93 (Series Z Tanda Z-A — #Z11): Multi-User Concurrency & AsyncLocalStorage Isolation Under Real Parallel Load
+    // Check 89 (Series Z Tanda Z-A — #Z11): Multi-User Concurrency & AsyncLocalStorage Isolation Under Real Parallel Load
     checks.push(
-      await check("rigorous-z-93-concurrency-isolation: 128 parallel multi-user requests across Dynamic SSR, Pure PPR staggered holes, CacheSlot+sibling, Server Functions & mid-storm revalidateTag", async () => {
+      await check("rigorous-z-89-concurrency-isolation: 128 parallel multi-user requests across Dynamic SSR, Pure PPR staggered holes, CacheSlot+sibling, Server Functions & mid-storm revalidateTag", async () => {
         const page = await browser.newPage();
         const guards = attachStrictPageGuards(page);
         try {
@@ -10050,9 +9479,9 @@ for (const fw of frameworks) {
       })
     );
 
-    // Check 94 (Series Z Tanda Z-B — #Z6): Env & Secret Isolation in Production Bundles, SSR Pass B & Anti-Bot .env Shield
+    // Check 90 (Series Z Tanda Z-B — #Z6): Env & Secret Isolation in Production Bundles, SSR Pass B & Anti-Bot .env Shield
     checks.push(
-      await check("rigorous-z-94-env-secret-isolation: zero private env canaries in client bundles/SSR/RSC/typegen (direct/destr/bracket/alias) & anti-bot .env shield", async () => {
+      await check("rigorous-z-90-env-secret-isolation: zero private env canaries in client bundles/SSR/RSC/typegen (direct/destr/bracket/alias) & anti-bot .env shield", async () => {
         const PRIVATE_CANARIES = ["CANARY_PRIVATE_9F8E7D6C", "CANARY_SECRET_1A2B3C"];
         const PUBLIC_CANARY = "CANARY_PUBLIC_OK_94";
 
@@ -10191,9 +9620,9 @@ for (const fw of frameworks) {
       })
     );
 
-    // Check 95 (Series Z Tanda Z-B — #Z7): Advanced Client Router UX & Resilience
+    // Check 91 (Series Z Tanda Z-B — #Z7): Advanced Client Router UX & Resilience
     checks.push(
-      await check("rigorous-z-95-router-ux-resilience: slow-redirect race abort, scroll restoration Back/Forward, scroll={false}, async Suspense #hash & mid-SPA 503 recovery", async () => {
+      await check("rigorous-z-91-router-ux-resilience: slow-redirect race abort, scroll restoration Back/Forward, scroll={false}, async Suspense #hash & mid-SPA 503 recovery", async () => {
         const page = await browser.newPage();
         const guards = attachStrictPageGuards(page);
         try {
@@ -10351,9 +9780,9 @@ for (const fw of frameworks) {
       })
     );
 
-    // Check 96 (Series Z Tanda Z-B — #Z10): React Compiler Deep Interoperability (Active Memoization Proof, "use no memo", React 19 & CacheSlot)
+    // Check 92 (Series Z Tanda Z-B — #Z10): React Compiler Deep Interoperability (Active Memoization Proof, "use no memo", React 19 & CacheSlot)
     checks.push(
-      await check("rigorous-z-96-react-compiler: active React Compiler memoization proof (renders===1), 'use no memo' opt-out, useOptimistic/useActionState/useSearchParams & live CacheSlot", async () => {
+      await check("rigorous-z-92-react-compiler: active React Compiler memoization proof (renders===1), 'use no memo' opt-out, useOptimistic/useActionState/useSearchParams & live CacheSlot", async () => {
         // 1. Inspect emitted client bundle for React Compiler memo-cache runtime output
         const walkJs = async (dir) => {
           const out = [];
@@ -10453,9 +9882,9 @@ for (const fw of frameworks) {
       })
     );
 
-    // Check 97 (Series Z Tanda Z-C — #Z1 bounded): Server & Client Memory Bounds / LRU Soak
+    // Check 93 (Series Z Tanda Z-C — #Z1 bounded): Server & Client Memory Bounds / LRU Soak
     checks.push(
-      await check("rigorous-z-97-memory-lru-soak: 300-route+100-404 server soak + 75-route SPA soak verifying LRU bounds & clean evicted revisit", async () => {
+      await check("rigorous-z-93-memory-lru-soak: 300-route+100-404 server soak + 75-route SPA soak verifying LRU bounds & clean evicted revisit", async () => {
         // 1. Bounded server soak: 300 unique parameterized [id] SSR requests + 100 unique 404 probes
         const BATCH = 15;
         for (let start = 1; start <= 300; start += BATCH) {
@@ -10557,166 +9986,9 @@ for (const fw of frameworks) {
       })
     );
 
-    // Check 98 (Series Z Tanda Z-C — #Z8 Dinou-Core): Remote Storage Outage, Timeout & Fault-Tolerance Resilience
+    // Check 94 (Series Z Tanda Z-C — #Z9 partial): Production Graceful SIGTERM Draining & HTTP gzip/br Streaming Parity
     checks.push(
-      await check("rigorous-z-98-storage-fault-tolerance: RedisStorage, CloudflareKVStorage & DenoKVStorage timeout guards, ECONNREFUSED live SSR fallback & flap recovery", async () => {
-        if (!fw.id.startsWith("dinou")) {
-          assert(
-            false,
-            "built-in distributed storage adapters with per-operation timeout guards (RedisStorage, CloudflareKVStorage, DenoKVStorage) are not included in Next.js core — requires custom cacheHandlers"
-          );
-        }
-
-        const dinouCoreDir = resolveDinouCoreDir(fw.dir);
-        const storageUrl = pathToFileURL(path.join(dinouCoreDir, "storage-adapter.js")).href;
-        const serverBundleUrl = pathToFileURL(path.join(cwd, ".dinou", "node", "server.mjs")).href;
-
-        const faultScript = `
-          import {
-            RedisStorage,
-            CloudflareKVStorage,
-            DenoKVStorage,
-            setStorageAdapter,
-          } from ${JSON.stringify(storageUrl)};
-
-          let unhandled = [];
-          process.on("unhandledRejection", (r) => unhandled.push(String(r)));
-          process.on("uncaughtException", (e) => unhandled.push(String(e)));
-
-          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-          const stall = () => sleep(5000);
-          const hardErr = () => Promise.reject(Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:6379"), { code: "ECONNREFUSED" }));
-
-          // 1. Bounded latency under 5000ms stalled remote sockets (configured timeoutMs=120)
-          const stalledAdapters = [
-            ["RedisStorage", new RedisStorage({ get: stall, set: stall, del: stall, exists: stall, keys: stall }, { prefix: "z98:", timeoutMs: 120, hydrateFromDisk: false })],
-            ["CloudflareKVStorage", new CloudflareKVStorage({ get: stall, getWithMetadata: stall, put: stall, delete: stall, list: stall }, { timeoutMs: 120, hydrateFromDisk: false })],
-            ["DenoKVStorage", new DenoKVStorage({ get: stall, set: stall, delete: stall, list: () => ({ [Symbol.asyncIterator]: () => ({ next: stall }) }), atomic: () => ({ set() { return this; }, delete() { return this; }, commit: stall }) }, { timeoutMs: 120, hydrateFromDisk: false })],
-          ];
-
-          for (const [name, adapter] of stalledAdapters) {
-            const t0 = Date.now();
-            const v = await adapter.get("rigorous/z/soak/stalled/index.html").catch(() => null);
-            const h = await adapter.has("rigorous/z/soak/stalled/index.html").catch(() => false);
-            await adapter.set("rigorous/z/soak/stalled/index.html", "<html>hi</html>").catch(() => {});
-            const elapsed = Date.now() - t0;
-            if (elapsed > 1500) {
-              throw new Error(name + " stalled beyond bounded timeout: elapsed=" + elapsed + "ms");
-            }
-            if (v !== null && v !== undefined) {
-              throw new Error(name + " stalled get returned unexpected value: " + JSON.stringify(v));
-            }
-            if (h !== false) {
-              throw new Error(name + " stalled has returned true");
-            }
-          }
-
-          // 2. Intermittent flap (hard ECONNREFUSED -> healthy recovery) without poisoning _deletedKeys / tags
-          const makeFlappyRedis = () => {
-            const store = new Map();
-            let fail = true;
-            const client = {
-              async get(k) { if (fail) return hardErr(); return store.has(k) ? store.get(k) : null; },
-              async set(k, v) { if (fail) return hardErr(); store.set(k, String(v)); return "OK"; },
-              async del(k) { if (fail) return hardErr(); return store.delete(k) ? 1 : 0; },
-              async exists(k) { if (fail) return hardErr(); return store.has(k) ? 1 : 0; },
-              async keys(pat) {
-                if (fail) return hardErr();
-                const pfx = pat.endsWith("*") ? pat.slice(0, -1) : pat;
-                return Array.from(store.keys()).filter((k) => k.startsWith(pfx));
-              },
-            };
-            return { adapter: new RedisStorage(client, { prefix: "z98flap:", timeoutMs: 200, hydrateFromDisk: false }), setFail: (b) => { fail = b; } };
-          };
-
-          const makeFlappyCf = () => {
-            const store = new Map();
-            let fail = true;
-            const kv = {
-              async get(k) { if (fail) return hardErr(); return store.has(k) ? store.get(k).value : null; },
-              async getWithMetadata(k) { if (fail) return hardErr(); const e = store.get(k); return e ? { value: e.value, metadata: e.metadata } : { value: null, metadata: null }; },
-              async put(k, v, o) { if (fail) return hardErr(); store.set(k, { value: v, metadata: o?.metadata ?? null }); },
-              async delete(k) { if (fail) return hardErr(); store.delete(k); },
-              async list(o = {}) {
-                if (fail) return hardErr();
-                const pfx = o?.prefix || "";
-                return { keys: Array.from(store.entries()).filter(([k]) => !pfx || k.startsWith(pfx)).map(([name, e]) => ({ name, metadata: e.metadata })), list_complete: true };
-              },
-            };
-            return { adapter: new CloudflareKVStorage(kv, { timeoutMs: 200, hydrateFromDisk: false }), setFail: (b) => { fail = b; } };
-          };
-
-          for (const [name, factory] of [["RedisFlap", makeFlappyRedis], ["CloudflareFlap", makeFlappyCf]]) {
-            const { adapter, setFail } = factory();
-            // Faulty phase
-            await adapter.set("z98/page/index.html", "bad").catch(() => {});
-            await adapter.delete("z98/page/index.html").catch(() => {});
-            await adapter.get("z98/page/index.html").catch(() => null);
-            // Recovery phase
-            setFail(false);
-            await adapter.set("z98/page/index.html", "<html>recovered-ok</html>");
-            const got = await adapter.get("z98/page/index.html");
-            if (!got || !String(got.content ?? got).includes("recovered-ok")) {
-              throw new Error(name + " failed clean recovery after outage: got=" + JSON.stringify(got));
-            }
-            await adapter.delete("z98/page/index.html");
-            const afterDel = await adapter.get("z98/page/index.html");
-            if (afterDel !== null && afterDel !== undefined) {
-              throw new Error(name + " delete failed after recovery: got=" + JSON.stringify(afterDel));
-            }
-          }
-
-          // 3. Live Dinou SSR + /____rsc_page____ degradation to 200 OK while active storage throws ECONNREFUSED
-          const serverMod = await import(${JSON.stringify(serverBundleUrl)});
-          const brokenRedis = new RedisStorage(
-            { get: hardErr, set: hardErr, del: hardErr, exists: hardErr, keys: hardErr },
-            { prefix: "z98live:", timeoutMs: 150, hydrateFromDisk: false }
-          );
-          setStorageAdapter(brokenRedis);
-
-          const liveSsrRes = await serverMod.fetch(new Request("http://127.0.0.1:3198/rigorous/z/soak/outage-1"));
-          const liveSsrBody = await liveSsrRes.text();
-          if (liveSsrRes.status !== 200 || !liveSsrBody.includes("SOAK:outage-1")) {
-            throw new Error("Live SSR under ECONNREFUSED failed: status=" + liveSsrRes.status);
-          }
-          const livePprRes = await serverMod.fetch(new Request("http://127.0.0.1:3198/rigorous/z/ops-stream"));
-          const livePprBody = await livePprRes.text();
-          if (livePprRes.status !== 200 || !livePprBody.includes("Z99_SLOW_HOLE_DONE")) {
-            throw new Error("Live PPR under ECONNREFUSED failed: status=" + livePprRes.status);
-          }
-
-          await sleep(80);
-          if (unhandled.length > 0) {
-            throw new Error("Unhandled rejections/exceptions under storage outage: " + unhandled.join(" | "));
-          }
-          console.log("Z98_STORAGE_FAULT_OK");
-        `;
-
-        const tmpScriptPath = path.join(os.tmpdir(), `dinou-z98-fault-${Date.now()}.mjs`);
-        await writeFile(tmpScriptPath, faultScript, "utf8");
-        try {
-          const res = await runCommand({
-            cwd,
-            cmd: process.execPath,
-            args: [tmpScriptPath],
-            env: { NODE_ENV: "production" },
-            timeoutMs: 30_000,
-          });
-          assert(
-            res.code === 0 && res.stdout.includes("Z98_STORAGE_FAULT_OK"),
-            `Storage fault-tolerance check failed (code=${res.code}): ${res.stderr || res.stdout}`
-          );
-        } finally {
-          await rm(tmpScriptPath, { force: true }).catch(() => {});
-        }
-
-        return "RedisStorage + CloudflareKVStorage + DenoKVStorage 120ms timeout guards + intermittent flap recovery + live SSR/PPR 200 OK degradation under ECONNREFUSED (0 unhandledRejection) OK";
-      })
-    );
-
-    // Check 99 (Series Z Tanda Z-C — #Z9 partial): Production Graceful SIGTERM Draining & HTTP gzip/br Streaming Parity
-    checks.push(
-      await check("rigorous-z-99-ops-sigterm-compression: graceful SIGTERM drains 500ms in-flight PPR stream cleanly (200 OK, exit 0) & gzip/br streaming flushes shell before slow hole", async () => {
+      await check("rigorous-z-94-ops-sigterm-compression: graceful SIGTERM drains 500ms in-flight PPR stream cleanly (200 OK, exit 0) & gzip/br streaming flushes shell before slow hole", async () => {
         // Part A: Graceful SIGTERM connection draining on an isolated production server instance
         const sigPort = fw.id.startsWith("dinou") ? 3198 : 3199;
         const sigBase = `http://127.0.0.1:${sigPort}`;
@@ -10976,9 +10248,9 @@ for (const fw of frameworks) {
       })
     );
 
-    // Check 100 (Series Z Tanda Z-C — #Z15 partial): HTTP ETag/304, OPTIONS Hygiene & React 19 <title> Recovery Across error.tsx
+    // Check 95 (Series Z Tanda Z-C — #Z15 partial): HTTP ETag/304, OPTIONS Hygiene & React 19 <title> Recovery Across error.tsx
     checks.push(
-      await check("rigorous-z-100-http-etag-options-errtitle: static ETag/If-None-Match -> 304 (0 bytes), OPTIONS hygiene & React 19 <title> recovery across error.tsx + Back", async () => {
+      await check("rigorous-z-95-http-etag-options-errtitle: static ETag/If-None-Match -> 304 (0 bytes), OPTIONS hygiene & React 19 <title> recovery across error.tsx + Back", async () => {
         const rawReq = (reqPath, { method = "GET", headers = {} } = {}) =>
           new Promise((resolve, reject) => {
             const parsedBase = new URL(base);
@@ -11068,12 +10340,12 @@ for (const fw of frameworks) {
     );
 
     // =========================================================================
-    // Series Z Extension — Pre-10.0.10 Hardening (#101–#103)
+    // Series Z Extension — Pre-Release Hardening (#96–#100)
     // =========================================================================
 
-    // Check 101: React 19 use(promise) Server -> Client Unawaited Promise Streaming
+    // Check 96: React 19 use(promise) Server -> Client Unawaited Promise Streaming
     checks.push(
-      await check("rigorous-z-101-use-promise: React 19 use(promise) Server->Client streaming across Dynamic SSR, PPR hole, soft-nav & rejected promise isolation", async () => {
+      await check("rigorous-z-96-use-promise: React 19 use(promise) Server->Client streaming across Dynamic SSR, PPR hole, soft-nav & rejected promise isolation", async () => {
         const ctx = await browser.newContext();
         const page = await ctx.newPage();
         const guards = attachStrictPageGuards(page);
@@ -11194,9 +10466,9 @@ for (const fw of frameworks) {
       })
     );
 
-    // Check 102: React.lazy() & Dynamic import() Code-Splitting Under SSR, PPR & Cold Soft-Nav
+    // Check 97: React.lazy() & Dynamic import() Code-Splitting Under SSR, PPR & Cold Soft-Nav
     checks.push(
-      await check("rigorous-z-102-react-lazy: React.lazy() split chunks, SSR/PPR hydration, cold soft-nav lazy fetch & on-demand modal chunk", async () => {
+      await check("rigorous-z-97-react-lazy: React.lazy() split chunks, SSR/PPR hydration, cold soft-nav lazy fetch & on-demand modal chunk", async () => {
         const HEAVY_CANARY = "Z102_HEAVY_LAZY_CHUNK_CANARY_8842";
         const MODAL_CANARY = "Z102_MODAL_LAZY_CHUNK_CANARY_9917";
 
@@ -11336,9 +10608,9 @@ for (const fw of frameworks) {
       })
     );
 
-    // Check 103: Middleware / Plugin Auth Gate (Direct SSR, Soft <Link>, <Link prefetch>, Set-Cookie & Server Action Replay)
+    // Check 98: Middleware / Plugin Auth Gate (Direct SSR, Soft <Link>, <Link prefetch>, Set-Cookie & Server Action Replay)
     checks.push(
-      await check("rigorous-z-103-mw-auth-gate: middleware auth gate across Direct SSR, soft <Link> (0 RSC leak + Set-Cookie), prefetch-before-login & SF replay block", async () => {
+      await check("rigorous-z-98-mw-auth-gate: middleware auth gate across Direct SSR, soft <Link> (0 RSC leak + Set-Cookie), prefetch-before-login & SF replay block", async () => {
         const SECRET_CANARY = "Z103_PROTECTED_SECRET_CANARY_7741";
 
         // 1. Direct SSR & API auth gate (unauthenticated vs authenticated)
@@ -11520,9 +10792,9 @@ for (const fw of frameworks) {
       })
     );
 
-    // Check 104: Deployment Skew (Stale Action IDs), Malformed Flight/Multipart Fuzzing & Streaming SSE Abort Hygiene
+    // Check 99: Deployment Skew (Stale Action IDs), Malformed Flight/Multipart Fuzzing & Streaming SSE Abort Hygiene
     checks.push(
-      await check("rigorous-z-104-skew-fuzz-sse: stale Server Action ID skew, malformed JSON/multipart fuzzing (4xx + keep-alive) & SSE TTFC + request.signal/cancel abort cleanup", async () => {
+      await check("rigorous-z-99-skew-fuzz-sse: stale Server Action ID skew, malformed JSON/multipart fuzzing (4xx + keep-alive) & SSE TTFC + request.signal/cancel abort cleanup", async () => {
         const hasStackLeak = (body) =>
           /\bat\s+\S+\s*\(|node_modules[/\\]|\.mjs:\d+|\.tsx:\d+/i.test(body || "");
 
@@ -11740,9 +11012,9 @@ for (const fw of frameworks) {
       })
     );
 
-    // Check 105: Strict Per-Request CSP (`script-src 'nonce-...' 'strict-dynamic'`, no `'unsafe-inline'`) Over Cached PPR & Streaming SSR
+    // Check 100: Strict Per-Request CSP (`script-src 'nonce-...' 'strict-dynamic'`, no `'unsafe-inline'`) Over Cached PPR & Streaming SSR
     checks.push(
-      await check("rigorous-z-105-strict-csp-nonce: unique per-request CSP nonces across cached PPR & SSR, 100% <script> coverage, 0 browser violations & negative inline block", async () => {
+      await check("rigorous-z-100-strict-csp-nonce: unique per-request CSP nonces across cached PPR & SSR, 100% <script> coverage, 0 browser violations & negative inline block", async () => {
         const extractScriptSrcNonce = (cspHeader) => {
           if (!cspHeader) return null;
           const directives = new Map();
@@ -12020,6 +11292,772 @@ for (const fw of frameworks) {
         }
       })
     );
+
+    // =========================================================================
+    // Dinou-Core Exclusive Infrastructure Checks (#101–#105)
+    // Only executed when --dinou-core=only or --dinou-core=all is passed
+    // (or explicitly addressed via --checks=101-105). Never overwrites results/verify.json.
+    // =========================================================================
+
+    // Check 101 (Dinou-Core) — (Phase 3 — Stage 2): Distributed Storage (CloudflareKVStorage Per-Request Bindings & Multi-Pod RedisStorage)
+    checks.push(
+      await check("dinou-core-101-distributed-storage: built-in CloudflareKVStorage per-request IoContext isolation & multi-pod RedisStorage 3D consistency", async () => {
+        if (!fw.id.startsWith("dinou")) {
+          assert(
+            false,
+            "built-in distributed storage adapters (CloudflareKVStorage per-request bindings / multi-pod RedisStorage) not included in Next.js core — requires custom cacheHandlers / external adapters"
+          );
+        }
+
+        const dinouCoreDir = resolveDinouCoreDir(fw.dir);
+        const storageModUrl = pathToFileURL(path.join(dinouCoreDir, "storage-adapter.js")).href;
+        const reqCtxModUrl = pathToFileURL(path.join(dinouCoreDir, "request-context.js")).href;
+        const { CloudflareKVStorage, RedisStorage } = await import(storageModUrl);
+        const { requestStorage } = await import(reqCtxModUrl);
+
+        // 1. CloudflareKVStorage per-request binding isolation + >1024B metadata companion recovery + empty root "" key
+        const kvBacking = new Map();
+        let activeRequestId = 1;
+        let req1TouchCountDuringReq2 = 0;
+        const makeStrictKv = (ownerReqId) => ({
+          async get(k) {
+            if (activeRequestId !== ownerReqId) {
+              req1TouchCountDuringReq2 += 1;
+              throw new Error("Cannot perform I/O on behalf of a different request");
+            }
+            const entry = kvBacking.get(k);
+            return entry ? entry.value : null;
+          },
+          async getWithMetadata(k) {
+            if (activeRequestId !== ownerReqId) {
+              req1TouchCountDuringReq2 += 1;
+              throw new Error("Cannot perform I/O on behalf of a different request");
+            }
+            const entry = kvBacking.get(k);
+            return entry ? { value: entry.value, metadata: entry.metadata } : { value: null, metadata: null };
+          },
+          async put(k, v, opts) {
+            if (activeRequestId !== ownerReqId) {
+              req1TouchCountDuringReq2 += 1;
+              throw new Error("Cannot perform I/O on behalf of a different request");
+            }
+            if (opts?.metadata && Buffer.byteLength(JSON.stringify(opts.metadata)) > 1024) {
+              throw new Error("KV metadata exceeds 1024 bytes limit");
+            }
+            kvBacking.set(k, { value: String(v), metadata: opts?.metadata ?? null });
+          },
+          async delete(k) {
+            if (activeRequestId !== ownerReqId) {
+              req1TouchCountDuringReq2 += 1;
+              throw new Error("Cannot perform I/O on behalf of a different request");
+            }
+            kvBacking.delete(k);
+          },
+          async list({ prefix = "" } = {}) {
+            if (activeRequestId !== ownerReqId) {
+              req1TouchCountDuringReq2 += 1;
+              throw new Error("Cannot perform I/O on behalf of a different request");
+            }
+            const keys = [...kvBacking.keys()].filter((k) => k.startsWith(prefix)).map((name) => ({ name }));
+            return { keys, list_complete: true };
+          },
+        });
+
+        const req1Kv = makeStrictKv(1);
+        const req2Kv = makeStrictKv(2);
+        const cfStorage = new CloudflareKVStorage(req1Kv);
+
+        // Request 1 populates root "", large-metadata layout (>1024B), and slot
+        const largeMeta = { tags: ["cf-tag-1"], generatedAt: Date.now(), pad: "x".repeat(1200) };
+        await requestStorage.run({ env: { DINOU_CACHE: req1Kv } }, async () => {
+          await cfStorage.set("", "<html>root</html>", { tags: ["root-tag"] });
+          await cfStorage.set("l1/shell.layout.own.json", '{"layout":1}', largeMeta);
+          await cfStorage.set("slots/cf-slot/slot.json", '{"slot":1}', { tags: ["cf-slot-tag"] });
+        });
+
+        // Request 2 uses strictly req2Kv — touching req1Kv throws IoContext error!
+        activeRequestId = 2;
+        await requestStorage.run({ env: { DINOU_CACHE: req2Kv } }, async () => {
+          const rootItem = await cfStorage.get("");
+          assert(rootItem && rootItem.content === "<html>root</html>", "CF KV failed reading root '' key");
+          const layoutItem = await cfStorage.get("l1/shell.layout.own.json");
+          assert(layoutItem && layoutItem.content === '{"layout":1}', "CF KV failed reading layout fragment");
+          assert(
+            layoutItem.metadata && layoutItem.metadata.pad && layoutItem.metadata.pad.length === 1200,
+            "CF KV lost >1024B companion metadata on recovery"
+          );
+          assert((await cfStorage.has("slots/cf-slot/slot.json")) === true, "CF KV has() returned false");
+          await cfStorage.markTagInvalidatedAsync("cf-tag-1");
+          assert((await cfStorage.getTagInvalidatedAtAsync("cf-tag-1")) > 0, "CF KV tag invalidation not persisted");
+          await cfStorage.delete("slots/cf-slot/slot.json");
+          assert((await cfStorage.isKeyDeleted("slots/cf-slot/slot.json")) === true, "CF KV distributed tombstone missing");
+        });
+        assert(req1TouchCountDuringReq2 === 0, `CloudflareKVStorage leaked ${req1TouchCountDuringReq2} call(s) to Request 1 KV binding`);
+
+        // 2. Multi-pod RedisStorage 3D Cube consistency (independent podA & podB sharing Redis store)
+        const redisMap = new Map();
+        const sharedRedisClient = {
+          async get(k) {
+            return redisMap.has(k) ? redisMap.get(k) : null;
+          },
+          async set(k, v) {
+            redisMap.set(k, String(v));
+            return "OK";
+          },
+          async del(k) {
+            return redisMap.delete(k) ? 1 : 0;
+          },
+          async exists(k) {
+            return redisMap.has(k) ? 1 : 0;
+          },
+          async keys(pattern) {
+            const prefix = pattern.endsWith("*") ? pattern.slice(0, -1) : pattern;
+            return [...redisMap.keys()].filter((k) => k.startsWith(prefix));
+          },
+        };
+
+        const podA = new RedisStorage(sharedRedisClient, "bench:cube63:");
+        const podB = new RedisStorage(sharedRedisClient, "bench:cube63:");
+
+        await podA.set("l1/shell.layout.own.json", '{"l1":1}', { tags: ["pod-l1"] });
+        await podA.set("l1/l2/shell.layout.own.json", '{"l2":1}', { tags: ["pod-l2"] });
+        await podA.set("l1/l2/shell.page.json", '{"page":1}', { tags: ["pod-page"] });
+        await podA.set("slots/shared-slot/slot.json", '{"slot":1}', { tags: ["pod-shared-tag"] });
+
+        assert((await podB.get("l1/shell.layout.own.json"))?.content === '{"l1":1}', "podB missed L1 fragment");
+        assert((await podB.get("slots/shared-slot/slot.json"))?.content === '{"slot":1}', "podB missed shared slot");
+
+        // Pod A deletes shared slot & invalidates shared tag -> Pod B observes remote tombstones & tag timestamp!
+        await podA.delete("slots/shared-slot/slot.json");
+        await podA.markTagInvalidatedAsync("pod-shared-tag");
+
+        assert((await podB.isKeyDeleted("slots/shared-slot/slot.json")) === true, "podB missed remote slot.json tombstone");
+        assert(
+          (await podB.isKeyDeleted("slots/shared-slot/slot.metadata.json")) === true,
+          "podB missed remote companion slot.metadata.json tombstone"
+        );
+        assert((await podB.get("slots/shared-slot/slot.json")) === null, "podB still read deleted slot");
+        assert((await podB.getTagInvalidatedAtAsync("pod-shared-tag")) > 0, "podB missed remote tag invalidation timestamp");
+
+        return "CloudflareKV per-request IoContext (0 leaks, >1024B metadata, root '') · Redis multi-pod tombstones & tag sync OK";
+      }, { dinouCore: true })
+    );
+
+    // Check 102 (Dinou-Core) — (Phase 4 — Stage 2): Distributed DenoKVStorage Consistency (Cross-Isolate Tombstones, Tag Invalidations & >16KB Chunks)
+    checks.push(
+      await check("dinou-core-102-deno-kv-storage: built-in DenoKVStorage cross-isolate tombstones, tag sync & >16KB chunked payload lifecycle", async () => {
+        if (!fw.id.startsWith("dinou")) {
+          assert(
+            false,
+            "built-in distributed DenoKVStorage adapter not included in Next.js core — requires custom cacheHandlers / external adapters"
+          );
+        }
+
+        const dinouCoreDir = resolveDinouCoreDir(fw.dir);
+        const storageModUrl = pathToFileURL(path.join(dinouCoreDir, "storage-adapter.js")).href;
+        const { DenoKVStorage } = await import(storageModUrl);
+
+        // Faithful in-memory Deno KV mock supporting get, set, delete, atomic(), and async-iterable list({ prefix })
+        const kvEntries = new Map();
+        const keyToStr = (keyArr) => JSON.stringify(keyArr);
+        const sharedDenoKv = {
+          async get(keyArr) {
+            const k = keyToStr(keyArr);
+            return kvEntries.has(k) ? { key: keyArr, value: kvEntries.get(k) } : { key: keyArr, value: null };
+          },
+          async set(keyArr, value) {
+            kvEntries.set(keyToStr(keyArr), value);
+            return { ok: true };
+          },
+          async delete(keyArr) {
+            kvEntries.delete(keyToStr(keyArr));
+          },
+          atomic() {
+            const ops = [];
+            const tx = {
+              set(keyArr, value) {
+                ops.push({ type: "set", keyArr, value });
+                return tx;
+              },
+              delete(keyArr) {
+                ops.push({ type: "delete", keyArr });
+                return tx;
+              },
+              async commit() {
+                for (const op of ops) {
+                  if (op.type === "set") kvEntries.set(keyToStr(op.keyArr), op.value);
+                  else kvEntries.delete(keyToStr(op.keyArr));
+                }
+                return { ok: true };
+              },
+            };
+            return tx;
+          },
+          list({ prefix = [] } = {}) {
+            const matches = [];
+            for (const [kStr, value] of kvEntries.entries()) {
+              const keyArr = JSON.parse(kStr);
+              if (prefix.length <= keyArr.length && prefix.every((seg, i) => keyArr[i] === seg)) {
+                matches.push({ key: keyArr, value });
+              }
+            }
+            return {
+              async *[Symbol.asyncIterator]() {
+                for (const item of matches) yield item;
+              },
+            };
+          },
+        };
+
+        const isolateA = new DenoKVStorage(sharedDenoKv);
+        const isolateB = new DenoKVStorage(sharedDenoKv);
+
+        // 1. Cross-isolate tombstones & distributed tag invalidations
+        const slotKey = "slots/deno-kv-slot/slot.json";
+        await isolateA.set(slotKey, '{"slot":"v1"}', { tags: ["deno-tag-1"], generatedAt: Date.now() });
+        const initRead = await isolateB.get(slotKey);
+        assert(initRead?.content === '{"slot":"v1"}', "Isolate B must read initial slot from shared Deno KV");
+
+        await isolateA.markTagInvalidatedAsync("deno-tag-1");
+        await isolateA.delete(slotKey);
+
+        assert((await isolateB.isKeyDeleted(slotKey)) === true, "cold Isolate B must observe distributed tombstone");
+        assert((await isolateB.getTagInvalidatedAtAsync("deno-tag-1")) > 0, "cold Isolate B must observe distributed tag invalidation");
+        assert((await isolateB.get(slotKey)) === null, "deleted slot must not return stale data in Isolate B");
+
+        const listedKeys = await isolateB.keys();
+        assert(
+          !listedKeys.some((k) => k.includes("tombstone") || k.includes("tag_inv")),
+          `DenoKVStorage.keys() leaked internal bookkeeping keys: ${JSON.stringify(listedKeys)}`
+        );
+
+        // Fresh write clears tombstone on Isolate B
+        await isolateA.set(slotKey, '{"slot":"v2"}', { tags: ["deno-tag-1"], generatedAt: Date.now() + 50 });
+        assert((await isolateB.isKeyDeleted(slotKey)) === false, "fresh write must clear distributed tombstone");
+        const freshRead = await isolateB.get(slotKey);
+        assert(freshRead?.content === '{"slot":"v2"}', "Isolate B must see v2 after tombstone cleared");
+
+        // 2. Chunked (>16KB KV_CHUNK_SIZE=16384) write, lossless read, smaller overwrite cleanup & delete
+        const largeKey = "cube/l1/shell.layout.own.json";
+        const largePayload = `{"shell":"${"X".repeat(22000)}"}`;
+        await isolateA.set(largeKey, largePayload, { tags: ["deno-l1-tag"], generatedAt: Date.now() });
+
+        const chunkKeysBefore = [...kvEntries.keys()].filter((k) => k.includes("dinou_cache_chunk") && k.includes(largeKey));
+        assert(chunkKeysBefore.length >= 2, `expected >=2 KV chunks for >16KB payload (got ${chunkKeysBefore.length})`);
+
+        const readLargeB = await isolateB.get(largeKey);
+        assert(readLargeB?.content === largePayload, "Isolate B must reassemble >16KB chunked payload losslessly");
+        assert(readLargeB?.metadata?.tags?.includes("deno-l1-tag"), "chunked payload metadata must survive round-trip");
+
+        // Overwrite with <16KB payload -> orphan chunks must be cleaned up
+        await isolateA.set(largeKey, '{"shell":"small-v2"}', { tags: ["deno-l1-tag"], generatedAt: Date.now() + 100 });
+        const chunkKeysAfterShrink = [...kvEntries.keys()].filter((k) => k.includes("dinou_cache_chunk") && k.includes(largeKey));
+        assert(chunkKeysAfterShrink.length === 0, `shrinking chunked payload left ${chunkKeysAfterShrink.length} orphan chunks`);
+        assert((await isolateB.get(largeKey))?.content === '{"shell":"small-v2"}', "Isolate B must read shrunk payload cleanly");
+
+        // Delete a chunked entry -> removes header + chunks + writes tombstone
+        const delChunkKey = "cube/l1/chunk-del.html";
+        await isolateA.set(delChunkKey, "H".repeat(22000), { tags: ["deno-del"] });
+        await isolateA.delete(delChunkKey);
+        const orphanDelChunks = [...kvEntries.keys()].filter((k) => k.includes("dinou_cache_chunk") && k.includes(delChunkKey));
+        assert(orphanDelChunks.length === 0, `deleting chunked key left ${orphanDelChunks.length} orphan chunks`);
+        assert((await isolateB.isKeyDeleted(delChunkKey)) === true, "deleting chunked key must leave distributed tombstone");
+
+        // 3. Multi-isolate 3D cache consistency (L1 + L2 + Slot)
+        await isolateA.set("cube/3d/l1/shell.layout.own.json", '{"l1":"v1"}', { tags: ["d3-l1"] });
+        await isolateA.set("cube/3d/l1/l2/shell.layout.own.json", '{"l2":"v1"}', { tags: ["d3-l2"] });
+        await isolateA.set("slots/d3-slot/slot.json", '{"slot":"v1"}', { tags: ["d3-slot"] });
+
+        // Isolate A revalidates L1 + slot; leaves L2 frozen
+        await isolateA.markTagInvalidatedAsync("d3-slot");
+        await isolateA.set("cube/3d/l1/shell.layout.own.json", '{"l1":"v2"}', { tags: ["d3-l1"] });
+        await isolateA.set("slots/d3-slot/slot.json", '{"slot":"v2"}', { tags: ["d3-slot"] });
+
+        const coldIsolateC = new DenoKVStorage(sharedDenoKv);
+        assert((await coldIsolateC.get("cube/3d/l1/shell.layout.own.json"))?.content === '{"l1":"v2"}', "cold Isolate C must read fresh L1 v2");
+        assert((await coldIsolateC.get("slots/d3-slot/slot.json"))?.content === '{"slot":"v2"}', "cold Isolate C must read fresh slot v2");
+        assert((await coldIsolateC.get("cube/3d/l1/l2/shell.layout.own.json"))?.content === '{"l2":"v1"}', "cold Isolate C must preserve frozen L2 v1");
+        assert((await coldIsolateC.getTagInvalidatedAtAsync("d3-slot")) > 0, "cold Isolate C must observe d3-slot tag invalidation");
+
+        return "DenoKV cross-isolate tombstones & tag sync OK · >16KB chunk write/shrink/delete cleanup OK · 3D multi-isolate consistent";
+      }, { dinouCore: true })
+    );
+
+    // Check 103 (Dinou-Core) — (Phase 5 — Stage 2): Static Site Export (dinou export-static) Under Full 3D Cube Topologies
+    checks.push(
+      await check("dinou-core-103-static-export: dinou export-static with (group), [[...slug]], CacheSlot, zero-hole PPR, reset_layout & no_layout", async () => {
+        if (!fw.id.startsWith("dinou")) {
+          assert(
+            false,
+            "Next.js output:'export' is mutually exclusive with cacheComponents/PPR, Proxy, and Server Actions — cannot export static 3D Cube topologies alongside dynamic/PPR app routes"
+          );
+        }
+
+        const outDir = path.join(cwd, "out");
+        const exportScript = path.join(resolveDinouCoreDir(fw.dir), "export-static.js");
+        let staticServer = null;
+        const page = await browser.newPage();
+        const guards = attachStrictPageGuards(page);
+        try {
+          // 1. Run export-static.js against existing .dinou/dist2 & .dinou/dist3
+          const expRun = await runCommand({
+            cwd,
+            cmd: process.execPath,
+            args: [exportScript],
+            env: { ...process.env, NODE_ENV: "production", DINOU_BUILD_TOOL: "esbuild" },
+            timeoutMs: 60_000,
+          });
+          assert(expRun.code === 0, `export-static.js failed (code=${expRun.code}): ${expRun.stderr || expRun.stdout}`);
+
+          // 2. Artifact completeness & hygiene in out/
+          const mustExist = [
+            "rigorous/cube/static-export/a/index.html",
+            "rigorous/cube/static-export/a/page.rsc",
+            "rigorous/cube/static-export/(alpha)/layout.rsc",
+            "rigorous/cube/static-export/b/index.html",
+            "rigorous/cube/static-export/b/page.rsc",
+            "rigorous/cube/static-export/(beta)/layout.rsc",
+            "rigorous/cube/static-export/ca/index.html",
+            "rigorous/cube/static-export/ca/page.rsc",
+            "rigorous/cube/static-export/ca/[[...slug]]/layout.rsc",
+            "rigorous/cube/static-export/ca/guide/index.html",
+            "rigorous/cube/static-export/ca/guide/page.rsc",
+            "rigorous/cube/static-export/ca/guide/layout.rsc",
+            "rigorous/cube/static-export/ca/guide/intro/index.html",
+            "rigorous/cube/static-export/ca/guide/intro/page.rsc",
+            "rigorous/cube/static-export/ca/guide/intro/layout.rsc",
+            "rigorous/cube/static-export/reset-branch/index.html",
+            "rigorous/cube/static-export/reset-branch/layout.rsc",
+            "rigorous/cube/static-export/no-layout-branch/index.html",
+            "rigorous/cube/static-export/no-layout-branch/page.rsc",
+          ];
+          for (const rel of mustExist) {
+            assert(existsSync(path.join(outDir, rel)), `Missing exported static file in out/: ${rel}`);
+          }
+
+          // Walk out/ to verify zero server-only internal files leaked
+          const leaked = [];
+          const walkOut = async (dir, rel = "") => {
+            const entries = await readdir(dir, { withFileTypes: true });
+            for (const e of entries) {
+              const r = rel ? `${rel}/${e.name}` : e.name;
+              if (e.isDirectory()) {
+                if (e.name === "slots") {
+                  leaked.push(r);
+                  continue;
+                }
+                await walkOut(path.join(dir, e.name), r);
+              } else if (
+                e.name === "metadata.json" ||
+                e.name === "layout.metadata.json" ||
+                e.name === "slot.metadata.json" ||
+                e.name === "shell.page.json" ||
+                e.name === "shell.layout.json" ||
+                e.name === "shell.layout.own.json" ||
+                e.name === "shell.layout.own._old.json" ||
+                e.name === "shell.layout._old.json" ||
+                e.name === "slot.json"
+              ) {
+                leaked.push(r);
+              }
+            }
+          };
+          await walkOut(outDir);
+          assert(leaked.length === 0, `Server-only internal artifacts leaked into out/: ${leaked.slice(0, 5).join(", ")}`);
+
+          // 3. Boot a dumb zero-logic static file HTTP server over out/ (ephemeral port)
+          const mimeTypes = {
+            ".html": "text/html; charset=utf-8",
+            ".js": "application/javascript; charset=utf-8",
+            ".mjs": "application/javascript; charset=utf-8",
+            ".css": "text/css; charset=utf-8",
+            ".rsc": "text/x-component; charset=utf-8",
+            ".json": "application/json; charset=utf-8",
+            ".svg": "image/svg+xml",
+            ".png": "image/png",
+          };
+          const static404s = [];
+          staticServer = http.createServer(async (req, res) => {
+            try {
+              const u = new URL(req.url || "/", "http://127.0.0.1");
+              const decodedPath = decodeURIComponent(u.pathname).replace(/^\/+/, "");
+              let target = path.join(outDir, decodedPath);
+              if (!target.startsWith(outDir)) {
+                res.statusCode = 403;
+                res.end("Forbidden");
+                return;
+              }
+              if (existsSync(target) && (await readdir(target).then(() => true).catch(() => false))) {
+                target = path.join(target, "index.html");
+              } else if (!existsSync(target) && existsSync(path.join(target, "index.html"))) {
+                target = path.join(target, "index.html");
+              }
+              if (!existsSync(target)) {
+                static404s.push(u.pathname);
+                res.statusCode = 404;
+                res.end("Not Found");
+                return;
+              }
+              const ext = path.extname(target).toLowerCase();
+              res.statusCode = 200;
+              res.setHeader("Content-Type", mimeTypes[ext] || "application/octet-stream");
+              res.end(await readFile(target));
+            } catch (err) {
+              res.statusCode = 500;
+              res.end(String(err));
+            }
+          });
+          await new Promise((resolve) => staticServer.listen(0, "127.0.0.1", resolve));
+          const { port } = staticServer.address();
+          const staticBase = `http://127.0.0.1:${port}`;
+
+          // 4. Browser E2E soft-nav across (alpha)/a -> (beta)/b -> ca(0/1/2) -> reset -> no_layout -> (alpha)/a
+          await page.goto(`${staticBase}/rigorous/cube/static-export/a`, { waitUntil: "networkidle" });
+          const isStaticFlag = await page.evaluate(() => window.__DINOU_STATIC_EXPORT__ === true);
+          assert(isStaticFlag, "window.__DINOU_STATIC_EXPORT__ must be true in exported HTML");
+          await waitForText(page, "#cube-se-outer-shell-seq", "100");
+          await waitForText(page, "#cube-se-outer-slot-seq", "100");
+          await waitForText(page, "#cube-se-alpha-slot-seq", "100");
+          await page.waitForSelector("#cube-se-page-a", { timeout: 10_000 });
+
+          await page.click("#se-outer-btn");
+          await waitForText(page, "#se-outer-count", "1");
+          const outerMount = await readText(page, "#se-outer-mount");
+
+          // Soft-nav to sibling route group (beta)/b — outer probe must survive!
+          await page.click("#link-se-beta");
+          await page.waitForSelector("#cube-se-page-b", { timeout: 10_000 });
+          await waitForText(page, "#cube-se-beta-slot-seq", "100");
+          assert((await readText(page, "#se-outer-mount")) === outerMount, "outer mount must persist (alpha)->(beta) on static export");
+          assert((await readText(page, "#se-outer-count")) === "1", "outer state must persist (alpha)->(beta) on static export");
+
+          // Soft-nav across [[...slug]] 0, 1, 2 segments
+          await page.click("#link-se-ca0");
+          await waitForText(page, "#cube-se-ca-slug", "root");
+          await waitForText(page, "#cube-se-ca-page-slug", "root");
+          assert((await readText(page, "#se-outer-mount")) === outerMount, "outer mount must persist to ca 0-seg");
+
+          await page.click("#link-se-ca1");
+          await waitForText(page, "#cube-se-ca-slug", "guide");
+          await waitForText(page, "#cube-se-ca-page-slug", "guide");
+          assert((await readText(page, "#se-outer-mount")) === outerMount, "outer mount must persist to ca 1-seg");
+
+          await page.click("#link-se-ca2");
+          await waitForText(page, "#cube-se-ca-slug", "guide/intro");
+          await waitForText(page, "#cube-se-ca-page-slug", "guide/intro");
+          assert((await readText(page, "#se-outer-mount")) === outerMount, "outer mount must persist to ca 2-seg");
+
+          // Soft-nav to reset_layout -> no_layout -> back to (alpha)/a
+          await page.click("#link-se-reset");
+          await page.waitForSelector("#cube-se-reset-page", { timeout: 10_000 });
+          await page.click("#link-se-reset-to-nolayout");
+          await page.waitForSelector("#cube-se-nolayout-page", { timeout: 10_000 });
+          await page.click("#link-se-nolayout-to-alpha");
+          await page.waitForSelector("#cube-se-page-a", { timeout: 10_000 });
+          await waitForText(page, "#cube-se-alpha-slot-seq", "100");
+
+          assert(static404s.length === 0, `Static export soft-nav hit 404 on dumb server: ${static404s.join(", ")}`);
+          guards.assertClean("cube-74-static-export");
+
+          return "export-static 0 leaked internals · dumb static server 0 404s · (alpha)<->(beta)<->[[...slug]](0/1/2)<->reset<->no_layout · outer state preserved · 0 errors";
+        } finally {
+          await page.close();
+          if (staticServer) {
+            await new Promise((r) => staticServer.close(r));
+          }
+          await rm(outDir, { recursive: true, force: true });
+        }
+      }, { dinouCore: true })
+    );
+
+    // Check 104 (Dinou-Core) — (Phase 5 — Stage 6): Standalone Compiled Single-File Binaries (Node × Bun × Deno) Under Full 3D Cube Topologies
+    checks.push(
+      await check("dinou-core-104-compiled-binaries: standalone single-file executables (Node/Bun/Deno compile) serving embedded 3D Cube topologies", async () => {
+        if (!fw.id.startsWith("dinou")) {
+          assert(
+            false,
+            "single-file standalone binary compilation (Node/Bun/Deno compile with embedded 3D Cube assets) is not built into Next.js core"
+          );
+        }
+
+        const isWin = process.platform === "win32";
+        const ext = isWin ? ".exe" : "";
+        const distDir = path.join(cwd, "dist");
+        const dinouRoot = path.dirname(resolveDinouCoreDir(fw.dir));
+        const tempWorkDir = await mkdtemp(path.join(os.tmpdir(), "dinou-bench-bin-"));
+        const binSpecs = [
+          {
+            label: "node-compile",
+            prepare: null, // .dinou/node/server.mjs already compiled by build!
+            compileCmd: "bun",
+            compileArgs: ["build", "--compile", ".dinou/node/server.mjs", "--outfile", `dist/bench-node${ext}`],
+            binPath: path.join(distDir, `bench-node${ext}`),
+            port: 3181,
+          },
+          {
+            label: "bun-compile",
+            prepare: { cmd: process.execPath, args: [path.join(dinouRoot, "bun", "build.js")] },
+            compileCmd: "bun",
+            compileArgs: ["build", "--compile", ".dinou/bun/server.js", "--outfile", `dist/bench-bun${ext}`],
+            binPath: path.join(distDir, `bench-bun${ext}`),
+            port: 3182,
+          },
+          {
+            label: "deno-compile",
+            prepare: { cmd: process.execPath, args: [path.join(dinouRoot, "deno", "build.js")] },
+            compileCmd: "deno",
+            compileArgs: [
+              "compile",
+              "--unstable-kv",
+              "--no-check",
+              "--no-config",
+              "--allow-net",
+              "--allow-read",
+              "--allow-write",
+              "--allow-env",
+              "--allow-sys",
+              "--output",
+              `dist/bench-deno${ext}`,
+              ".dinou/deno/main.js",
+            ],
+            binPath: path.join(distDir, `bench-deno${ext}`),
+            port: 3183,
+          },
+        ];
+
+        const verifiedLabels = [];
+        try {
+          for (const spec of binSpecs) {
+            if (spec.prepare) {
+              const prep = await runCommand({
+                cwd,
+                cmd: spec.prepare.cmd,
+                args: spec.prepare.args,
+                env: { ...process.env, NODE_ENV: "production", DINOU_BUILD_TOOL: "esbuild" },
+                timeoutMs: 180_000,
+              });
+              assert(prep.code === 0, `[${spec.label}] build prep failed (code=${prep.code}): ${(prep.stderr || prep.stdout).slice(-1000)}`);
+            }
+
+            const comp = await runCommand({
+              cwd,
+              cmd: spec.compileCmd,
+              args: spec.compileArgs,
+              env: { ...process.env, NODE_ENV: "production" },
+              timeoutMs: 180_000,
+            });
+            assert(comp.code === 0, `[${spec.label}] compile failed (code=${comp.code}): ${(comp.stderr || comp.stdout).slice(-1000)}`);
+            assert(existsSync(spec.binPath), `[${spec.label}] expected binary missing at ${spec.binPath}`);
+
+            // Boot standalone binary from an EMPTY temp directory so it MUST serve embedded .dinou/dist2 assets!
+            const binCwd = await mkdtemp(path.join(tempWorkDir, `${spec.label}-`));
+            const binServer = await startServer({
+              cwd: binCwd,
+              cmd: spec.binPath,
+              args: [],
+              port: spec.port,
+              readyPath: "/",
+              timeoutMs: 45_000,
+            });
+            try {
+              const binBase = binServer.url;
+              // 1. Asymmetric 3D Triple Synergy (SSR + layout RSC + page RSC)
+              const asymHtml = await timedFetch(`${binBase}/rigorous/cube/triple-asym/dyn-l2/l3`);
+              assert(asymHtml.status === 200 && asymHtml.body.includes("cube-ta-l1-shell-seq"), `[${spec.label}] triple-asym SSR failed (${asymHtml.status})`);
+              const asymLay = await timedFetch(`${binBase}/____rsc_layout____/rigorous/cube/triple-asym/dyn-l2/l3`);
+              assert(asymLay.status === 200 && asymLay.body.length > 50, `[${spec.label}] triple-asym layout RSC failed (${asymLay.status})`);
+              const asymPage = await timedFetch(`${binBase}/____rsc_page____/rigorous/cube/triple-asym/dyn-l2/l3`);
+              assert(asymPage.status === 200 && asymPage.body.length > 50, `[${spec.label}] triple-asym page RSC failed (${asymPage.status})`);
+
+              // 2. Sibling Route Groups (alpha)/(beta)
+              const grpA = await timedFetch(`${binBase}/rigorous/cube/group-collision/promo`);
+              const grpB = await timedFetch(`${binBase}/rigorous/cube/group-collision/settings`);
+              assert(grpA.status === 200 && grpA.body.includes('data-group="alpha"'), `[${spec.label}] group (alpha) failed (${grpA.status})`);
+              assert(grpB.status === 200 && grpB.body.includes('data-group="beta"'), `[${spec.label}] group (beta) failed (${grpB.status})`);
+
+              // 3. Optional Catch-All Cold On-Demand ISG (0 & 2 segments)
+              const ca0 = await timedFetch(`${binBase}/rigorous/cube/catchall-isg`);
+              const ca2 = await timedFetch(`${binBase}/rigorous/cube/catchall-isg/docs/v2`);
+              assert(ca0.status === 200 && ca0.body.includes("root"), `[${spec.label}] catchall 0-seg failed (${ca0.status})`);
+              assert(ca2.status === 200 && ca2.body.includes("docs/v2"), `[${spec.label}] catchall 2-seg failed (${ca2.status})`);
+
+              // 4. Live <DinouCacheSlot> endpoint & embedded Server Function route
+              const slotRes = await timedFetch(`${binBase}/____rsc_slot____/cube-ta-l1-slot?fresh=true`);
+              assert(slotRes.status === 200 && slotRes.body.length > 20, `[${spec.label}] /____rsc_slot____ failed (${slotRes.status})`);
+              const sfRes = await timedFetch(`${binBase}/rigorous/cube/sf-in-cube`);
+              assert(sfRes.status === 200 && sfRes.body.includes("cube-sf-l1-shell-seq"), `[${spec.label}] sf-in-cube failed (${sfRes.status})`);
+
+              verifiedLabels.push(spec.label);
+            } finally {
+              await binServer.stop();
+            }
+          }
+          return `3/3 compiled standalone binaries (${verifiedLabels.join(" + ")}) booted from empty cwd & passed all embedded 3D Cube probes`;
+        } finally {
+          for (const spec of binSpecs) {
+            await rm(spec.binPath, { force: true }).catch(() => {});
+          }
+          await rm(tempWorkDir, { recursive: true, force: true }).catch(() => {});
+        }
+      }, { dinouCore: true })
+    );
+
+    // Check 105 (Dinou-Core) — (Series Z Tanda Z-C — #Z8 Dinou-Core): Remote Storage Outage, Timeout & Fault-Tolerance Resilience
+    checks.push(
+      await check("dinou-core-105-storage-fault-tolerance: RedisStorage, CloudflareKVStorage & DenoKVStorage timeout guards, ECONNREFUSED live SSR fallback & flap recovery", async () => {
+        if (!fw.id.startsWith("dinou")) {
+          assert(
+            false,
+            "built-in distributed storage adapters with per-operation timeout guards (RedisStorage, CloudflareKVStorage, DenoKVStorage) are not included in Next.js core — requires custom cacheHandlers"
+          );
+        }
+
+        const dinouCoreDir = resolveDinouCoreDir(fw.dir);
+        const storageUrl = pathToFileURL(path.join(dinouCoreDir, "storage-adapter.js")).href;
+        const serverBundleUrl = pathToFileURL(path.join(cwd, ".dinou", "node", "server.mjs")).href;
+
+        const faultScript = `
+          import {
+            RedisStorage,
+            CloudflareKVStorage,
+            DenoKVStorage,
+            setStorageAdapter,
+          } from ${JSON.stringify(storageUrl)};
+
+          let unhandled = [];
+          process.on("unhandledRejection", (r) => unhandled.push(String(r)));
+          process.on("uncaughtException", (e) => unhandled.push(String(e)));
+
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const stall = () => sleep(5000);
+          const hardErr = () => Promise.reject(Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:6379"), { code: "ECONNREFUSED" }));
+
+          // 1. Bounded latency under 5000ms stalled remote sockets (configured timeoutMs=120)
+          const stalledAdapters = [
+            ["RedisStorage", new RedisStorage({ get: stall, set: stall, del: stall, exists: stall, keys: stall }, { prefix: "z98:", timeoutMs: 120, hydrateFromDisk: false })],
+            ["CloudflareKVStorage", new CloudflareKVStorage({ get: stall, getWithMetadata: stall, put: stall, delete: stall, list: stall }, { timeoutMs: 120, hydrateFromDisk: false })],
+            ["DenoKVStorage", new DenoKVStorage({ get: stall, set: stall, delete: stall, list: () => ({ [Symbol.asyncIterator]: () => ({ next: stall }) }), atomic: () => ({ set() { return this; }, delete() { return this; }, commit: stall }) }, { timeoutMs: 120, hydrateFromDisk: false })],
+          ];
+
+          for (const [name, adapter] of stalledAdapters) {
+            const t0 = Date.now();
+            const v = await adapter.get("rigorous/z/soak/stalled/index.html").catch(() => null);
+            const h = await adapter.has("rigorous/z/soak/stalled/index.html").catch(() => false);
+            await adapter.set("rigorous/z/soak/stalled/index.html", "<html>hi</html>").catch(() => {});
+            const elapsed = Date.now() - t0;
+            if (elapsed > 1500) {
+              throw new Error(name + " stalled beyond bounded timeout: elapsed=" + elapsed + "ms");
+            }
+            if (v !== null && v !== undefined) {
+              throw new Error(name + " stalled get returned unexpected value: " + JSON.stringify(v));
+            }
+            if (h !== false) {
+              throw new Error(name + " stalled has returned true");
+            }
+          }
+
+          // 2. Intermittent flap (hard ECONNREFUSED -> healthy recovery) without poisoning _deletedKeys / tags
+          const makeFlappyRedis = () => {
+            const store = new Map();
+            let fail = true;
+            const client = {
+              async get(k) { if (fail) return hardErr(); return store.has(k) ? store.get(k) : null; },
+              async set(k, v) { if (fail) return hardErr(); store.set(k, String(v)); return "OK"; },
+              async del(k) { if (fail) return hardErr(); return store.delete(k) ? 1 : 0; },
+              async exists(k) { if (fail) return hardErr(); return store.has(k) ? 1 : 0; },
+              async keys(pat) {
+                if (fail) return hardErr();
+                const pfx = pat.endsWith("*") ? pat.slice(0, -1) : pat;
+                return Array.from(store.keys()).filter((k) => k.startsWith(pfx));
+              },
+            };
+            return { adapter: new RedisStorage(client, { prefix: "z98flap:", timeoutMs: 200, hydrateFromDisk: false }), setFail: (b) => { fail = b; } };
+          };
+
+          const makeFlappyCf = () => {
+            const store = new Map();
+            let fail = true;
+            const kv = {
+              async get(k) { if (fail) return hardErr(); return store.has(k) ? store.get(k).value : null; },
+              async getWithMetadata(k) { if (fail) return hardErr(); const e = store.get(k); return e ? { value: e.value, metadata: e.metadata } : { value: null, metadata: null }; },
+              async put(k, v, o) { if (fail) return hardErr(); store.set(k, { value: v, metadata: o?.metadata ?? null }); },
+              async delete(k) { if (fail) return hardErr(); store.delete(k); },
+              async list(o = {}) {
+                if (fail) return hardErr();
+                const pfx = o?.prefix || "";
+                return { keys: Array.from(store.entries()).filter(([k]) => !pfx || k.startsWith(pfx)).map(([name, e]) => ({ name, metadata: e.metadata })), list_complete: true };
+              },
+            };
+            return { adapter: new CloudflareKVStorage(kv, { timeoutMs: 200, hydrateFromDisk: false }), setFail: (b) => { fail = b; } };
+          };
+
+          for (const [name, factory] of [["RedisFlap", makeFlappyRedis], ["CloudflareFlap", makeFlappyCf]]) {
+            const { adapter, setFail } = factory();
+            // Faulty phase
+            await adapter.set("z98/page/index.html", "bad").catch(() => {});
+            await adapter.delete("z98/page/index.html").catch(() => {});
+            await adapter.get("z98/page/index.html").catch(() => null);
+            // Recovery phase
+            setFail(false);
+            await adapter.set("z98/page/index.html", "<html>recovered-ok</html>");
+            const got = await adapter.get("z98/page/index.html");
+            if (!got || !String(got.content ?? got).includes("recovered-ok")) {
+              throw new Error(name + " failed clean recovery after outage: got=" + JSON.stringify(got));
+            }
+            await adapter.delete("z98/page/index.html");
+            const afterDel = await adapter.get("z98/page/index.html");
+            if (afterDel !== null && afterDel !== undefined) {
+              throw new Error(name + " delete failed after recovery: got=" + JSON.stringify(afterDel));
+            }
+          }
+
+          // 3. Live Dinou SSR + /____rsc_page____ degradation to 200 OK while active storage throws ECONNREFUSED
+          const serverMod = await import(${JSON.stringify(serverBundleUrl)});
+          const brokenRedis = new RedisStorage(
+            { get: hardErr, set: hardErr, del: hardErr, exists: hardErr, keys: hardErr },
+            { prefix: "z98live:", timeoutMs: 150, hydrateFromDisk: false }
+          );
+          setStorageAdapter(brokenRedis);
+
+          const liveSsrRes = await serverMod.fetch(new Request("http://127.0.0.1:3198/rigorous/z/soak/outage-1"));
+          const liveSsrBody = await liveSsrRes.text();
+          if (liveSsrRes.status !== 200 || !liveSsrBody.includes("SOAK:outage-1")) {
+            throw new Error("Live SSR under ECONNREFUSED failed: status=" + liveSsrRes.status);
+          }
+          const livePprRes = await serverMod.fetch(new Request("http://127.0.0.1:3198/rigorous/z/ops-stream"));
+          const livePprBody = await livePprRes.text();
+          if (livePprRes.status !== 200 || !livePprBody.includes("Z99_SLOW_HOLE_DONE")) {
+            throw new Error("Live PPR under ECONNREFUSED failed: status=" + livePprRes.status);
+          }
+
+          await sleep(80);
+          if (unhandled.length > 0) {
+            throw new Error("Unhandled rejections/exceptions under storage outage: " + unhandled.join(" | "));
+          }
+          console.log("Z98_STORAGE_FAULT_OK");
+        `;
+
+        const tmpScriptPath = path.join(os.tmpdir(), `dinou-z98-fault-${Date.now()}.mjs`);
+        await writeFile(tmpScriptPath, faultScript, "utf8");
+        try {
+          const res = await runCommand({
+            cwd,
+            cmd: process.execPath,
+            args: [tmpScriptPath],
+            env: { NODE_ENV: "production" },
+            timeoutMs: 30_000,
+          });
+          assert(
+            res.code === 0 && res.stdout.includes("Z98_STORAGE_FAULT_OK"),
+            `Storage fault-tolerance check failed (code=${res.code}): ${res.stderr || res.stdout}`
+          );
+        } finally {
+          await rm(tmpScriptPath, { force: true }).catch(() => {});
+        }
+
+        return "RedisStorage + CloudflareKVStorage + DenoKVStorage 120ms timeout guards + intermittent flap recovery + live SSR/PPR 200 OK degradation under ECONNREFUSED (0 unhandledRejection) OK";
+      }, { dinouCore: true })
+    );
     } finally {
       await browser.close();
     }
@@ -12134,7 +12172,7 @@ const allPassed = results.every((r) => r.passed === r.total);
 console.log(
   `\n${allPassed ? "VERIFY OK" : "VERIFY FAILED"} — ${
     isFilteredRun
-      ? `partial run (${filterSummary}), results/verify.json left untouched`
+      ? `non-default run (${filterSummary}), results/verify.json left untouched`
       : "results in results/verify.json"
   }`
 );
