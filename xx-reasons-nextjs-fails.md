@@ -663,7 +663,6 @@ Across the standard **100-check `1:1 Parity` suite (`#1–#100`)**, Next.js `16.
 | **`RC-01`** | Route-wide `router.refresh()` only (no page-only or isolated slot refresh endpoint) | **11** | **Primary (11):** `#24`, `#27`, `#33`, `#41`, `#44`, `#45`, `#56`, `#59`, `#63`, `#68`, `#69` · **Underlying (1):** `#60` *(masked behind `RC-14` in `16.5.0`)* |
 | **`RC-02`** | No client-side slot registry, `slotOverrideCache`, or per-slot LWW concurrency guard | **3** | **Primary (3):** `#29`, `#31`, `#64` |
 | **`RC-03`** | No atomic last-known-good cache rollback when a slot throws during revalidation | **2** | **Primary (2):** `#53`, `#76` |
-| **`RC-14`** | *(NEW `16.5.0` regression)* Stale-write-wins route-cache poisoning in `ResponseCache.revalidateBatcher` + post-render `FileSystemCache.set()` `lastModified` | **4** | **Primary (4):** `#42` *(det.)*, `#60` *(det.)*, `#66` *(race)*, `#86` *(det.)* |
 | **`RC-04`** | Coarse `revalidatePath()` (purges ancestor layouts & collides on 0-seg `[[...slug]]`) + no relative paths | **2** | **Primary (2):** `#75`, `#80` · **Secondary (1):** `#84` |
 | **`RC-05`** | Rigid `"use cache"` boundaries (no mid-ISR dynamic bailout & short-TTL `<Suspense>` `200 OK` status lock) | **2** | **Primary (2):** `#79`, `#81` |
 | **`RC-06`** | No Server Component response mutation API (`res.cookie()`, `res.setHeader()`, `res.status(410)`) | **1** | **Primary (1):** `#65` · **Secondary (2):** `#81`, `#85` |
@@ -674,6 +673,7 @@ Across the standard **100-check `1:1 Parity` suite (`#1–#100`)**, Next.js `16.
 | **`RC-11`** | Client Component Pass B SSR executes against live Node `process.env` (leaks private secrets + React `#418`) | **1** | **Primary (1):** `#90` |
 | **`RC-12`** | Missing deferred `#hash` scroll observer for async `<Suspense>` + hard MPA reload on mid-SPA `503` | **1** | **Primary (1):** `#91` |
 | **`RC-13`** | No response-delivery CSP `nonce` stamper for prerendered Static (`○`) & PPR (`◐`) shells (strict CSP breaks hydration) | **1** | **Primary (1):** `#100` |
+| **`RC-14`** | *(NEW `16.5.0` regression)* Stale-write-wins route-cache poisoning in `ResponseCache.revalidateBatcher` + post-render `FileSystemCache.set()` `lastModified` | **4** | **Primary (4):** `#42` *(det.)*, `#60` *(det.)*, `#66` *(race)*, `#86` *(det.)* |
 | **Total** | **`14` unique `1:1 Parity` root causes** | **33** | **100% of all `33` failing checks in `#1–#100` covered** |
 
 ---
