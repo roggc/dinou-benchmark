@@ -63,7 +63,7 @@ Every check in `#1–#100` runs identical routes, identical React 19 components,
 | `#85` | `rigorous-cube-85-http-head-headers` | `RC-10`, `RC-06` | Next.js unconditionally overwrites `Vary: Accept-Language` from `proxy.ts` + no page-level `res.setHeader()` / `410` status API |
 | `#86` | `rigorous-cube-86-edge-races-slots-cache` | `RC-14`, `RC-08` | Fails earlier in `16.5.0` on `RC-14`: `page.reload()` joins pre-invalidation `revalidateBatcher` render from `refreshSlot("er-multi-shared")`, permanently poisoning `er-perm-slot` at `100` across reloads (underlying `RC-08` nested `not-found.tsx` / client-only `error.tsx` also unfixed) |
 | `#87` | `rigorous-z-87-http-security` | `RC-09`, `RC-10` | `X-Forwarded-Host` spoof & missing-`Origin` `Sec-Fetch-Site: cross-site` CSRF bypasses (`200 OK`) + Open Redirects (`//`, `/\`) + `500` on `>1 MB` & `Range: 416` |
-| `#90` | `rigorous-z-90-env-secret-isolation` | `RC-11` | Client Component SSR executes against live Node `process.env`, leaking private secrets into SSR HTML + React `#418` hydration mismatch |
+| `#90` | `rigorous-z-90-env-secret-isolation` | `RC-11` | Defense-in-depth gap: `.next/static/` bundles stay clean, but Client Component SSR runs against live Node `process.env` — accidental non-`NEXT_PUBLIC_*` reads in `"use client"` leak into SSR HTML + React `#418` |
 | `#91` | `rigorous-z-91-router-ux-resilience` | `RC-12` | No deferred `#hash` scroll observer for async `<Suspense>` (`scrollY = 0`) + mid-SPA `503` triggers hard MPA reload wiping SPA state |
 | `#95` | `rigorous-z-95-http-etag-options-errtitle` | `RC-10`, `RC-08` | `OPTIONS` on `public/` static file returns HTTP `500` + Client-only `error.tsx` leaves duplicate root metadata `<title>` so `document.title` never updates |
 | `#99` | `rigorous-z-99-skew-fuzz-sse` | `RC-10` | `handleAction()` catch-all returns HTTP `500` (Flight digest) on `4/4` malformed Server Action payloads (`truncated-json`/Flight, `corrupt-multipart`, `binary-octet`, `empty-body`) instead of `400 Bad Request` (and executes `deep-json` as `200`) |
@@ -583,9 +583,9 @@ Every check in `#1–#100` runs identical routes, identical React 19 components,
   - `apps/next/src/app/rigorous/z/env-isolation/page.tsx`
   - `scripts/verify.mjs` (Check `#90`)
 - **Analysis:**
-  1. While `.next/static/` client bundles stay clean (and `.env` probes pass), Next.js evaluates `"use client"` components (`Z94EnvClient`) during SSR directly against Node.js's live `process.env`.
-  2. Any direct, destructured, bracket, or aliased non-`NEXT_PUBLIC_*` lookup evaluates to the real server secret (`CANARY_PRIVATE_9F8E7D6C`, `CANARY_SECRET_1A2B3C`), leaking secrets directly into the SSR HTML response and triggering **`Minified React error #418`** when the browser hydrates `undefined`.
-  3. **Contrast with Dinou:** Dinou's Dual-Engine compiles Pass B (`ssr-engine`) with `defineProcessEnvObject: true`, statically exposing only `DINOU_PUBLIC_*` keys to Client Component SSR (`0` secret leaks, `0` `#418` hydration errors) while Pass A Server Components retain full server `process.env` access.
+  1. This check tests **defense-in-depth** against a common developer mistake (forgetting the public prefix or importing a shared helper in a `"use client"` component): both apps' `env-client.tsx` files are identical and intentionally reference private env variables via direct, destructured, bracket, and aliased `process.env` lookups.
+  2. Next.js **does** protect emitted browser bundles (`.next/static/` stays completely clean, and `.env` HTTP probes pass), **but** evaluates `"use client"` components (`Z94EnvClient`) during SSR directly against Node.js's live `process.env` — so any accidental non-`NEXT_PUBLIC_*` lookup resolves to the real server secret (`CANARY_PRIVATE_9F8E7D6C`, `CANARY_SECRET_1A2B3C`) in the initial SSR HTML and triggers **`Minified React error #418`** when the browser hydrates `undefined`.
+  3. **Contrast with Dinou:** Dinou's Dual-Engine compiles Pass B (`ssr-engine`) with `defineProcessEnvObject: true`, statically exposing only `DINOU_PUBLIC_*` keys to Client Component SSR (`0` secret leaks even when `"use client"` code references a private key, `0` `#418` hydration errors) while Pass A Server Components retain full server `process.env` access.
 
 ---
 
@@ -691,7 +691,7 @@ Across the standard **100-check `1:1 Parity` suite (`#1–#100`, `5` runs = `500
 | **`RC-08`** | Nested `not-found.tsx` ignored on unmatched URLs + Client-only `error.tsx` (no server slots / duplicate `<title>`) | **0** | **Underlying / Secondary (2):** `#86` *(masked behind `RC-14` in `16.5.0`)*, `#95` |
 | **`RC-09`** | Standalone Server Action CSRF bypasses (`X-Forwarded-Host` spoof, missing-`Origin` `Sec-Fetch-Site`) & Open Redirects (`//`, `/\`) | **1** | **Primary (1):** `#87` |
 | **`RC-10`** | HTTP protocol & action-error status defects (`Vary` clobber; `handleAction()` `500` catch-all on malformed JSON/Flight/multipart & `>1 MB` bodies; `500` on `Range: 416` & `OPTIONS` static file) | **3** | **Primary (3):** `#85`, `#95`, `#99` · **Secondary (1):** `#87` |
-| **`RC-11`** | Client Component Pass B SSR executes against live Node `process.env` (leaks private secrets + React `#418`) | **1** | **Primary (1):** `#90` |
+| **`RC-11`** | Defense-in-depth gap: Client Component Pass B SSR evaluates against live Node `process.env` (`.next/static` stays clean, but accidental non-`NEXT_PUBLIC_*` reads in `"use client"` leak into SSR HTML + React `#418`) | **1** | **Primary (1):** `#90` |
 | **`RC-12`** | Missing deferred `#hash` scroll observer for async `<Suspense>` + hard MPA reload on mid-SPA `503` | **1** | **Primary (1):** `#91` |
 | **`RC-13`** | No response-delivery CSP `nonce` stamper for prerendered Static (`○`) & PPR (`◐`) shells (strict CSP breaks hydration) | **1** | **Primary (1):** `#100` |
 | **`RC-14`** | *(NEW `16.5.0` regression)* Stale-write-wins route-cache poisoning in `ResponseCache.revalidateBatcher` + post-render `FileSystemCache.set()` `lastModified` | **5** | **Primary (5):** `#42` *(det. `0/5`)*, `#60` *(det. `0/5`)*, `#66` *(flaky `3/5`)*, `#78` *(flaky `4/5`)*, `#86` *(det. `0/5`)* |
@@ -794,8 +794,8 @@ Across the standard **100-check `1:1 Parity` suite (`#1–#100`, `5` runs = `500
   - **Secondary:** **`#87`** *(`>1 MB` body `500` & unsatisfiable `Range` `500`)*
 - **Dinou Design:** Preserves/merges custom `Vary` headers, maps malformed JSON/multipart/codec Server Function requests cleanly to `400 Bad Request` and oversized bodies to RFC `413` with `Connection: close` (RFC 9112 §9.6), returns RFC `206` / `416` on byte-range requests, and handles `OPTIONS` without `500` crashes.
 
-#### `RC-11` — Client Component Pass B SSR Evaluates Against Live Node `process.env`
-- **Root Cause:** During SSR of `"use client"` components, Next.js runs them directly against Node.js's live `process.env` rather than a public-only compile-time object. Any direct, destructured, bracket, or aliased non-`NEXT_PUBLIC_*` lookup leaks live server secrets directly into initial SSR HTML and causes React `#418` hydration mismatches when the browser evaluates `undefined`.
+#### `RC-11` — Client Component Pass B SSR Evaluates Against Live Node `process.env` *(Defense-in-Depth Gap)*
+- **Root Cause:** Next.js properly strips non-`NEXT_PUBLIC_*` variables from browser bundles (`.next/static/`), but during SSR of `"use client"` components it runs them directly against Node.js's live `process.env` rather than a public-only compile-time object. This does not leak `.env` spontaneously on its own, **but** if `"use client"` code (or a shared utility it imports) accidentally reads a non-`NEXT_PUBLIC_*` key (direct, destructured, bracket, or aliased), Next.js renders the live server secret into the initial SSR HTML and triggers React `#418` hydration mismatches when the browser evaluates `undefined`.
 - **Affected Checks (`1` primary):** **`#90`**
 - **Dinou Design:** Dual-Engine Pass B (`ssr-engine`) compiles with `defineProcessEnvObject: true`, statically restricting Client Component SSR `process.env` to `DINOU_PUBLIC_*` keys only (`0` leaks, `0` `#418`).
 
