@@ -72,7 +72,7 @@ Next.js 16.5.0: RSS idle 224.5 MB · peak 685.7 MB · post-load 685.2 MB
 If you want to interpret the `load` numbers quickly:
 
 - **`req/s` (Throughput — higher is better):** Median requests per second across **5 independent `30s` `autocannon` rounds** at **200 concurrent HTTP/1.1 Keep-Alive connections** (after a `5s` full-load warmup). Both frameworks run as a single Node.js production process (`dinou start` / `next start`).
-- **`ttfb` (Unloaded Time to First Byte — lower is better):** Median time until the first HTML chunk arrives across **30 sequential requests (`c = 1`)** taken right after warmup. It measures baseline server processing / shell flush speed without concurrent queueing.
+- **`ttfb` (Unloaded Time to First Byte — lower is better):** Median time until the first HTML chunk arrives across **30 sequential requests (`c = 1`)** taken right after warmup. It measures baseline server processing / shell flush speed without concurrent queueing. *(Note: Node.js `fetch()` sends `Accept-Encoding: gzip, deflate, br`, so Next.js applies on-the-fly `gzip` by default during `ttfb` sampling — e.g., `74.1 KB → 6.6 KB` on `/` — whereas Dinou serves uncompressed HTML, delegating compression to a reverse proxy/CDN. By contrast, `autocannon` sends no `Accept-Encoding`, so all `req/s`, `p50`, `p97.5`, and `p99` metrics are uncompressed on both frameworks.)*
 - **`p50` (Median Latency Under Load — lower is better):** The full-response latency experienced by the typical (50th-percentile) request while the server is sustaining 200 concurrent connections. Note that `/dashboard` and `/ppr` include intentional `200 ms` `sleep()` delays and the `/rigorous/*` PPR routes include `5–30 ms` `sleep()` delays to simulate async DB/API waits.
 - **`p97.5` (97.5th-Percentile Steady-State Tail Latency — lower is better):** The highest latency percentile `autocannon` exposes below `p99` (`autocannon` does not report exact `p95`; `load.json` records `p50`, `p97.5`, and `p99`). Because the initial `t = 0` 200-connection burst mainly affects the top ~1–2% of requests (`p99`), `p97.5` is the clearest indicator of sustained tail latency in steady state.
 - **`p99` (99th-Percentile Tail Latency Under Load — lower is better):** Worst-case latency for 99% of requests under 200-connection saturation, capturing both Event Loop queueing and initial burst tails.
@@ -85,12 +85,12 @@ If you want to interpret the `load` numbers quickly:
 
 | Route | Dinou `10.0.11` (`req/s` · `p97.5` · `p99`) | Next.js `16.5.0` (`req/s` · `p97.5` · `p99`) | Dinou Advantage (unless noted) |
 | --- | :---: | :---: | :---: |
-| `/` (SSG) | `1,418.6` · `161 ms` · `165 ms` | `681.0` · `325 ms` · `373 ms` | `2.08×` req/s · `2.0×` lower `p97.5` · `4.6×` lower TTFB |
-| `/items/42` (ISR) | `1,633.2` · `140 ms` · `146 ms` | `1,263.6` · `183 ms` · `199 ms` | `1.29×` req/s · `1.3×` lower `p97.5` |
+| `/` (SSG · 50 cards) | `1,418.6` · `161 ms` · `165 ms` | `681.0` · `325 ms` · `373 ms` | `2.08×` req/s · `2.0×` lower `p97.5` · `2.3×` lower `p99` |
+| `/items/42` (ISR) | `1,633.2` · `140 ms` · `146 ms` | `1,263.6` · `183 ms` · `199 ms` | `1.29×` req/s · `1.3×` lower `p97.5` · `1.4×` lower `p99` |
 | `/dashboard` (SSR) | `290.7` · `881 ms` · `2.01 s` | `258.0` · `838 ms` · `3.80 s` | `1.13×` req/s · `1.9×` lower `p99` *(Next.js `4.9%` lower `p97.5`)* |
 | `/ppr` (PPR) | `467.7` · `519 ms` · `550 ms` | `285.7` · `814 ms` · `2.00 s` | `1.64×` req/s · `1.6×` lower `p97.5` · `3.6×` lower `p99` |
 | `/messages` (SSR) | `389.0` · `569 ms` · `2.25 s` | `272.7` · `787 ms` · `3.31 s` | `1.43×` req/s · `1.4×` lower `p97.5` · `1.5×` lower `p99` |
-| `/rigorous/hs` (HS · static) | `1,713.9` · `140 ms` · `146 ms` | `1,288.8` · `203 ms` · `205 ms` | `1.33×` req/s · `1.45×` lower `p97.5` · `0.95 ms` TTFB |
+| `/rigorous/hs` (HS · static) | `1,713.9` · `140 ms` · `146 ms` | `1,288.8` · `203 ms` · `205 ms` | `1.33×` req/s · `1.45×` lower `p97.5` · `1.4×` lower `p99` |
 | `/rigorous/cache-slot` | `245.3` · `498 ms` · `5.21 s` | `150.4` · `5.61 s` · `17.72 s` | `1.63×` req/s · **`11.3×`** lower `p97.5` · `3.4×` lower `p99` |
 | `/rigorous/ppr` | `241.4` · `1.03 s` · `10.49 s` | `186.4` · `2.17 s` · `9.98 s` | `1.30×` req/s · **`2.1×`** lower `p97.5` *(Next.js `4.9%` lower `p99`)* |
 | `/rigorous/ppr-cache-slot` | `214.3` · `963 ms` · `6.22 s` | `149.9` · `4.53 s` · `12.33 s` | `1.43×` req/s · **`4.7×`** lower `p97.5` · `2.0×` lower `p99` |
