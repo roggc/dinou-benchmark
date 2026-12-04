@@ -62,7 +62,7 @@ Every check in `#1–#100` runs identical routes, identical React 19 components,
 | `#84` | `rigorous-cube-84-encoded-params` | `RC-07`, `RC-04` | Runtime `params` stay percent-encoded (`caf%C3%A9`) causing content & cache-tag drift + no relative `revalidatePath("./")` |
 | `#85` | `rigorous-cube-85-http-head-headers` | `RC-10`, `RC-06` | Next.js unconditionally overwrites `Vary: Accept-Language` from `proxy.ts` + no page-level `res.setHeader()` / `410` status API |
 | `#86` | `rigorous-cube-86-edge-races-slots-cache` | `RC-14`, `RC-08` | Fails earlier in `16.5.0` on `RC-14`: `page.reload()` joins pre-invalidation `revalidateBatcher` render from `refreshSlot("er-multi-shared")`, permanently poisoning `er-perm-slot` at `100` across reloads (underlying `RC-08` nested `not-found.tsx` / client-only `error.tsx` also unfixed) |
-| `#87` | `rigorous-z-87-http-security` | `RC-09`, `RC-10` | `X-Forwarded-Host` spoof & missing-`Origin` `Sec-Fetch-Site: cross-site` CSRF bypasses (`200 OK`) + Open Redirects (`//`, `/\`) + `500` on `>1 MB` & `Range: 416` |
+| `#87` | `rigorous-z-87-http-security` | `RC-09`, `RC-10` | Standalone defense-in-depth (`X-Forwarded-Host` trusted without `trustProxy`, `Sec-Fetch-Site: cross-site` without `Origin`, unsanitized `//` & `/\` redirects) + `RC-10` `HTTP 500` on `>1 MB` & `Range: 416` |
 | `#90` | `rigorous-z-90-env-secret-isolation` | `RC-11` | Defense-in-depth gap: `.next/static/` bundles stay clean, but Client Component SSR runs against live Node `process.env` — accidental non-`NEXT_PUBLIC_*` reads in `"use client"` leak into SSR HTML + React `#418` |
 | `#91` | `rigorous-z-91-router-ux-resilience` | `RC-12` | No deferred `#hash` scroll observer for async `<Suspense>` (`scrollY = 0`) + mid-SPA `503` triggers hard MPA reload wiping SPA state |
 | `#95` | `rigorous-z-95-http-etag-options-errtitle` | `RC-10`, `RC-08` | `OPTIONS` on `public/` static file returns HTTP `500` + Client-only `error.tsx` leaves duplicate root metadata `<title>` so `document.title` never updates |
@@ -561,11 +561,11 @@ Every check in `#1–#100` runs identical routes, identical React 19 components,
   - `apps/next/public/z-range-sample.txt`
   - `scripts/verify.mjs` (Check `#87`)
 - **Analysis:**
-  1. **Primary Failure (`RC-09` — CSRF Bypasses & Open Redirects):**
-     - **Spoofed `X-Forwarded-Host`:** Replaying a Server Action `POST` with `X-Forwarded-Host: evil.invalid` + `Origin: https://evil.invalid` against standalone `next start` blindly trusts `X-Forwarded-Host`, returns **`200 OK`**, and executes the mutation (`2 → 3`).
-     - **`Sec-Fetch-Site: cross-site` Without `Origin`:** Omitting `Origin` while sending `Sec-Fetch-Site: cross-site` also returns **`200 OK`** and executes the mutation (`2 → 3`).
-     - **Open Redirects (`//` and `/\`):** `redirect("//evil.invalid/pwn")` and `redirect("/\\evil.invalid/pwn")` cause direct external navigation instead of sanitizing protocol-relative / backslash payloads.
-  2. **Secondary Failure (`RC-10` — HTTP `500` on `>1 MB` Body & Unsatisfiable `Range`):**
+  1. **Primary Failure (`RC-09` — Standalone Defense-in-Depth Hardening & Open-Redirect Defaults):**
+     - **`X-Forwarded-Host` Without `trustProxy` (`action-handler.js:357`):** Replaying a Server Action `POST` with `X-Forwarded-Host: evil.invalid` + `Origin: https://evil.invalid` against standalone `next start` trusts `X-Forwarded-Host` unconditionally (assuming a trusted reverse proxy overwrites it), returns **`200 OK`**, and executes the mutation (`2 → 3`). *(Note: standard browsers cannot inject `X-Forwarded-Host` cross-origin without CORS preflight, so this applies to standalone / misconfigured-proxy or non-browser threat models.)*
+     - **`Sec-Fetch-Site: cross-site` Without `Origin` (`action-handler.js:434`):** Omitting `Origin` while sending `Sec-Fetch-Site: cross-site` also returns **`200 OK`** with only a server warning (Next.js relies on browsers sending `Origin` on `POST` and does not inspect `Sec-Fetch-Site`).
+     - **Open Redirects (`//` and `/\`):** `redirect("//evil.invalid/pwn")` and `redirect("/\\evil.invalid/pwn")` navigate externally, leaving Open-Redirect validation to application code.
+  2. **Secondary Failure (`RC-10` — Objective HTTP Protocol Bugs: `500` on `>1 MB` Body & Unsatisfiable `Range`):**
      - A `1.25 MB` Server Action payload is blocked from executing but returns HTTP **`500`** instead of RFC 9110 **`413 Payload Too Large`**.
      - `Range: bytes=99999-100000` on `public/z-range-sample.txt` (100 B) crashes with HTTP **`500`** instead of RFC 9110 **`416 Range Not Satisfiable`**.
   3. **Contrast with Dinou:** Dinou ignores untrusted `X-Forwarded-Host` unless `security.trustProxy: true` is set, rejects `Sec-Fetch-Site: cross-site` without `Origin`, sanitizes `//`, `/\`, and `javascript:` redirects to `/`, returns RFC **`413`** with `Connection: close` (RFC 9112 §9.6), and serves RFC **`206` / `416`** byte ranges cleanly.
@@ -675,8 +675,8 @@ Every check in `#1–#100` runs identical routes, identical React 19 components,
 
 Across the standard **100-check `1:1 Parity` suite (`#1–#100`, `5` runs = `500` executions/framework)**, Next.js `16.5.0` fails to achieve `5/5` on **`34` checks** (`32` deterministic `0/5` + `2` timing-sensitive `RC-14` races: `#66` `3/5` and `#78` `4/5`; `337 / 500` executions passed = `67.4%`), and every single failure traces back to **`14` distinct, singular causes (`RC-01` – `RC-14`)**:
 
-- **`4` Genuine Next.js Bugs, Regressions & Standalone HTTP/Security Defects (`10` primary checks: `8` det. + `2` flaky):** `RC-14` (`5` checks, new `16.5.0` regression), `RC-10` (`3` checks), `RC-07` (`1` check), and `RC-09` (`1` check, standalone CSRF header gap).
-- **`10` Documented Next.js Limitations / Dinou Competitive Advantages (`24` primary checks):** `RC-01` (`11`), `RC-02` (`3`), `RC-03` (`2`), `RC-04` (`2`), `RC-05` (`2`), `RC-06` (`1`), `RC-08` (`0` prim. / `2` und./sec.), `RC-11` (`1`, Pass B SSR `process.env` isolation), `RC-12` (`1`), and `RC-13` (`1`, strict per-request CSP `nonce` over cached SSG/ISR/PPR shells).
+- **`3` Genuine Next.js Bugs, Regressions & HTTP Protocol Defects (`9` primary checks: `7` det. + `2` flaky):** `RC-14` (`5` checks, new `16.5.0` regression), `RC-10` (`3` primary checks + secondary `#87`), and `RC-07` (`1` check).
+- **`11` Documented Next.js Limitations & Dinou Architectural / Defense-in-Depth Advantages (`25` primary checks):** `RC-01` (`11`), `RC-02` (`3`), `RC-03` (`2`), `RC-04` (`2`), `RC-05` (`2`), `RC-06` (`1`), `RC-08` (`0` prim. / `2` und./sec.), `RC-09` (`1`, standalone `trustProxy`/Fetch-Metadata/redirect hardening), `RC-11` (`1`, Pass B SSR `process.env` isolation), `RC-12` (`1`), and `RC-13` (`1`, strict per-request CSP `nonce` over cached SSG/ISR/PPR shells).
 
 ### Quick-Reference Rollup Table
 
@@ -690,13 +690,13 @@ Across the standard **100-check `1:1 Parity` suite (`#1–#100`, `5` runs = `500
 | **`RC-06`** | Dinou Advantage *(documented Next.js limitation)* | No Server Component response mutation API (`res.cookie()`, `res.setHeader()`, `res.status(410)`) | **1** | **Primary (1):** `#65` · **Secondary (2):** `#81`, `#85` |
 | **`RC-07`** | **Next.js Bug** | Runtime `params` remain percent-encoded (`caf%C3%A9`), mismatching `generateStaticParams()` & causing cache-tag drift | **1** | **Primary (1):** `#84` |
 | **`RC-08`** | Dinou Advantage *(documented Next.js limitation)* | Nested `not-found.tsx` ignored on unmatched URLs + Client-only `error.tsx` (no server slots / duplicate `<title>`) | **0** | **Underlying / Secondary (2):** `#86` *(masked behind `RC-14` in `16.5.0`)*, `#95` |
-| **`RC-09`** | **Next.js Standalone CSRF Gap** *(+ Dinou redirect hardening)* | Standalone `next start` blindly trusts `X-Forwarded-Host` without `trustProxy` & ignores `Sec-Fetch-Site: cross-site` without `Origin` *(+ Dinou default Open-Redirect `//`, `/\` sanitization)* | **1** | **Primary (1):** `#87` |
+| **`RC-09`** | Dinou Advantage *(standalone defense-in-depth)* | Next.js assumes trusted proxy `X-Forwarded-Host`, ignores `Sec-Fetch-Site` when `Origin` is absent, and leaves `//` & `/\` redirect validation to app code (Dinou hardens all three by default) | **1** | **Primary (1):** `#87` |
 | **`RC-10`** | **Next.js HTTP Protocol Bug** | `Vary` clobber; `handleAction()` `500` catch-all on malformed JSON/Flight/multipart & `>1 MB` bodies; `500` on `Range: 416` & `OPTIONS` static file | **3** | **Primary (3):** `#85`, `#95`, `#99` · **Secondary (1):** `#87` |
 | **`RC-11`** | Dinou Advantage *(documented Next.js SSR behavior)* | Defense-in-depth: `.next/static` stays clean, but Client Component Pass B SSR runs against live Node `process.env` if `"use client"` accidentally reads private keys (Dinou isolates Pass B to `DINOU_PUBLIC_*`) | **1** | **Primary (1):** `#90` |
 | **`RC-12`** | Dinou Advantage *(router UX / resilience)* | Missing deferred `#hash` scroll observer for async `<Suspense>` + documented hard MPA reload on mid-SPA `503` | **1** | **Primary (1):** `#91` |
 | **`RC-13`** | Dinou Advantage *(documented Next.js limitation)* | Next.js documents CSP `nonce` as incompatible with prerendered Static (`○`) & PPR (`◐`) shells; Dinou stamps per-request nonces at HTTP delivery time | **1** | **Primary (1):** `#100` |
 | **`RC-14`** | **Next.js `16.5.0` Regression Bug** | Stale-write-wins route-cache poisoning in `ResponseCache.revalidateBatcher` + post-render `FileSystemCache.set()` `lastModified` | **5** | **Primary (5):** `#42` *(det. `0/5`)*, `#60` *(det. `0/5`)*, `#66` *(flaky `3/5`)*, `#78` *(flaky `4/5`)*, `#86` *(det. `0/5`)* |
-| **Total** | **`4` Next.js Bug RCs (`10`) · `10` Dinou Advantage RCs (`24`)** | **`14` unique `1:1 Parity` root causes** | **34** | **100% of all `34` failing/flaky checks (`32` det. + `2` flaky) in `#1–#100` covered** |
+| **Total** | **`3` Next.js Bug RCs (`9`) · `11` Dinou Advantage RCs (`25`)** | **`14` unique `1:1 Parity` root causes** | **34** | **100% of all `34` failing/flaky checks (`32` det. + `2` flaky) in `#1–#100` covered** |
 
 ---
 
@@ -780,8 +780,8 @@ Across the standard **100-check `1:1 Parity` suite (`#1–#100`, `5` runs = `500
 
 ### Group D — Standalone HTTP Protocol, Security & SSR Secret Isolation (`6` primary checks)
 
-#### `RC-09` — Standalone Server Action CSRF Bypasses & Unsanitized Open Redirects
-- **Root Cause:** In default standalone `next start` deployments, Next.js blindly trusts client-supplied `X-Forwarded-Host` during Server Action Origin checks, permits `Sec-Fetch-Site: cross-site` Server Action `POST`s when `Origin` is omitted (executing mutations with `200 OK`), and does not sanitize protocol-relative (`//evil.invalid`) or backslash (`/\evil.invalid`) payloads passed to `redirect()`.
+#### `RC-09` — Standalone Security Defaults (`X-Forwarded-Host` Trust, Missing `Sec-Fetch-Site` Fallback & Unsanitized Open Redirects) *(Dinou Defense-in-Depth Advantage)*
+- **Root Cause:** Next.js `next start` (`action-handler.js:357, 434`) assumes a trusted reverse proxy overwrites `X-Forwarded-Host` (so it has no `trustProxy: false` default), lets missing-`Origin` Server Action `POST`s through with a warning without checking `Sec-Fetch-Site: cross-site` (relying on standard browsers always sending `Origin` on `POST`), and leaves validation of protocol-relative (`//evil.invalid`) or backslash (`/\evil.invalid`) targets in `redirect()` to user code. While standard browsers cannot spoof `X-Forwarded-Host` cross-origin, misconfigured proxies, privacy header strippers, or unvalidated `redirect(next)` parameters remain unprotected by default.
 - **Affected Checks (`1` primary):** **`#87`**
 - **Dinou Design:** Ignores `X-Forwarded-Host` unless `security.trustProxy: true` is opted in, enforces Fetch Metadata (`Sec-Fetch-Site: cross-site`) rejection even without `Origin`, and normalizes `//`, `/\`, and `javascript:` redirects safely to `/`.
 

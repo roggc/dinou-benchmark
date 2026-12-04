@@ -85,11 +85,11 @@ In Next.js 16, `"use cache"` + `cacheTag` / `cacheLife` + PPR operate primarily 
 
 Across the standard **`100`-check `1:1 Parity` suite (`5` runs = `500` executions/framework)**, Dinou `10.0.11` passes **`100 / 100` (`500 / 500`, `100.0%`, `0` flaky)** while Next.js `16.5.0` passes **`66 / 100` (`5/5`)**, flakes on **`2 / 100`** (`#66` `3/5`, `#78` `4/5`), and fails **`32 / 100` (`0/5`)** (`337 / 500`, `67.4%`).
 
-For an honest engineering comparison, it is essential **not to label documented Next.js design boundaries as "bugs"**. Applying a strict triage test (*"would Next.js triage this as a bug/regression, or as documented by-design behavior?"*) across [`report-reasons-nextjs-fails.md`](./report-reasons-nextjs-fails.md) cleanly splits the `34` non-passing checks (`14` root causes) into **24 Dinou competitive advantages / documented Next.js limitations** and **10 genuine Next.js bugs/regressions**:
+For an honest engineering comparison, it is essential **not to label documented Next.js design boundaries or stronger Dinou defense-in-depth defaults as "bugs"**. Applying a strict triage test (*"would Next.js triage this as an objective bug/regression, or as documented by-design behavior / deployment assumption?"*) across [`report-reasons-nextjs-fails.md`](./report-reasons-nextjs-fails.md) cleanly splits the `34` non-passing checks (`14` root causes) into **25 Dinou competitive & defense-in-depth advantages / documented Next.js limitations** and **9 genuine Next.js bugs/regressions**:
 
-### 3.1 Category A — Documented Next.js Limitations & Dinou Competitive Advantages (`10` Root Causes · `24` Primary Checks)
+### 3.1 Category A — Documented Next.js Limitations & Dinou Architectural / Defense-in-Depth Advantages (`11` Root Causes · `25` Primary Checks)
 
-In all of these cases, Next.js officially documents the limitation or design choice — Dinou explicitly solves them as architectural, DX, or defense-in-depth capabilities:
+In all of these cases, Next.js officially documents the limitation, deployment assumption, or design boundary — Dinou explicitly solves them out of the box as architectural, DX, or secure-by-default capabilities:
 
 | Root Cause | Primary Checks | Documented Next.js Behavior vs. Dinou Advantage |
 | :---: | :---: | :--- |
@@ -100,22 +100,22 @@ In all of these cases, Next.js officially documents the limitation or design cho
 | **`RC-05`** | **2** (`#79`, `#81`) | Next.js documents that `"use cache"` forbids `headers()`/`cookies()` and that `expire < 300s` requires `<Suspense>` (committing `200 OK` before `notFound()`). **Dinou:** seamless mid-ISR dynamic bailout and genuine `200 → 404` status transitions after 1s TTL. |
 | **`RC-06`** | **1** (`#65`; `+2` sec. `#81`, `#85`) | Next.js documents that Server Components cannot call `cookies().set()` or mutate HTTP status/headers (`410 Gone`, `setHeader`). **Dinou:** exposes `getContext().res` directly inside Server Components and PPR holes. |
 | **`RC-08`** | **0** (`2` und./sec.: `#86`, `#95`) | Next.js documents that unmatched URLs render root `not-found.tsx` and that `error.tsx` must be `"use client"`. **Dinou:** nearest-segment `not_found.tsx` and Server Component `error.tsx` (supporting slots and clean `<title>` hoisting). |
+| **`RC-09`** | **1** (`#87`) | **Secure-by-default hardening:** Next.js assumes a trusted reverse proxy sets `X-Forwarded-Host` (and permits missing-`Origin` POSTs with a warning, since standard browsers always send `Origin` on `POST` and cannot spoof `X-Forwarded-Host` cross-origin) and leaves Open-Redirect validation in `redirect()` to app code. **Dinou:** requires explicit `security.trustProxy: true` before trusting `X-Forwarded-Host`, rejects `Sec-Fetch-Site: cross-site` even without `Origin`, and sanitizes `//` & `/\` redirects by default. *(Note: the secondary `HTTP 500`s inside `#87` on `>1 MB` & `Range: 416` are genuine protocol bugs tracked under `RC-10`.)* |
 | **`RC-11`** | **1** (`#90`) | Next.js documents that `"use client"` components execute in Node during SSR (relying on opt-in `server-only`; `.next/static/` bundles stay clean). **Dinou:** compile-time defense-in-depth (`defineProcessEnvObject: true`) restricts Pass B SSR `process.env` to `DINOU_PUBLIC_*` only — preventing accidental secret leaks and `#418` hydration mismatches even if `"use client"` code references a private key. |
 | **`RC-12`** | **1** (`#91`) | Next.js falls back to hard MPA reload on mid-SPA `503` (by design for skew recovery) and checks `#hash` only synchronously on commit. **Dinou:** deferred `#hash` `MutationObserver` for async `<Suspense>` + in-place `503` recovery preserving SPA state. |
 | **`RC-13`** | **1** (`#100`) | Next.js officially documents that strict per-request CSP `nonce` is incompatible with SSG/ISR/PPR static shells (`11/17` `<script>` tags un-nonced on PPR `◐`, forcing dynamic rendering). **Dinou:** `dinou/core/csp-nonce.js` streams fresh per-request nonces onto `100%` of `<script>` tags over cached SSG/ISR/PPR shells with `0` Chromium violations and `0` cache fragmentation. |
 
-> **Fair Interpretation:** Category A reflects concrete capabilities where Dinou offers finer-grained isolation or stronger out-of-the-box defaults (`refreshSlot`, `process.env` Pass B isolation, CSP `nonce` over cached PPR), rather than undocumented bugs in Next.js.
+> **Fair Interpretation:** Category A reflects concrete capabilities where Dinou offers finer-grained isolation or stronger out-of-the-box security defaults (`refreshSlot`, `trustProxy: false` / Fetch Metadata / redirect hardening, `process.env` Pass B isolation, CSP `nonce` over cached PPR), rather than undocumented bugs in Next.js.
 
-### 3.2 Category B — Genuine Next.js Bugs, Regressions & Standalone HTTP/Security Defects (`4` Root Causes · `10` Primary Checks)
+### 3.2 Category B — Genuine Next.js Bugs, Regressions & HTTP Protocol Defects (`3` Root Causes · `9` Primary Checks)
 
-Unlike Category A, these `10` checks (`8` deterministic `0/5` + `2` flaky) reflect genuine bugs, regressions, or protocol defects verified in Next.js `16.5.0`'s source code and server traces:
+Unlike Category A, these `9` checks (`7` deterministic `0/5` + `2` flaky) reflect unambiguous bugs, regressions, or RFC HTTP protocol defects verified directly in Next.js `16.5.0`'s source code and server traces:
 
 | Root Cause | Primary Checks | Verified Bug / Defect in Next.js `16.5.0` |
 | :---: | :---: | :--- |
 | **`RC-14`** *(NEW `16.5.0` regression)* | **5** (`#42`, `#60`, `#86` `0/5`; `#66` `3/5`, `#78` `4/5`) | **Stale-write-wins route-cache poisoning** (`NEXT_PRIVATE_DEBUG_CACHE=1` traced; passed on `16.4.6`): `ResponseCache.revalidateBatcher` batches post-invalidation refreshes onto an already-in-flight pre-invalidation render, and `FileSystemCache.set()` stamps `lastModified` at *write-completion time* (`T_write > expiredAt`) — permanently serving stale `"100"` even across full `F5` reloads. |
 | **`RC-10`** | **3** (`#85`, `#95`, `#99`; `+1` sec. `#87`) | **HTTP protocol bugs:** `handleAction()` returns `HTTP 500` on `4/4` malformed Server Action payloads (`#99`) and `>1 MB` bodies (`#87`, instead of `413`); static handler crashes with `HTTP 500` on `OPTIONS` (`#95`) and unsatisfiable `Range` (`#87`, instead of `416`); custom `Vary` headers from `proxy.ts` are overwritten (`#85`). |
 | **`RC-07`** | **1** (`#84`) | **Runtime `params` encoding inconsistency:** `generateStaticParams()` expects decoded UTF-8 (`"café"`), while runtime `await params` delivers raw percent-encoded strings (`"caf%C3%A9"`), causing rendered content and cache-tag drift. |
-| **`RC-09`** *(standalone CSRF)* | **1** (`#87`) | **Standalone `next start` CSRF hardening gap (`action-handler.js:357,434`):** blindly trusts client-supplied `X-Forwarded-Host` without a `trustProxy` opt-in and ignores `Sec-Fetch-Site: cross-site` when `Origin` is omitted (`200 OK`, executes mutation). *(The Open-Redirect `//` / `/\` default sanitization tested later in `#87` is a Dinou defense-in-depth advantage rather than a Next.js bug.)* |
 
 ---
 
@@ -146,7 +146,7 @@ Recorded on the dedicated 4-vCPU Intel Xeon droplet (**Node.js `v24.23.0` LTS**,
 | Dimension | Dinou `10.0.11` | Next.js `16.5.0` |
 | :--- | :--- | :--- |
 | **Caching & Invalidation Model** | Client-addressable 3D boundaries (`revalidateLayout`/`Page`, `refreshSlot`, page-only `router.refresh`, `slotOverrideCache`, LWW, rollback) | Server-side transparent `"use cache"` + route-wide `router.refresh()` and `revalidatePath()` |
-| **`1:1 Parity` Verification (`100` checks × `5`)** | **`100 / 100` PASS** (`500 / 500`, `0` flaky) | **`66 / 100` PASS** · `2` flaky · `32` FAIL (`337 / 500`: `24` documented limitations / Dinou advantages, `10` genuine Next.js bugs/regressions) |
+| **`1:1 Parity` Verification (`100` checks × `5`)** | **`100 / 100` PASS** (`500 / 500`, `0` flaky) | **`66 / 100` PASS** · `2` flaky · `32` FAIL (`337 / 500`: `25` documented limitations / Dinou advantages, `9` genuine Next.js bugs/regressions) |
 | **Production Load (`12` routes, `200` conn)** | **Leads `12 / 12` routes** (`1.13×` to `2.08×` req/s, `0` errors) | Lower throughput & higher tail latency on dynamic/3D routes (`0` errors) |
 | **Build Time & Disk Output (`167` pages)** | **`15.68 s`** · **`35.3 MB`** | `26.00 s` · `173.6 MB` |
 | **Client JS (`42` vs `42` browser files)** | **`120.9 KiB` gzip** (`105.6 KiB` brotli) | `238.2 KiB` gzip (`205.6 KiB` brotli) |
