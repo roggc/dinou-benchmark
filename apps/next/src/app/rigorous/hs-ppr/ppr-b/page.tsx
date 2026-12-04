@@ -20,7 +20,8 @@ async function getHsPprPageBShellState() {
   "use cache";
   cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
   cacheTag("hsppr-page-b-tag", "page:/rigorous/hs-ppr/ppr-b", "subtree:/rigorous/hs-ppr/ppr-b");
-  return getRigorousState();
+  const _s = getRigorousState();
+  return { hspprPageBShellLabel: _s.hspprPageBShellLabel, hspprPageBShellSeq: _s.hspprPageBShellSeq };
 }
 
 export default async function HsPprPageB() {

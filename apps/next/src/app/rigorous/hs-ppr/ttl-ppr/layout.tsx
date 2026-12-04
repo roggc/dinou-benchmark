@@ -20,7 +20,8 @@ async function getHsPprTtlLayoutShellState() {
   "use cache";
   cacheLife({ stale: 0, revalidate: 1, expire: 1 });
   cacheTag("layout:/rigorous/hs-ppr/ttl-ppr");
-  return getRigorousState();
+  const _s = getRigorousState();
+  return { hspprTtlLayoutShellSeq: _s.hspprTtlLayoutShellSeq };
 }
 
 async function HsPprTtlLayoutInner({ children }: { children: ReactNode }) {

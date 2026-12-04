@@ -5,17 +5,12 @@ import { getRigorousState } from "@/shared/lib/rigorous-state";
 import { RigorousClientProbe, RigorousSlotWidget } from "@/shared/components/rigorous-ui";
 import { rigorousSlotServerPing } from "../rigorous-actions";
 import { sleep } from "@/shared/lib/data";
-import {
-  getCsAlphaSlotState,
-  getCsBetaSlotState,
-  getCsGammaSlotState,
-  getCsNestedInnerSlotState,
-  getCsNestedOuterSlotState,
-  getCsTagOnlySlotState,
-} from "../next-cached-segments";
 
 async function CsAlphaSlotContent() {
-  const s = await getCsAlphaSlotState();
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cs-tag-alpha", "slot:cs-slot-alpha", "slot:*");
+  const s = getRigorousState();
   return (
     <div id="cs-alpha-slot" style={{ border: "1px solid #00897b", padding: 8 }}>
       <p>
@@ -32,7 +27,10 @@ async function CsAlphaSlotContent() {
 }
 
 async function CsBetaSlotContent() {
-  const s = await getCsBetaSlotState();
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cs-tag-beta", "cs-tag-shared", "slot:cs-slot-beta", "slot:*");
+  const s = getRigorousState();
   return (
     <div id="cs-beta-slot">
       Beta Seq: <span id="cs-beta-seq">{s.csBetaSeq}</span> | Label:{" "}
@@ -42,7 +40,10 @@ async function CsBetaSlotContent() {
 }
 
 async function CsGammaSlotContent() {
-  const s = await getCsGammaSlotState();
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cs-tag-gamma", "cs-tag-shared", "slot:cs-slot-gamma", "slot:*");
+  const s = getRigorousState();
   return (
     <div id="cs-gamma-slot">
       Gamma Seq: <span id="cs-gamma-seq">{s.csGammaSeq}</span> | Label:{" "}
@@ -61,7 +62,10 @@ function CsNoCacheSlotContent() {
 }
 
 async function CsTagOnlySlotContent() {
-  const s = await getCsTagOnlySlotState();
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cs-tag-only", "slot:cs-tag-only", "slot:*");
+  const s = getRigorousState();
   return (
     <div id="cs-tagonly-slot">
       TagOnly Seq: <span id="cs-tagonly-seq">{s.csTagOnlySeq}</span>
@@ -70,7 +74,10 @@ async function CsTagOnlySlotContent() {
 }
 
 async function CsNestedInnerSlotContent() {
-  const s = await getCsNestedInnerSlotState();
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cs-tag-nested-inner", "slot:cs-slot-nested-inner", "slot:*");
+  const s = getRigorousState();
   return (
     <div id="cs-nested-inner-slot" style={{ border: "1px dotted #5e35b1", padding: 6, marginTop: 4 }}>
       Nested Inner Seq: <span id="cs-nested-inner-seq">{s.csNestedInnerSeq}</span>
@@ -79,7 +86,10 @@ async function CsNestedInnerSlotContent() {
 }
 
 async function CsNestedOuterSlotContent({ children }: { children: ReactNode }) {
-  const s = await getCsNestedOuterSlotState();
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cs-tag-nested-outer", "slot:cs-slot-nested-outer", "slot:*");
+  const s = getRigorousState();
   return (
     <div id="cs-nested-outer-slot" style={{ border: "1px dashed #3949ab", padding: 8 }}>
       <div>

@@ -19,7 +19,8 @@ async function getHsPprPageTtlShellState() {
   "use cache";
   cacheLife({ stale: 0, revalidate: 1, expire: 1 });
   cacheTag("page:/rigorous/hs-ppr/page-ttl-ppr");
-  return getRigorousState();
+  const _s = getRigorousState();
+  return { hspprPageTtlShellSeq: _s.hspprPageTtlShellSeq };
 }
 
 async function HsPprPageTtlOnlyInner() {

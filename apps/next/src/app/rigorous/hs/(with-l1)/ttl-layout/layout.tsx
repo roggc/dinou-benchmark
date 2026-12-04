@@ -6,7 +6,8 @@ async function getHsTtlLayoutState() {
   "use cache";
   cacheLife({ stale: 0, revalidate: 1, expire: 1 });
   cacheTag("layout:/rigorous/hs/ttl-layout");
-  return getRigorousState();
+  const _s = getRigorousState();
+  return { hsTtlLayoutSeq: _s.hsTtlLayoutSeq };
 }
 
 async function HsTtlLayoutInner({ children }: { children: ReactNode }) {

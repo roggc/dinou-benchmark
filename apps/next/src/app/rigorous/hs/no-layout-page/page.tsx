@@ -7,7 +7,8 @@ async function getHsNoLayoutState() {
   "use cache";
   cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
   cacheTag("page:/rigorous/hs/no-layout-page");
-  return getRigorousState();
+  const _s = getRigorousState();
+  return { hsNoLayoutSeq: _s.hsNoLayoutSeq };
 }
 
 export default async function HsNoLayoutPage() {

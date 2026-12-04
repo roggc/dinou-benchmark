@@ -6,7 +6,8 @@ async function getHsTtlPageOnlyState() {
   "use cache";
   cacheLife({ stale: 0, revalidate: 1, expire: 1 });
   cacheTag("page:/rigorous/hs/ttl-page");
-  return getRigorousState();
+  const _s = getRigorousState();
+  return { hsTtlPageOnlySeq: _s.hsTtlPageOnlySeq };
 }
 
 async function HsTtlPageOnlyInner() {

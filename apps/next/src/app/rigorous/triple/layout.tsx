@@ -1,19 +1,20 @@
 import type { ReactNode } from "react";
 import { Suspense } from "react";
 import Link from "next/link";
+import { cacheLife, cacheTag } from "next/cache";
 import { cookies } from "next/headers";
 import { getRigorousState } from "@/shared/lib/rigorous-state";
 import { RigorousClientProbe, RigorousSlotWidget } from "@/shared/components/rigorous-ui";
 import { RigorousControls } from "../rigorous-controls";
 import { rigorousSlotServerPing } from "../rigorous-actions";
 import { sleep } from "@/shared/lib/data";
-import {
-  getTsL1ShellState,
-  getTsLayoutShellSlotState,
-} from "../next-cached-segments";
+import { getTsL1ShellState } from "../next-cached-segments";
 
 async function TsLayoutShellSlotContent() {
-  const s = await getTsLayoutShellSlotState();
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("ts-tag-layout-shell-slot", "slot:ts-layout-shell-slot", "slot:*");
+  const s = getRigorousState();
   return (
     <div id="ts-layout-shell-slot-box">
       <span>

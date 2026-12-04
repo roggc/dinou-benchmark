@@ -1,27 +1,31 @@
 import { Suspense, type ReactNode } from "react";
 import { cacheLife, cacheTag } from "next/cache";
+import { connection } from "next/server";
 import { getRigorousState } from "@/shared/lib/rigorous-state";
+import { sleep } from "@/shared/lib/data";
 import { RigorousClientProbe, RigorousSlotWidget } from "@/shared/components/rigorous-ui";
 import { rigorousSlotServerPing } from "../rigorous-actions";
-import {
-  getHscsPageAHostState,
-  getHscsPageAInnerSlotState,
-  getHscsPageAOuterSlotState,
-  getHscsPageASharedSlotState,
-  getHscsPageASlotState,
-} from "../next-cached-segments";
+import { getHscsPageAHostState, getHscsPageAOuterSlotState } from "../next-cached-segments";
 
 async function HscsPageASlotContent() {
-  const s = await getHscsPageASlotState();
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("hscs-tag-page-a-slot", "slot:hscs-page-a-slot", "slot:*");
+  const s = getRigorousState();
+  const seq = s.hscsPageASlotSeq;
+  const label = s.hscsPageASlotLabel;
+  if (s.hscsPageASlotDelayMs > 0) {
+    await sleep(s.hscsPageASlotDelayMs);
+  }
   return (
     <div id="hscs-page-a-slot-box" style={{ border: "1px solid #2e7d32", padding: 6 }}>
       <div>
-        Page A Slot Seq: <span id="hscs-page-a-slot-seq">{s.hscsPageASlotSeq}</span> | Label:{" "}
-        <span id="hscs-page-a-slot-label">{s.hscsPageASlotLabel}</span>
+        Page A Slot Seq: <span id="hscs-page-a-slot-seq">{seq}</span> | Label:{" "}
+        <span id="hscs-page-a-slot-label">{label}</span>
       </div>
       <RigorousSlotWidget
         id="hscs-page-a-slot-widget"
-        serverToken={`page-a-slot-${s.hscsPageASlotSeq}`}
+        serverToken={`page-a-slot-${seq}`}
         onServerPing={rigorousSlotServerPing}
       />
     </div>
@@ -29,7 +33,10 @@ async function HscsPageASlotContent() {
 }
 
 async function HscsPageASharedSlotContent() {
-  const s = await getHscsPageASharedSlotState();
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("hscs-tag-shared", "slot:hscs-page-a-shared-slot", "slot:*");
+  const s = getRigorousState();
   return (
     <div id="hscs-page-a-shared-box">
       Page A Shared Seq: <span id="hscs-page-a-shared-seq">{s.hscsPageASharedSeq}</span>
@@ -38,7 +45,10 @@ async function HscsPageASharedSlotContent() {
 }
 
 async function HscsPageAInnerSlotContent() {
-  const s = await getHscsPageAInnerSlotState();
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("hscs-tag-page-a-inner", "slot:hscs-page-a-inner-slot", "slot:*");
+  const s = getRigorousState();
   return (
     <div id="hscs-page-a-inner-box" style={{ border: "1px dotted #1565c0", padding: 4, marginTop: 4 }}>
       Page A Inner Seq: <span id="hscs-page-a-inner-seq">{s.hscsPageAInnerSeq}</span>
@@ -58,7 +68,8 @@ async function HscsPageAOuterSlotContent({ children }: { children: ReactNode }) 
   );
 }
 
-function HscsPageADynSlotContent() {
+async function HscsPageADynSlotContent() {
+  await connection();
   const s = getRigorousState();
   return (
     <div id="hscs-page-a-dyn-box">
@@ -95,7 +106,9 @@ export default async function HsCacheSlotPageA() {
         <HscsPageAOuterSlotContent>
           <HscsPageAInnerSlotContent />
         </HscsPageAOuterSlotContent>
-        <HscsPageADynSlotContent />
+        <Suspense fallback={null}>
+          <HscsPageADynSlotContent />
+        </Suspense>
         <Suspense fallback={null}>
           <HscsPageATtlSlotContent />
         </Suspense>

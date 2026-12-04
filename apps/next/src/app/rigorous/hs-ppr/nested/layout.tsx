@@ -26,7 +26,8 @@ async function getHsPprL2ShellState() {
     "subtree:/rigorous/hs-ppr/nested",
     "subtree:/rigorous/hs-ppr"
   );
-  return getRigorousState();
+  const _s = getRigorousState();
+  return { hspprL2ShellSeq: _s.hspprL2ShellSeq };
 }
 
 export default async function HsPprNestedLayout({ children }: { children: ReactNode }) {

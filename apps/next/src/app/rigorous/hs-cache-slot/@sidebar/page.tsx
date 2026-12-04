@@ -1,10 +1,12 @@
-import {
-  getHscsSidebarHostState,
-  getHscsSidebarSlotState,
-} from "../../next-cached-segments";
+import { cacheLife, cacheTag } from "next/cache";
+import { getRigorousState } from "@/shared/lib/rigorous-state";
+import { getHscsSidebarHostState } from "../../next-cached-segments";
 
 async function HscsSidebarSlotContent() {
-  const s = await getHscsSidebarSlotState();
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("hscs-tag-sidebar-slot", "slot:hscs-sidebar-slot", "slot:*");
+  const s = getRigorousState();
   return (
     <span id="hscs-sidebar-slot-box">
       Sidebar Slot Seq: <strong id="hscs-sidebar-slot-seq">{s.hscsSidebarSlotSeq}</strong> | Label:{" "}

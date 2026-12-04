@@ -5,7 +5,8 @@ async function getHsResetPageState() {
   "use cache";
   cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
   cacheTag("page:/rigorous/hs/reset-branch");
-  return getRigorousState();
+  const _s = getRigorousState();
+  return { hsResetPageSeq: _s.hsResetPageSeq };
 }
 
 export default async function HsResetBranchPage() {

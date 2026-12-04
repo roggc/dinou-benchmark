@@ -7,7 +7,8 @@ async function getPprInheritedLayoutState() {
   "use cache";
   cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
   cacheTag("layout:/rigorous/ppr/inherited", "subtree:/rigorous/ppr/inherited");
-  return getRigorousState();
+  const _s = getRigorousState();
+  return { pprInheritedLayoutSeq: _s.pprInheritedLayoutSeq };
 }
 
 export default async function PprInheritedLayout({ children }: { children: ReactNode }) {

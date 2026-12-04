@@ -9,7 +9,8 @@ async function getHsPprStaticOptOutState() {
     "page:/rigorous/hs-ppr/static-optout",
     "subtree:/rigorous/hs-ppr/static-optout"
   );
-  return getRigorousState();
+  const _s = getRigorousState();
+  return { hspprStaticOptOutLabel: _s.hspprStaticOptOutLabel, hspprStaticOptOutSeq: _s.hspprStaticOptOutSeq };
 }
 
 export default async function HsPprStaticOptOutPage() {

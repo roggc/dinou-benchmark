@@ -85,7 +85,8 @@ async function getOuterStaticState() {
   cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
   cacheTag("ppr-rig-shell-tag", "page:/rigorous/ppr", "subtree:/rigorous/ppr");
   await sleep(5);
-  return getRigorousState();
+  const _s = getRigorousState();
+  return { pprOuterStaticSeq: _s.pprOuterStaticSeq };
 }
 
 async function OuterStaticBoundary() {
@@ -154,7 +155,8 @@ async function getPprShellState() {
   "use cache";
   cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
   cacheTag("ppr-rig-shell-tag", "page:/rigorous/ppr", "subtree:/rigorous/ppr");
-  return getRigorousState();
+  const _s = getRigorousState();
+  return { pprShellLabel: _s.pprShellLabel, pprShellSeq: _s.pprShellSeq };
 }
 
 export default async function PprRigorousPage({

@@ -1,13 +1,15 @@
-import { Suspense, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import Link from "next/link";
-import { connection } from "next/server";
+import { cacheLife, cacheTag } from "next/cache";
 import { getRigorousState } from "@/shared/lib/rigorous-state";
 import { RigorousClientProbe } from "@/shared/components/rigorous-ui";
 import { RigorousControls } from "../rigorous-controls";
-import { getCsBannerSlotState } from "../next-cached-segments";
 
 async function CsBannerSlotContent() {
-  const s = await getCsBannerSlotState();
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("cs-tag-banner", "slot:cs-layout-banner", "slot:*");
+  const s = getRigorousState();
   return (
     <div id="cs-banner-slot">
       Banner Seq: <span id="cs-banner-seq">{s.csBannerSeq}</span> | Label:{" "}
@@ -17,7 +19,9 @@ async function CsBannerSlotContent() {
 }
 
 async function CsLayoutHostSeq() {
-  await connection();
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("layout:/rigorous/cache-slot", "subtree:/rigorous/cache-slot");
   const s = getRigorousState();
   return <span id="cs-layout-host-seq">{s.csLayoutHostSeq}</span>;
 }
@@ -28,9 +32,7 @@ export default function CacheSlotLayout({ children }: { children: ReactNode }) {
       <RigorousControls suite="cache-slot" />
       <div style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
         <strong>CS Layout Host Seq:</strong>
-        <Suspense fallback={<span id="cs-layout-host-seq-loading">...</span>}>
-          <CsLayoutHostSeq />
-        </Suspense>
+        <CsLayoutHostSeq />
         <RigorousClientProbe id="cs-layout-client" label="CS Layout Client" />
         <CsBannerSlotContent />
       </div>

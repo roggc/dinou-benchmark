@@ -51,7 +51,8 @@ async function getTsPprBShellState() {
   "use cache";
   cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
   cacheTag("ts-ppr-b-tag", "page:/rigorous/triple/ppr-b", "subtree:/rigorous/triple/ppr-b");
-  return getRigorousState();
+  const _s = getRigorousState();
+  return { tsPprBShellLabel: _s.tsPprBShellLabel, tsPprBShellSeq: _s.tsPprBShellSeq };
 }
 
 export default async function TripleSynergyPageB() {

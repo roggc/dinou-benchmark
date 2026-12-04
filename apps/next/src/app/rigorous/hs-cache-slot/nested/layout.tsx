@@ -25,7 +25,8 @@ async function getHscsL2HostState() {
     "subtree:/rigorous/hs-cache-slot/nested",
     "subtree:/rigorous/hs-cache-slot"
   );
-  return getRigorousState();
+  const _s = getRigorousState();
+  return { hscsL2HostSeq: _s.hscsL2HostSeq };
 }
 
 export default async function HsCacheSlotNestedLayout({ children }: { children: ReactNode }) {

@@ -9,7 +9,8 @@ async function getHsResetLayoutState() {
   "use cache";
   cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
   cacheTag("layout:/rigorous/hs/reset-branch");
-  return getRigorousState();
+  const _s = getRigorousState();
+  return { hsResetLayoutSeq: _s.hsResetLayoutSeq };
 }
 
 export default async function HsResetBranchLayout({ children }: { children: ReactNode }) {

@@ -19,7 +19,8 @@ async function getPprTtlShellState() {
   "use cache";
   cacheLife({ stale: 0, revalidate: 1, expire: 1 });
   cacheTag("page:/rigorous/ppr/ttl-shell");
-  return getRigorousState();
+  const _s = getRigorousState();
+  return { pprTtlShellSeq: _s.pprTtlShellSeq };
 }
 
 async function PprTtlShellInner() {

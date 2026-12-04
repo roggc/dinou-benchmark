@@ -51,7 +51,8 @@ async function getSynStaticSuspHostState() {
   cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
   cacheTag("syn-shell-tag", "page:/rigorous/ppr-cache-slot", "subtree:/rigorous/ppr-cache-slot");
   await sleep(5);
-  return getRigorousState();
+  const _s = getRigorousState();
+  return { synStaticSuspSeq: _s.synStaticSuspSeq };
 }
 
 async function SynStaticSuspenseBoundary() {
@@ -202,7 +203,8 @@ async function getSynShellState() {
   "use cache";
   cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
   cacheTag("syn-shell-tag", "page:/rigorous/ppr-cache-slot", "subtree:/rigorous/ppr-cache-slot");
-  return getRigorousState();
+  const _s = getRigorousState();
+  return { synShellLabel: _s.synShellLabel, synShellSeq: _s.synShellSeq };
 }
 
 export default async function PprCacheSlotSynergyPage() {

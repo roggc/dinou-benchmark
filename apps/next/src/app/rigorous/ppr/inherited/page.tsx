@@ -19,7 +19,8 @@ async function getPprInheritedShellState() {
   "use cache";
   cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
   cacheTag("page:/rigorous/ppr/inherited", "subtree:/rigorous/ppr/inherited");
-  return getRigorousState();
+  const _s = getRigorousState();
+  return { pprInheritedShellSeq: _s.pprInheritedShellSeq };
 }
 
 export default async function PprInheritedPage() {

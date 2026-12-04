@@ -5,16 +5,13 @@ import { getRigorousState } from "@/shared/lib/rigorous-state";
 import { RigorousClientProbe, RigorousSlotWidget } from "@/shared/components/rigorous-ui";
 import { RigorousControls } from "../rigorous-controls";
 import { rigorousSlotServerPing } from "../rigorous-actions";
-import {
-  getHscsL1InnerSlotState,
-  getHscsL1LayoutState,
-  getHscsL1OuterSlotState,
-  getHscsL1SharedSlotState,
-  getHscsL1SlotState,
-} from "../next-cached-segments";
+import { getHscsL1LayoutState, getHscsL1OuterSlotState } from "../next-cached-segments";
 
 async function HscsL1SlotContent() {
-  const s = await getHscsL1SlotState();
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("hscs-tag-l1-slot", "slot:hscs-l1-slot", "slot:*");
+  const s = getRigorousState();
   return (
     <div id="hscs-l1-slot-box">
       <span>
@@ -31,7 +28,10 @@ async function HscsL1SlotContent() {
 }
 
 async function HscsL1SharedSlotContent() {
-  const s = await getHscsL1SharedSlotState();
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("hscs-tag-shared", "slot:hscs-l1-shared-slot", "slot:*");
+  const s = getRigorousState();
   return (
     <span id="hscs-l1-shared-box">
       L1 Shared Seq: <strong id="hscs-l1-shared-seq">{s.hscsL1SharedSeq}</strong>
@@ -40,7 +40,10 @@ async function HscsL1SharedSlotContent() {
 }
 
 async function HscsL1InnerSlotContent() {
-  const s = await getHscsL1InnerSlotState();
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("hscs-tag-l1-inner", "slot:hscs-l1-inner-slot", "slot:*");
+  const s = getRigorousState();
   return (
     <span id="hscs-l1-inner-box" style={{ marginLeft: 8 }}>
       L1 Inner Seq: <strong id="hscs-l1-inner-seq">{s.hscsL1InnerSeq}</strong>

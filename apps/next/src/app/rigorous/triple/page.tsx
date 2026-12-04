@@ -5,16 +5,13 @@ import { getRigorousState } from "@/shared/lib/rigorous-state";
 import { RigorousClientProbe, RigorousSlotWidget } from "@/shared/components/rigorous-ui";
 import { rigorousSlotServerPing } from "../rigorous-actions";
 import { sleep } from "@/shared/lib/data";
-import {
-  getTsHoleNestedInnerState,
-  getTsHoleNestedOuterState,
-  getTsPprAHoleSlotState,
-  getTsPprAShellSlotState,
-  getTsPprAShellState,
-} from "../next-cached-segments";
+import { getTsPprAShellState } from "../next-cached-segments";
 
 async function TsPprAShellSlotContent() {
-  const s = await getTsPprAShellSlotState();
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("ts-tag-ppr-a-shell-slot", "slot:ts-ppr-a-shell-slot", "slot:*");
+  const s = getRigorousState();
   return (
     <div id="ts-ppr-a-shell-slot-box" style={{ border: "1px solid #c62828", padding: 6 }}>
       <div>
@@ -45,7 +42,10 @@ async function TsPprATtlShellSlotContent() {
 }
 
 async function TsPprAHoleSlotContent() {
-  const s = await getTsPprAHoleSlotState();
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("ts-tag-ppr-a-hole-slot", "slot:ts-ppr-a-hole-slot", "slot:*");
+  const s = getRigorousState();
   return (
     <div id="ts-ppr-a-hole-slot-box" style={{ border: "1px solid #0277bd", padding: 6 }}>
       <div>
@@ -63,7 +63,10 @@ async function TsPprAHoleSlotContent() {
 }
 
 async function TsHoleNestedInnerContent() {
-  const s = await getTsHoleNestedInnerState();
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("ts-tag-hole-nested-inner", "slot:ts-hole-nested-inner", "slot:*");
+  const s = getRigorousState();
   return (
     <div id="ts-hole-nested-inner-box" style={{ border: "1px dotted #4a148c", padding: 4, marginTop: 4 }}>
       Hole Nested Inner Seq:{" "}
@@ -74,7 +77,10 @@ async function TsHoleNestedInnerContent() {
 }
 
 async function TsHoleNestedOuterContent({ children }: { children: ReactNode }) {
-  const s = await getTsHoleNestedOuterState();
+  "use cache";
+  cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
+  cacheTag("ts-tag-hole-nested-outer", "slot:ts-hole-nested-outer", "slot:*");
+  const s = getRigorousState();
   return (
     <div id="ts-hole-nested-outer-box" style={{ border: "1px dashed #4a148c", padding: 6 }}>
       <div>

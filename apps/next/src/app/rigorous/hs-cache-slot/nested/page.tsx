@@ -23,7 +23,8 @@ async function getHscsNestedPageHostState() {
     "page:/rigorous/hs-cache-slot/nested",
     "subtree:/rigorous/hs-cache-slot/nested"
   );
-  return getRigorousState();
+  const _s = getRigorousState();
+  return { hscsNestedPageHostSeq: _s.hscsNestedPageHostSeq };
 }
 
 export default async function HsCacheSlotNestedPage() {

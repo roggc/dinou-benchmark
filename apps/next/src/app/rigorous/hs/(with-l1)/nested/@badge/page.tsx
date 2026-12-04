@@ -5,7 +5,8 @@ async function getHsBadgeSlotState() {
   "use cache";
   cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
   cacheTag("hs-l2-layout-tag", "layout:/rigorous/hs/nested", "subtree:/rigorous/hs/nested");
-  return getRigorousState();
+  const _s = getRigorousState();
+  return { hsBadgeSlotSeq: _s.hsBadgeSlotSeq };
 }
 
 export default async function HsBadgeSlotPage() {

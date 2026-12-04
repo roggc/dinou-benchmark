@@ -14,7 +14,8 @@ async function getHsDeptLayoutState(deptId: string) {
   "use cache";
   cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
   cacheTag(`layout:/rigorous/hs/dept/${deptId}`, "subtree:/rigorous/hs");
-  return getRigorousState();
+  const _s = getRigorousState();
+  return { hsDeptSeq: _s.hsDeptSeq };
 }
 
 export default async function HsDeptLayout({

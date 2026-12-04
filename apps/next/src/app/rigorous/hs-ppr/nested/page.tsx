@@ -23,7 +23,8 @@ async function getHsPprNestedPageShellState() {
     "page:/rigorous/hs-ppr/nested",
     "subtree:/rigorous/hs-ppr/nested"
   );
-  return getRigorousState();
+  const _s = getRigorousState();
+  return { hspprNestedPageShellSeq: _s.hspprNestedPageShellSeq };
 }
 
 export default async function HsPprNestedPage() {

@@ -5,7 +5,8 @@ async function getPprOptOutState() {
   "use cache";
   cacheLife({ stale: 300, revalidate: 3600, expire: 3600 });
   cacheTag("page:/rigorous/ppr/inherited/opt-out", "subtree:/rigorous/ppr/inherited/opt-out");
-  return getRigorousState();
+  const _s = getRigorousState();
+  return { pprOptOutSeq: _s.pprOptOutSeq };
 }
 
 export default async function PprOptOutPage() {
