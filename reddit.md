@@ -6,7 +6,7 @@ I ran a comprehensive benchmark comparing **Dinou `10.0.11`** (official npm pack
 
 The benchmark has **two separate components**:
 
-1. **Functional & behavioral verification (`scripts/verify.mjs`)** — hardware-independent (`100` `1:1 Parity` checks run `5` times per framework = `500` executions each); produces the same pass/fail results on any machine.
+1. **Functional & behavioral verification (`scripts/verify.mjs`)** — asserts functional invariants rather than throughput/latency (`100` `1:1 Parity` checks run `5` times per framework = `500` executions each). Deterministic checks are hardware-independent across machines, though the exact hit rate of timing-sensitive concurrency races (the 2 flaky checks below) can vary slightly with CPU/I/O scheduling.
 2. **Performance & footprint suite (`dev-start`, `hmr`, `build`, `bundle`, `load`, `memory`)** — executed on a dedicated **DigitalOcean CPU-Optimized droplet** (**4 Dedicated Intel Xeon vCPUs / 8 GB RAM**, Ubuntu 24.04 LTS, `n = 5` passes per metric, `200` concurrent connections, `30s` per round, `5s` warmup, `60s` timeout).
 
 ---
