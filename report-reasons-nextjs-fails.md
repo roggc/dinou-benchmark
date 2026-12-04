@@ -673,29 +673,30 @@ Every check in `#1–#100` runs identical routes, identical React 19 components,
 
 ## Consolidated Catalog of Unique Root Causes (`RC-01` – `RC-14`)
 
-Across the standard **100-check `1:1 Parity` suite (`#1–#100`, `5` runs = `500` executions/framework)**, Next.js `16.5.0` fails to achieve `5/5` on **`34` checks** (`32` deterministic `0/5` + `2` timing-sensitive `RC-14` races: `#66` `3/5` and `#78` `4/5`; `337 / 500` executions passed = `67.4%`), and every single failure traces back to **`14` distinct, singular architectural, concurrency, or protocol causes (`RC-01` – `RC-14`)**.
+Across the standard **100-check `1:1 Parity` suite (`#1–#100`, `5` runs = `500` executions/framework)**, Next.js `16.5.0` fails to achieve `5/5` on **`34` checks** (`32` deterministic `0/5` + `2` timing-sensitive `RC-14` races: `#66` `3/5` and `#78` `4/5`; `337 / 500` executions passed = `67.4%`), and every single failure traces back to **`14` distinct, singular causes (`RC-01` – `RC-14`)**:
 
-**Group A (client refresh granularity, slot lifecycle, and `16.5.0` route-cache concurrency — `RC-01`, `RC-02`, `RC-03`, `RC-14`)** alone accounts for **`21` of the `34` non-passing checks (`61.8%`)**, with `RC-01` (route-wide `router.refresh()` only) affecting `12` checks (`11` first-abort + `1` masked behind `RC-14` on `#60`) and the new `16.5.0` regression `RC-14` triggering first-abort cache poisoning on `5` checks (`#42` `0/5`, `#60` `0/5`, `#66` `3/5`, `#78` `4/5`, `#86` `0/5`).
+- **`4` Genuine Next.js Bugs, Regressions & Standalone HTTP/Security Defects (`10` primary checks: `8` det. + `2` flaky):** `RC-14` (`5` checks, new `16.5.0` regression), `RC-10` (`3` checks), `RC-07` (`1` check), and `RC-09` (`1` check, standalone CSRF header gap).
+- **`10` Documented Next.js Limitations / Dinou Competitive Advantages (`24` primary checks):** `RC-01` (`11`), `RC-02` (`3`), `RC-03` (`2`), `RC-04` (`2`), `RC-05` (`2`), `RC-06` (`1`), `RC-08` (`0` prim. / `2` und./sec.), `RC-11` (`1`, Pass B SSR `process.env` isolation), `RC-12` (`1`), and `RC-13` (`1`, strict per-request CSP `nonce` over cached SSG/ISR/PPR shells).
 
 ### Quick-Reference Rollup Table
 
-| Root Cause ID | Unique Singular Root Cause | Primary (First-Abort) Failures | All Affected Checks (Primary + Underlying / Secondary) |
-|---|---|---|---|
-| **`RC-01`** | Route-wide `router.refresh()` only (no page-only or isolated slot refresh endpoint) | **11** | **Primary (11):** `#24`, `#27`, `#33`, `#41`, `#44`, `#45`, `#56`, `#59`, `#63`, `#68`, `#69` · **Underlying (1):** `#60` *(masked behind `RC-14` in `16.5.0`)* |
-| **`RC-02`** | No client-side slot registry, `slotOverrideCache`, or per-slot LWW concurrency guard | **3** | **Primary (3):** `#29`, `#31`, `#64` |
-| **`RC-03`** | No atomic last-known-good cache rollback when a slot throws during revalidation | **2** | **Primary (2):** `#53`, `#76` |
-| **`RC-04`** | Coarse `revalidatePath()` (purges ancestor layouts & collides on 0-seg `[[...slug]]`) + no relative paths | **2** | **Primary (2):** `#75`, `#80` · **Secondary (1):** `#84` |
-| **`RC-05`** | Rigid `"use cache"` boundaries (no mid-ISR dynamic bailout & short-TTL `<Suspense>` `200 OK` status lock) | **2** | **Primary (2):** `#79`, `#81` |
-| **`RC-06`** | No Server Component response mutation API (`res.cookie()`, `res.setHeader()`, `res.status(410)`) | **1** | **Primary (1):** `#65` · **Secondary (2):** `#81`, `#85` |
-| **`RC-07`** | Runtime `params` remain percent-encoded (`caf%C3%A9`), causing content & cache-tag drift | **1** | **Primary (1):** `#84` |
-| **`RC-08`** | Nested `not-found.tsx` ignored on unmatched URLs + Client-only `error.tsx` (no server slots / duplicate `<title>`) | **0** | **Underlying / Secondary (2):** `#86` *(masked behind `RC-14` in `16.5.0`)*, `#95` |
-| **`RC-09`** | Standalone Server Action CSRF bypasses (`X-Forwarded-Host` spoof, missing-`Origin` `Sec-Fetch-Site`) & Open Redirects (`//`, `/\`) | **1** | **Primary (1):** `#87` |
-| **`RC-10`** | HTTP protocol & action-error status defects (`Vary` clobber; `handleAction()` `500` catch-all on malformed JSON/Flight/multipart & `>1 MB` bodies; `500` on `Range: 416` & `OPTIONS` static file) | **3** | **Primary (3):** `#85`, `#95`, `#99` · **Secondary (1):** `#87` |
-| **`RC-11`** | Defense-in-depth gap: Client Component Pass B SSR evaluates against live Node `process.env` (`.next/static` stays clean, but accidental non-`NEXT_PUBLIC_*` reads in `"use client"` leak into SSR HTML + React `#418`) | **1** | **Primary (1):** `#90` |
-| **`RC-12`** | Missing deferred `#hash` scroll observer for async `<Suspense>` + hard MPA reload on mid-SPA `503` | **1** | **Primary (1):** `#91` |
-| **`RC-13`** | No response-delivery CSP `nonce` stamper for prerendered Static (`○`) & PPR (`◐`) shells (strict CSP breaks hydration) | **1** | **Primary (1):** `#100` |
-| **`RC-14`** | *(NEW `16.5.0` regression)* Stale-write-wins route-cache poisoning in `ResponseCache.revalidateBatcher` + post-render `FileSystemCache.set()` `lastModified` | **5** | **Primary (5):** `#42` *(det. `0/5`)*, `#60` *(det. `0/5`)*, `#66` *(flaky `3/5`)*, `#78` *(flaky `4/5`)*, `#86` *(det. `0/5`)* |
-| **Total** | **`14` unique `1:1 Parity` root causes** | **34** | **100% of all `34` failing/flaky checks (`32` det. + `2` flaky) in `#1–#100` covered** |
+| Root Cause ID | Classification | Unique Singular Root Cause | Primary (First-Abort) Failures | All Affected Checks (Primary + Underlying / Secondary) |
+|---|---|---|---:|---|
+| **`RC-01`** | Dinou Advantage *(documented Next.js design)* | Route-wide `router.refresh()` only (no page-only or isolated slot refresh endpoint) | **11** | **Primary (11):** `#24`, `#27`, `#33`, `#41`, `#44`, `#45`, `#56`, `#59`, `#63`, `#68`, `#69` · **Underlying (1):** `#60` *(masked behind `RC-14` in `16.5.0`)* |
+| **`RC-02`** | Dinou Advantage *(documented Next.js design)* | No client-side slot registry, `slotOverrideCache`, or per-slot LWW concurrency guard | **3** | **Primary (3):** `#29`, `#31`, `#64` |
+| **`RC-03`** | Dinou Advantage *(documented Next.js design)* | No atomic last-known-good cache rollback when a slot throws during revalidation | **2** | **Primary (2):** `#53`, `#76` |
+| **`RC-04`** | Dinou Advantage *(documented Next.js design)* | Coarse `revalidatePath()` (purges ancestor layouts & collides on 0-seg `[[...slug]]`) + no relative paths | **2** | **Primary (2):** `#75`, `#80` · **Secondary (1):** `#84` |
+| **`RC-05`** | Dinou Advantage *(documented Next.js limitation)* | Rigid `"use cache"` boundaries (no mid-ISR dynamic bailout & short-TTL `<Suspense>` `200 OK` status lock) | **2** | **Primary (2):** `#79`, `#81` |
+| **`RC-06`** | Dinou Advantage *(documented Next.js limitation)* | No Server Component response mutation API (`res.cookie()`, `res.setHeader()`, `res.status(410)`) | **1** | **Primary (1):** `#65` · **Secondary (2):** `#81`, `#85` |
+| **`RC-07`** | **Next.js Bug** | Runtime `params` remain percent-encoded (`caf%C3%A9`), mismatching `generateStaticParams()` & causing cache-tag drift | **1** | **Primary (1):** `#84` |
+| **`RC-08`** | Dinou Advantage *(documented Next.js limitation)* | Nested `not-found.tsx` ignored on unmatched URLs + Client-only `error.tsx` (no server slots / duplicate `<title>`) | **0** | **Underlying / Secondary (2):** `#86` *(masked behind `RC-14` in `16.5.0`)*, `#95` |
+| **`RC-09`** | **Next.js Standalone CSRF Gap** *(+ Dinou redirect hardening)* | Standalone `next start` blindly trusts `X-Forwarded-Host` without `trustProxy` & ignores `Sec-Fetch-Site: cross-site` without `Origin` *(+ Dinou default Open-Redirect `//`, `/\` sanitization)* | **1** | **Primary (1):** `#87` |
+| **`RC-10`** | **Next.js HTTP Protocol Bug** | `Vary` clobber; `handleAction()` `500` catch-all on malformed JSON/Flight/multipart & `>1 MB` bodies; `500` on `Range: 416` & `OPTIONS` static file | **3** | **Primary (3):** `#85`, `#95`, `#99` · **Secondary (1):** `#87` |
+| **`RC-11`** | Dinou Advantage *(documented Next.js SSR behavior)* | Defense-in-depth: `.next/static` stays clean, but Client Component Pass B SSR runs against live Node `process.env` if `"use client"` accidentally reads private keys (Dinou isolates Pass B to `DINOU_PUBLIC_*`) | **1** | **Primary (1):** `#90` |
+| **`RC-12`** | Dinou Advantage *(router UX / resilience)* | Missing deferred `#hash` scroll observer for async `<Suspense>` + documented hard MPA reload on mid-SPA `503` | **1** | **Primary (1):** `#91` |
+| **`RC-13`** | Dinou Advantage *(documented Next.js limitation)* | Next.js documents CSP `nonce` as incompatible with prerendered Static (`○`) & PPR (`◐`) shells; Dinou stamps per-request nonces at HTTP delivery time | **1** | **Primary (1):** `#100` |
+| **`RC-14`** | **Next.js `16.5.0` Regression Bug** | Stale-write-wins route-cache poisoning in `ResponseCache.revalidateBatcher` + post-render `FileSystemCache.set()` `lastModified` | **5** | **Primary (5):** `#42` *(det. `0/5`)*, `#60` *(det. `0/5`)*, `#66` *(flaky `3/5`)*, `#78` *(flaky `4/5`)*, `#86` *(det. `0/5`)* |
+| **Total** | **`4` Next.js Bug RCs (`10`) · `10` Dinou Advantage RCs (`24`)** | **`14` unique `1:1 Parity` root causes** | **34** | **100% of all `34` failing/flaky checks (`32` det. + `2` flaky) in `#1–#100` covered** |
 
 ---
 
@@ -799,8 +800,8 @@ Across the standard **100-check `1:1 Parity` suite (`#1–#100`, `5` runs = `500
 - **Affected Checks (`1` primary):** **`#90`**
 - **Dinou Design:** Dual-Engine Pass B (`ssr-engine`) compiles with `defineProcessEnvObject: true`, statically restricting Client Component SSR `process.env` to `DINOU_PUBLIC_*` keys only (`0` leaks, `0` `#418`).
 
-#### `RC-13` — No Response-Delivery CSP `nonce` Stamper for Prerendered Static (`○`) & PPR (`◐`) Shells
-- **Root Cause:** Next.js `16.5.0` only forwards `nonce` to React during live dynamic/resume rendering (`node_modules/next/dist/server/app-render/app-render.js`, lines `2267–2528`), leaving all prerendered Static (`○`) and PPR (`◐`) prelude `<script>` tags (`/_next/static/chunks/*.js` and initial `self.__next_f.push(...)` inline scripts) without a `nonce` attribute (`11/17` missing on PPR, `18/18` missing on Static). Under strict `script-src 'self' 'nonce-...' 'strict-dynamic'` (no `'unsafe-inline'`), Chromium blocks all static-shell scripts (`11` `script-src-elem` violations) and prevents client hydration completely.
+#### `RC-13` — No Response-Delivery CSP `nonce` Stamper for Prerendered Static (`○`) & PPR (`◐`) Shells *(Documented Next.js Limitation / Dinou Advantage)*
+- **Root Cause:** Next.js officially documents that strict per-request CSP nonces require dynamic rendering and are incompatible with SSG/ISR/PPR static shells. In `node_modules/next/dist/server/app-render/app-render.js` (lines `2267–2528`), Next.js `16.5.0` only forwards `nonce` to React during live dynamic/resume rendering, leaving all prerendered Static (`○`) and PPR (`◐`) prelude `<script>` tags (`/_next/static/chunks/*.js` and initial `self.__next_f.push(...)` inline scripts) without a `nonce` attribute (`11/17` missing on PPR, `18/18` missing on Static). Under strict `script-src 'self' 'nonce-...' 'strict-dynamic'` (no `'unsafe-inline'`), Chromium blocks all static-shell scripts (`11` `script-src-elem` violations) and prevents client hydration unless prerendering is abandoned.
 - **Affected Checks (`1` primary):** **`#100`**
 - **Dinou Design:** Keeps cached SSG/ISR/PPR shells 100% nonce-free in storage and stamps each request's fresh cryptographic nonce onto `100%` of `<script>` opening tags at HTTP response delivery time via `dinou/core/csp-nonce.js` (`TransformStream` HTML state machine in `handleRequest()`), delivering strict CSP nonces simultaneously across SSG, ISR, cached PPR shells, and Dynamic SSR with `0` Chromium violations and `0` cache fragmentation.
 
