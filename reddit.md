@@ -6,8 +6,8 @@ Full disclosure up front: I'm the creator of **Dinou**. I ran a comprehensive be
 
 The benchmark has **two separate components**:
 
-1. **Functional & behavioral verification (`scripts/verify.mjs`)** — asserts functional invariants rather than throughput/latency (`100` `1:1 Parity` checks run `5` times per framework = `500` executions each). Deterministic checks are hardware-independent across machines, though the exact hit rate of timing-sensitive concurrency races (the 2 flaky checks below) can vary slightly with CPU/I/O scheduling.
-2. **Performance & footprint suite (`dev-start`, `hmr`, `build`, `bundle`, `load`, `memory`)** — executed on a dedicated **DigitalOcean CPU-Optimized droplet** (**4 Dedicated Intel Xeon vCPUs / 8 GB RAM**, Ubuntu 24.04 LTS, `n = 5` passes per metric, `200` concurrent connections, `30s` per round, `5s` warmup, `60s` timeout).
+1. **Performance & footprint suite (`dev-start`, `hmr`, `build`, `bundle`, `load`, `memory`)** — executed on a dedicated **DigitalOcean CPU-Optimized droplet** (**4 Dedicated Intel Xeon vCPUs / 8 GB RAM**, Ubuntu 24.04 LTS, `n = 5` passes per metric, `200` concurrent connections, `30s` per round, `5s` warmup, `60s` timeout).
+2. **Functional & behavioral verification (`scripts/verify.mjs`)** — asserts functional invariants rather than throughput/latency (`100` `1:1 Parity` checks run `5` times per framework = `500` executions each). Deterministic checks are hardware-independent across machines, though the exact hit rate of timing-sensitive concurrency races (the 2 flaky checks below) can vary slightly with CPU/I/O scheduling.
 
 ---
 
@@ -115,6 +115,14 @@ Notice the jump in Dinou between `p97.5` (`1.03 s`) and `p99` (`10.49 s`): for 9
 
 ---
 
+## Why `dev-start` and `hmr` Are Slower in Dinou on Large Apps
+
+On the droplet measurements, Next.js `16.5.0` clearly wins `dev-start` (`3.21 s` vs `6.15 s`) and `hmr` (`334 ms` vs `552 ms`). As the benchmark apps grew to `167` pages / `551` files, Dinou's dev startup scaled with project size because **Dinou performs eager compilation** of all routes up front, whereas **Next.js (Turbopack) uses lazy, on-demand compilation**.
+
+There is a direct tradeoff: in Dinou, all pages are already compiled and ready immediately in development once the dev server starts, whereas in Next.js the first visit to each uncompiled route incurs on-demand compilation time.
+
+---
+
 ## Functional Verification (`scripts/verify.mjs`)
 
 On the functional verification suite, Dinou passed 100% of checks in green across all runs, while Next.js did not:
@@ -134,14 +142,6 @@ In the [`dinou-benchmark`](https://github.com/roggc/dinou-benchmark) repository,
 - **Failure root-cause analysis for Next.js `16.5.0`** (explicitly separating **25** checks driven by **11** documented Next.js limitations & Dinou architectural / defense-in-depth advantages — such as client-addressable slot refreshes, standalone `trustProxy`/Fetch-Metadata/redirect hardening, Pass B SSR `process.env` isolation, and strict per-request CSP `nonce` over cached PPR shells — from **9** checks failing due to **3** unambiguous Next.js `16.5.0` bugs/regressions: `16.5.0`'s route-cache poisoning race `RC-14`, HTTP `500`s on malformed payloads/`>1 MB`/`OPTIONS`/`Range` + `Vary` clobbering `RC-10`, and percent-encoded runtime `params` `RC-07`): [`report-reasons-nextjs-fails.md`](https://github.com/roggc/dinou-benchmark/blob/master/report-reasons-nextjs-fails.md)
 - **Full structure of `scripts/verify.mjs`** (`#1–#100` `1:1 Parity` + 5 opt-in `Dinou-Core` checks): [`report-verify-structure.md`](https://github.com/roggc/dinou-benchmark/blob/master/report-verify-structure.md)
 - **Additional engineering reports** covering architectural tradeoffs ([`report-3d-architecture.md`](https://github.com/roggc/dinou-benchmark/blob/master/report-3d-architecture.md)), pipeline methodology ([`report-bench-structure.md`](https://github.com/roggc/dinou-benchmark/blob/master/report-bench-structure.md)), hardware sizing ([`report-infra.md`](https://github.com/roggc/dinou-benchmark/blob/master/report-infra.md)), and socket/timeout diagnostics.
-
----
-
-## Why `dev-start` and `hmr` Are Slower in Dinou on Large Apps
-
-On the droplet measurements, Next.js `16.5.0` clearly wins `dev-start` (`3.21 s` vs `6.15 s`) and `hmr` (`334 ms` vs `552 ms`). As the benchmark apps grew to `167` pages / `551` files, Dinou's dev startup scaled with project size because **Dinou performs eager compilation** of all routes up front, whereas **Next.js (Turbopack) uses lazy, on-demand compilation**.
-
-There is a direct tradeoff: in Dinou, all pages are already compiled and ready immediately in development once the dev server starts, whereas in Next.js the first visit to each uncompiled route incurs on-demand compilation time.
 
 ---
 
