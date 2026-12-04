@@ -1,6 +1,6 @@
 # dinou-benchmark
 
-Reproducible benchmark and E2E verification suite comparing **Dinou** (`dinou@10.0.11`, official npm package) and **Next.js** (`next@16.5.0`, `cacheComponents: true`, `reactCompiler: true`) — pinned versions managed centrally in [`bench.config.mjs`](./bench.config.mjs) — running **the exact same application** (identical local data, identical React 19 components, identical CSS, `167` pages / `96` layouts / `42` client JS chunks) across **12 production load routes** (`5` baseline + `7` vertices of the **3D Caching & Streaming Cube**) and **100 standard `1:1 Parity` E2E verification checks (`#1–#100`)** (plus `5` opt-in `Dinou-Core` infrastructure checks `#101–#105`).
+Reproducible benchmark and E2E verification suite comparing **Dinou** (`dinou@10.0.11`, official npm package) and **Next.js** (`next@16.5.0`, `cacheComponents: true`, `reactCompiler: true`) — pinned versions managed centrally in [`bench.config.mjs`](./bench.config.mjs) — running **the exact same application** (identical local data, identical React 19 components, identical CSS, `167` pages / `96` layouts) across **12 production load routes** (`5` baseline + `7` vertices of the **3D Caching & Streaming Cube**) and **100 standard `1:1 Parity` E2E verification checks (`#1–#100`)** (plus `5` opt-in `Dinou-Core` infrastructure checks `#101–#105`).
 
 ---
 

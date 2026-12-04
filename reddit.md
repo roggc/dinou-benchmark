@@ -2,7 +2,7 @@
 
 Hi everyone!
 
-I ran a comprehensive benchmark comparing **Dinou `10.0.11`** (official npm package) and **Next.js `16.5.0`** (`cacheComponents: true`, `reactCompiler: true`) on **React `19.3.1`** and **Node.js `24.23.0` LTS**, running the exact same application (identical components, local JSON data, CSS, `167` pages, `96` layouts, and `42` client JS chunks).
+Full disclosure up front: I'm the creator of **Dinou**. I ran a comprehensive benchmark comparing **Dinou `10.0.11`** (official npm package) and **Next.js `16.5.0`** (`cacheComponents: true`, `reactCompiler: true`) on **React `19.3.1`** and **Node.js `24.23.0` LTS**, running the exact same application (identical components, local JSON data, CSS, `167` pages, and `96` layouts).
 
 The benchmark has **two separate components**:
 
@@ -97,7 +97,21 @@ If you want to interpret the `load` numbers quickly:
 | `/rigorous/hs-ppr` | `274.7` · `8.64 s` | `152.7` · `13.98 s` | `1.80×` req/s · `1.6×` better `p99` |
 | `/rigorous/triple` | `221.4` · `5.85 s` | `115.2` · `17.53 s` | `1.92×` req/s · `3.0×` better `p99` |
 
-*(Alongside production load: Dinou `10.0.11` also builds `1.66×` faster at `15.68 s` vs `26.00 s`, produces a `4.9×` smaller build output at `35.3 MB` vs `173.6 MB`, ships `~2×` less client JS at `120.9 KiB` vs `238.2 KiB` gzip across identical 42 chunks, and uses `~20%` less RAM at `180.6 MB` idle / `549.7 MB` peak vs `224.5 MB` / `685.7 MB`.)*
+*(Alongside production load: Dinou `10.0.11` also builds `1.66×` faster at `15.68 s` vs `26.00 s`, produces a `4.9×` smaller build output at `35.3 MB` vs `173.6 MB`, ships `~2×` less client JS at `120.9 KiB` vs `238.2 KiB` gzip — `42` emitted client JS files each — and uses `~20%` less RAM at `180.6 MB` idle / `549.7 MB` peak vs `224.5 MB` / `685.7 MB`.)*
+
+### Closer Look at `/rigorous/ppr` (The One Route Where Next.js Edges Out `p99`)
+
+On `/rigorous/ppr`, Next.js's `p99` is `4.9%` lower (`9.98 s` vs `10.49 s`), so it's worth looking at the full percentile breakdown from `load.json`:
+
+| Metric on `/rigorous/ppr` | Dinou `10.0.11` | Next.js `16.5.0` | Difference |
+| --- | :---: | :---: | --- |
+| **`req/s` (median)** | **`241.4`** (`36,091` reqs) | `186.4` (`27,871` reqs) | Dinou **`1.30×`** |
+| **TTFB (`p50` / `p95`)** | **`2.59` / `3.97 ms`** | `2.87` / `6.12 ms` | Dinou lower |
+| **`p50` (median)** | **`668 ms`** | `994 ms` | Dinou **`1.49×` lower** |
+| **`p97.5`** | **`1,032 ms` (`1.03 s`)** | `2,168 ms` (`2.17 s`) | Dinou **`2.10×` lower** |
+| **`p99`** | `10,486 ms` (`10.49 s`) | **`9,975 ms` (`9.98 s`)** | Next.js **`4.9%` lower** |
+
+Notice the jump in Dinou between `p97.5` (`1.03 s`) and `p99` (`10.49 s`): for 97.5% of requests in steady state, Dinou is more than **2× faster** (`1.03 s` vs `2.17 s`), while the `10.49 s` `p99` most likely comes from the remaining ~1–2% of sockets queued in the Linux kernel `accept()` backlog during the initial `t = 0` 200-connection burst.
 
 ---
 
@@ -111,6 +125,8 @@ On the functional verification suite, Dinou passed 100% of checks in green acros
 | Next.js `16.5.0` | `16.5.0` | **66/100** | 2 | 32 | `337/500` (`67.4%`) | ⚠️ |
 
 As shown above, `verify.mjs` consists of **100 `1:1 Parity` checks** executed **5 times per framework** (`500` total executions each) specifically to surface flaky results (checks that pass sometimes and fail other times due to hidden race conditions — for example, `#66` failed `2/5` times and `#78` failed `1/5` times in Next.js `16.5.0`).
+
+To put Next.js's **34 non-passing checks** (`32` deterministic + `2` flaky) into perspective: **9 checks (`26.5%`)** come from **3** Next.js `16.5.0` bugs/regressions, while **25 checks (`73.5%`)** come from **11** documented Next.js limitations or Dinou architectural / defense-in-depth advantages. Within those totals, **12 of the 34** failures (**`35.3%`** — or **`38.2%`**, `13/34`, counting `#60`'s underlying failure currently masked by `RC-14`) are directly attributable to Next.js lacking an isolated `refreshSlot()` primitive and client slot runtime, while the remaining **`61.8%–64.7%`** are driven by other causes. Looking solely at the **25** architectural-difference checks, the split is almost 50/50: **`48.0%`** (`12/25`) directly from `refreshSlot` vs. **`52.0%`** (`13/25`) from other capabilities (page-only `router.refresh()`, `revalidatePath()` scoping, atomic cache rollback, `"use cache"` bailout/TTL handling, `res.cookie()`, standalone security defaults, SSR `process.env` isolation, `#hash`/`503` router UX, and strict CSP `nonce` on cached static/PPR shells).
 
 In the [`dinou-benchmark`](https://github.com/roggc/dinou-benchmark) repository, you can inspect everything in detail:
 
@@ -126,6 +142,14 @@ In the [`dinou-benchmark`](https://github.com/roggc/dinou-benchmark) repository,
 On the droplet measurements, Next.js `16.5.0` clearly wins `dev-start` (`3.21 s` vs `6.15 s`) and `hmr` (`334 ms` vs `552 ms`). As the benchmark apps grew to `167` pages / `551` files, Dinou's dev startup scaled with project size because **Dinou performs eager compilation** of all routes up front, whereas **Next.js (Turbopack) uses lazy, on-demand compilation**.
 
 There is a direct tradeoff: in Dinou, all pages are already compiled and ready immediately in development once the dev server starts, whereas in Next.js the first visit to each uncompiled route incurs on-demand compilation time.
+
+---
+
+## Methodology Limitations
+
+- **Single Node.js process:** Both frameworks run as a single production process (`dinou start` / `next start`) with no clustering or reverse proxy in front, to measure pure per-process runtime overhead.
+- **Colocated `autocannon` over loopback (`127.0.0.1`):** The load generator runs on the same 4-vCPU dedicated droplet as the server. While both frameworks are tested under the same setup and ~1.5–2 vCPUs remain free for loopback networking, `libuv`, and V8 GC, shared CPU/cache/memory interference is non-zero and not guaranteed to affect both frameworks identically (higher throughput increases `autocannon` overhead, while heavier memory/GC footprint increases shared-cache contention).
+- **Synthetic delays & local JSON:** Artificial `sleep()` delays and local JSON files are used instead of external databases/APIs to eliminate network jitter and isolate framework performance.
 
 ---
 
