@@ -2,7 +2,7 @@
 
 Hi everyone!
 
-Full disclosure up front: I'm the creator of **Dinou**. I ran a comprehensive benchmark comparing **Dinou `10.0.11`** (official npm package) and **Next.js `16.5.0`** (`cacheComponents: true`, `reactCompiler: true`) on **React `19.3.1`** and **Node.js `24.23.0` LTS**, running the exact same application (identical components, local JSON data, CSS, `167` pages, and `96` layouts).
+Full disclosure up front: I'm the creator of **Dinou**, a full-stack React 19 framework ([dinou.dev](https://dinou.dev) · [GitHub](https://github.com/roggc/dinou)). I ran a comprehensive benchmark comparing **Dinou `10.0.11`** (official npm package) and **Next.js `16.5.0`** (`cacheComponents: true`, `reactCompiler: true`) on **React `19.3.1`** and **Node.js `24.23.0` LTS**, running the exact same application (identical components, local JSON data, CSS, `167` pages, and `96` layouts).
 
 The benchmark has **two separate components**:
 
@@ -119,7 +119,7 @@ Notice the jump in Dinou between `p97.5` (`1.03 s`) and `p99` (`10.49 s`): for 9
 
 On the droplet measurements, Next.js `16.5.0` clearly wins `dev-start` (`3.21 s` vs `6.15 s`) and `hmr` (`334 ms` vs `552 ms`). As the benchmark apps grew to `167` pages / `551` files, Dinou's dev startup scaled with project size because **Dinou performs eager compilation** of all routes up front, whereas **Next.js (Turbopack) uses lazy, on-demand compilation**.
 
-There is a direct tradeoff: in Dinou, all pages are already compiled and ready immediately in development once the dev server starts, whereas in Next.js the first visit to each uncompiled route incurs on-demand compilation time.
+You can see that Dinou's slower `dev-start` is an eager-vs-lazy tradeoff rather than a slower whole-app compiler in the `build` numbers: when both frameworks have to compile all `167` pages up front for production, **Dinou is `1.66×` faster** (`15.68 s` vs `26.00 s` median). In development, the tradeoff is direct: in Dinou, all pages are already compiled and ready immediately once the dev server starts, whereas in Next.js the first visit to each uncompiled route incurs on-demand compilation time.
 
 ---
 
