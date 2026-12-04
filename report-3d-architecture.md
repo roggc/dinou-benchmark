@@ -85,7 +85,7 @@ In Next.js 16, `"use cache"` + `cacheTag` / `cacheLife` + PPR operate primarily 
 
 Across the standard **`100`-check `1:1 Parity` suite (`5` runs = `500` executions/framework)**, Dinou `10.0.11` passes **`100 / 100` (`500 / 500`, `100.0%`, `0` flaky)** while Next.js `16.5.0` passes **`66 / 100` (`5/5`)**, flakes on **`2 / 100`** (`#66` `3/5`, `#78` `4/5`), and fails **`32 / 100` (`0/5`)** (`337 / 500`, `67.4%`).
 
-For an honest engineering comparison, it is essential **not to label documented Next.js design boundaries or stronger Dinou defense-in-depth defaults as "bugs"**. Applying a strict triage test (*"would Next.js triage this as an objective bug/regression, or as documented by-design behavior / deployment assumption?"*) across [`report-reasons-nextjs-fails.md`](./report-reasons-nextjs-fails.md) cleanly splits the `34` non-passing checks (`14` root causes) into **25 Dinou competitive & defense-in-depth advantages / documented Next.js limitations** and **9 genuine Next.js bugs/regressions**:
+For an honest engineering comparison, it is essential **not to label documented Next.js design boundaries or stronger Dinou defense-in-depth defaults as "bugs"**. Applying a strict triage test (*"would Next.js triage this as an objective bug/regression, or as documented by-design behavior / deployment assumption?"*) across [`report-reasons-nextjs-fails.md`](./report-reasons-nextjs-fails.md) cleanly splits the `34` non-passing checks (`14` root causes) into **`25` checks driven by `11` documented Next.js limitations / Dinou advantages** and **`9` checks failing due to `3` genuine Next.js bugs/regressions**:
 
 ### 3.1 Category A — Documented Next.js Limitations & Dinou Architectural / Defense-in-Depth Advantages (`11` Root Causes · `25` Primary Checks)
 
@@ -146,7 +146,7 @@ Recorded on the dedicated 4-vCPU Intel Xeon droplet (**Node.js `v24.23.0` LTS**,
 | Dimension | Dinou `10.0.11` | Next.js `16.5.0` |
 | :--- | :--- | :--- |
 | **Caching & Invalidation Model** | Client-addressable 3D boundaries (`revalidateLayout`/`Page`, `refreshSlot`, page-only `router.refresh`, `slotOverrideCache`, LWW, rollback) | Server-side transparent `"use cache"` + route-wide `router.refresh()` and `revalidatePath()` |
-| **`1:1 Parity` Verification (`100` checks × `5`)** | **`100 / 100` PASS** (`500 / 500`, `0` flaky) | **`66 / 100` PASS** · `2` flaky · `32` FAIL (`337 / 500`: `25` documented limitations / Dinou advantages, `9` genuine Next.js bugs/regressions) |
+| **`1:1 Parity` Verification (`100` checks × `5`)** | **`100 / 100` PASS** (`500 / 500`, `0` flaky) | **`66 / 100` PASS** · `2` flaky · `32` FAIL (`337 / 500`: `25` checks from `11` documented limitations / Dinou advantages, `9` checks from `3` genuine Next.js bugs/regressions) |
 | **Production Load (`12` routes, `200` conn)** | **Leads `12 / 12` routes** (`1.13×` to `2.08×` req/s, `0` errors) | Lower throughput & higher tail latency on dynamic/3D routes (`0` errors) |
 | **Build Time & Disk Output (`167` pages)** | **`15.68 s`** · **`35.3 MB`** | `26.00 s` · `173.6 MB` |
 | **Client JS (`42` vs `42` browser files)** | **`120.9 KiB` gzip** (`105.6 KiB` brotli) | `238.2 KiB` gzip (`205.6 KiB` brotli) |
