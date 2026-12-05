@@ -74,7 +74,7 @@ If you want to interpret the `load` numbers quickly:
 - **`req/s` (Throughput — higher is better):** Median requests per second across **5 independent `30s` `autocannon` rounds** at **200 concurrent HTTP/1.1 Keep-Alive connections** (after a `5s` full-load warmup). Both frameworks run as a single Node.js production process (`dinou start` / `next start`).
 - **`ttfb` (Unloaded Time to First Byte — lower is better):** Median time until the first HTML chunk arrives across **30 sequential requests (`c = 1`)** taken right after warmup. It measures baseline server processing / shell flush speed without concurrent queueing. *(Note: Node.js `fetch()` sends `Accept-Encoding: gzip, deflate, br`, so Next.js applies on-the-fly `gzip` by default during `ttfb` sampling — e.g., `74.1 KB → 6.6 KB` on `/` — whereas Dinou serves uncompressed HTML, delegating compression to a reverse proxy/CDN. By contrast, `autocannon` sends no `Accept-Encoding`, so all `req/s`, `p50`, `p97.5`, and `p99` metrics are uncompressed on both frameworks.)*
 - **`p50` (Median Latency Under Load — lower is better):** The full-response latency experienced by the typical (50th-percentile) request while the server is sustaining 200 concurrent connections. Note that `/dashboard` and `/ppr` include intentional `200 ms` `sleep()` delays and the `/rigorous/*` PPR routes include `5–30 ms` `sleep()` delays to simulate async DB/API waits.
-- **`p97.5` (97.5th-Percentile Steady-State Tail Latency — lower is better):** The highest latency percentile `autocannon` exposes below `p99` (`autocannon` does not report exact `p95`; `load.json` records `p50`, `p97.5`, and `p99`). Because the initial `t = 0` 200-connection burst mainly affects the top ~1–2% of requests (`p99`), `p97.5` is the clearest indicator of sustained tail latency in steady state.
+- **`p97.5` (97.5th-Percentile Latency Under Load — lower is better):** The highest latency percentile `autocannon` exposes below `p99` (`autocannon` does not report exact `p95`; `load.json` records `p50`, `p97.5`, and `p99`). Showing `p97.5` alongside `p99` makes it easier to distinguish sustained load behavior from sharp top-1% tail spikes.
 - **`p99` (99th-Percentile Tail Latency Under Load — lower is better):** Worst-case latency for 99% of requests under 200-connection saturation, capturing both Event Loop queueing and initial burst tails.
 - **`0 errors (100% OK)`:** Zero non-2xx responses, socket errors, or timeouts across all 5 rounds (`timeout = 60s = 2 × duration`, avoiding `autocannon`'s teardown-window timeout race).
 - **The 12 routes:** 5 baseline rendering modes (`/`, `/items/42`, `/dashboard`, `/ppr`, `/messages`) + the 7 non-empty combinations of the **3D Caching & Streaming Cube**: Horizontal Layout/Page Segmentation (`hs`), Vertical Subtree Caching (`cache-slot` / `"use cache"`), Temporal Streaming (`ppr`), their 3 pairwise combinations, and all 3 combined (`/rigorous/triple`).
@@ -83,38 +83,36 @@ If you want to interpret the `load` numbers quickly:
 
 ## Load Test Comparison Table
 
-| Route | Dinou `10.0.11` (`req/s` · `p97.5` · `p99`) | Next.js `16.5.0` (`req/s` · `p97.5` · `p99`) | Dinou Advantage (unless noted) |
+| Route | Dinou `10.0.11` (`req/s` · `p97.5` · `p99`) | Next.js `16.5.0` (`req/s` · `p97.5` · `p99`) | Throughput Ratio |
 | --- | :---: | :---: | :---: |
-| `/` (SSG · 50 cards) | `1,418.6` · `161 ms` · `165 ms` | `681.0` · `325 ms` · `373 ms` | `2.08×` req/s · `2.0×` lower `p97.5` · `2.3×` lower `p99` |
-| `/items/42` (ISR) | `1,633.2` · `140 ms` · `146 ms` | `1,263.6` · `183 ms` · `199 ms` | `1.29×` req/s · `1.3×` lower `p97.5` · `1.4×` lower `p99` |
-| `/dashboard` (SSR) | `290.7` · `881 ms` · `2.01 s` | `258.0` · `838 ms` · `3.80 s` | `1.13×` req/s · `1.9×` lower `p99` *(Next.js `4.9%` lower `p97.5`)* |
-| `/ppr` (PPR) | `467.7` · `519 ms` · `550 ms` | `285.7` · `814 ms` · `2.00 s` | `1.64×` req/s · `1.6×` lower `p97.5` · `3.6×` lower `p99` |
-| `/messages` (SSR) | `389.0` · `569 ms` · `2.25 s` | `272.7` · `787 ms` · `3.31 s` | `1.43×` req/s · `1.4×` lower `p97.5` · `1.5×` lower `p99` |
-| `/rigorous/hs` (HS · static) | `1,713.9` · `140 ms` · `146 ms` | `1,288.8` · `203 ms` · `205 ms` | `1.33×` req/s · `1.45×` lower `p97.5` · `1.4×` lower `p99` |
-| `/rigorous/cache-slot` | `245.3` · `498 ms` · `5.21 s` | `150.4` · `5.61 s` · `17.72 s` | `1.63×` req/s · **`11.3×`** lower `p97.5` · `3.4×` lower `p99` |
-| `/rigorous/ppr` | `241.4` · `1.03 s` · `10.49 s` | `186.4` · `2.17 s` · `9.98 s` | `1.30×` req/s · **`2.1×`** lower `p97.5` *(Next.js `4.9%` lower `p99`)* |
-| `/rigorous/ppr-cache-slot` | `214.3` · `963 ms` · `6.22 s` | `149.9` · `4.53 s` · `12.33 s` | `1.43×` req/s · **`4.7×`** lower `p97.5` · `2.0×` lower `p99` |
-| `/rigorous/hs-cache-slot` | `212.7` · `530 ms` · `6.20 s` | `102.7` · `8.68 s` · `19.92 s` | `2.07×` req/s · **`16.4×`** lower `p97.5` · `3.2×` lower `p99` |
-| `/rigorous/hs-ppr` | `274.7` · `878 ms` · `8.64 s` | `152.7` · `4.87 s` · `13.98 s` | `1.80×` req/s · **`5.5×`** lower `p97.5` · `1.6×` lower `p99` |
-| `/rigorous/triple` | `221.4` · `970 ms` · `5.85 s` | `115.2` · `8.75 s` · `17.53 s` | `1.92×` req/s · **`9.0×`** lower `p97.5` · `3.0×` lower `p99` |
+| `/` (SSG · 50 cards) | `1,418.6` · `161 ms` · `165 ms` | `681.0` · `325 ms` · `373 ms` | Dinou `2.08×` |
+| `/items/42` (ISR) | `1,633.2` · `140 ms` · `146 ms` | `1,263.6` · `183 ms` · `199 ms` | Dinou `1.29×` |
+| `/dashboard` (SSR) | `290.7` · `881 ms` · `2.01 s` | `258.0` · `838 ms` · `3.80 s` | Dinou `1.13×` |
+| `/ppr` (PPR) | `467.7` · `519 ms` · `550 ms` | `285.7` · `814 ms` · `2.00 s` | Dinou `1.64×` |
+| `/messages` (SSR) | `389.0` · `569 ms` · `2.25 s` | `272.7` · `787 ms` · `3.31 s` | Dinou `1.43×` |
+| `/rigorous/hs` (HS · static) | `1,713.9` · `140 ms` · `146 ms` | `1,288.8` · `203 ms` · `205 ms` | Dinou `1.33×` |
+| `/rigorous/cache-slot` | `245.3` · `498 ms` · `5.21 s` | `150.4` · `5.61 s` · `17.72 s` | Dinou `1.63×` |
+| `/rigorous/ppr` | `241.4` · `1.03 s` · `10.49 s` | `186.4` · `2.17 s` · `9.98 s` | Dinou `1.30×` |
+| `/rigorous/ppr-cache-slot` | `214.3` · `963 ms` · `6.22 s` | `149.9` · `4.53 s` · `12.33 s` | Dinou `1.43×` |
+| `/rigorous/hs-cache-slot` | `212.7` · `530 ms` · `6.20 s` | `102.7` · `8.68 s` · `19.92 s` | Dinou `2.07×` |
+| `/rigorous/hs-ppr` | `274.7` · `878 ms` · `8.64 s` | `152.7` · `4.87 s` · `13.98 s` | Dinou `1.80×` |
+| `/rigorous/triple` | `221.4` · `970 ms` · `5.85 s` | `115.2` · `8.75 s` · `17.53 s` | Dinou `1.92×` |
 
-*(Alongside production load: Dinou `10.0.11` also builds `1.66×` faster at `15.68 s` vs `26.00 s`, produces a `4.9×` smaller build output at `35.3 MB` vs `173.6 MB`, ships `~2×` less client JS at `120.9 KiB` vs `238.2 KiB` gzip — `42` emitted client JS files each — and uses `~20%` less RAM at `180.6 MB` idle / `549.7 MB` peak vs `224.5 MB` / `685.7 MB`.)*
+*(Under closed-loop fixed concurrency, average latency scales roughly as `connections / throughput` via Little's Law, so the ratio column compares `req/s` only to avoid double-counting; raw `p97.5` and `p99` are kept side by side to show tail dispersion. Alongside production load: Dinou `10.0.11` also builds `1.66×` faster at `15.68 s` vs `26.00 s`, produces a `4.9×` smaller build output at `35.3 MB` vs `173.6 MB`, ships `~2×` less client JS at `120.9 KiB` vs `238.2 KiB` gzip — `42` emitted client JS files each — and uses `~20%` less RAM at `180.6 MB` idle / `549.7 MB` peak vs `224.5 MB` / `685.7 MB`.)*
 
-### Closer Look at `/rigorous/ppr` — and Why `p97.5` Matters Alongside `p99`
+### Tail Behavior & Closer Look at `/rigorous/ppr`
 
-`/rigorous/ppr` is the one route where Next.js edges out `p99` (`9.98 s` vs `10.49 s`, `4.9%` lower), and it is also the clearest illustration of why showing **`p97.5` alongside `p99`** is more revealing than looking at `p99` alone:
+On `/rigorous/ppr`, Next.js has a `4.9%` lower `p99` (`9.98 s` vs `10.49 s`), while Dinou has higher throughput and lower `p50` / `p97.5` (and on `/dashboard`, Next.js has a `4.9%` lower `p97.5` at `838` vs `881 ms` while Dinou leads `req/s`, `p50`, and `p99`):
 
-| Metric on `/rigorous/ppr` | Dinou `10.0.11` | Next.js `16.5.0` | Difference |
-| --- | :---: | :---: | --- |
-| **`req/s` (median)** | **`241.4`** (`36,091` reqs) | `186.4` (`27,871` reqs) | Dinou **`1.30×`** |
-| **TTFB (`p50` / `p95`)** | **`2.59` / `3.97 ms`** | `2.87` / `6.12 ms` | Dinou lower |
-| **`p50` (median)** | **`668 ms`** | `994 ms` | Dinou **`1.49×` lower** |
-| **`p97.5`** | **`1,032 ms` (`1.03 s`)** | `2,168 ms` (`2.17 s`) | Dinou **`2.10×` lower** |
-| **`p99`** | `10,486 ms` (`10.49 s`) | **`9,975 ms` (`9.98 s`)** | Next.js **`4.9%` lower** |
+| Metric on `/rigorous/ppr` | Dinou `10.0.11` | Next.js `16.5.0` |
+| --- | :---: | :---: |
+| **`req/s` (median)** | **`241.4`** (`36,091` reqs) | `186.4` (`27,871` reqs) |
+| **TTFB (`p50` / `p95`)** | **`2.59` / `3.97 ms`** | `2.87` / `6.12 ms` |
+| **`p50` (median)** | **`668 ms`** | `994 ms` |
+| **`p97.5`** | **`1,032 ms` (`1.03 s`)** | `2,168 ms` (`2.17 s`) |
+| **`p99`** | `10,486 ms` (`10.49 s`) | **`9,975 ms` (`9.98 s`)** |
 
-Notice the jump between `p97.5` and `p99` (especially in Dinou, from `1.03 s` to `10.49 s`): for `97.5%` of requests in steady state, Dinou is more than **2× faster** (`1.03 s` vs `2.17 s`), while the `10.49 s` `p99` most likely comes from the remaining ~1–2% of sockets queued in the Linux kernel `accept()` backlog during the initial `t = 0` 200-connection burst.
-
-That same `t = 0` burst tail affects `p99` across all 6 non-static 3D Cube routes (every `/rigorous/*` route except `/rigorous/hs`, which is 100% static), which is why **`p97.5`** (the highest steady-state percentile `autocannon` exposes below `p99`) gives a cleaner read on sustained tail latency: in steady state, Dinou stays at or below `1.03 s` across all 12 routes, whereas Next.js's `p97.5` climbs to `2.17–8.75 s` across those 6 routes (and on `/dashboard`, Next.js edges out `p97.5` by `4.9%` at `838` vs `881 ms` while Dinou leads `req/s`, `p50`, and `p99`).
+Notice the sharp jump between `p97.5` and `p99` on the non-static 3D Cube routes (e.g., `1.03 s → 10.49 s` in Dinou on `/rigorous/ppr`). In earlier droplet diagnostics on `/` ([`report-deep-dive-investigation.md`](https://github.com/roggc/dinou-benchmark/blob/master/report-deep-dive-investigation.md)) and `/rigorous/cache-slot` ([`report-timeouts-diagnosis.md`](https://github.com/roggc/dinou-benchmark/blob/master/report-timeouts-diagnosis.md)) using Grafana k6 JSON timestamps, Linux `nstat`, and internal Node.js socket instrumentation (`/__stats`), `0` requests exceeded `100 ms` inside Dinou (`max 9–27 ms`) and `99.5%–100%` of `> 1s` responses were dispatched in the initial `t = 0` burst while sockets waited in the Linux `accept()` queue under Keep-Alive monopolization. That said, we did not run separate per-route socket tracing or a gradual connection ramp on `/rigorous/ppr` itself, so attributing `/rigorous/ppr`'s `p99` spike to the same `t = 0` burst (rather than event-loop starvation or GC pauses) remains a hypothesis rather than a direct per-route trace.
 
 ---
 
@@ -151,6 +149,7 @@ In the [`dinou-benchmark`](https://github.com/roggc/dinou-benchmark) repository,
 ## Methodology Limitations
 
 - **Single Node.js process:** Both frameworks run as a single production process (`dinou start` / `next start`) with no clustering or reverse proxy in front, to measure pure per-process runtime overhead.
+- **Closed-loop fixed concurrency (`autocannon -c 200`):** Under fixed concurrency with zero think-time, throughput and average latency are coupled by Little's Law (`W ≈ C / λ`), which measures saturated throughput rather than sub-saturation open-loop latency. We did not run fixed arrival-rate tests (e.g., `k6` `constant-arrival-rate` or `wrk2` at 50% / 80% capacity) or gradual connection ramp-ups across all 12 routes.
 - **Colocated `autocannon` over loopback (`127.0.0.1`):** The load generator runs on the same 4-vCPU dedicated droplet as the server. While both frameworks are tested under the same setup and ~1.5–2 vCPUs remain free for loopback networking, `libuv`, and V8 GC, shared CPU/cache/memory interference is non-zero and not guaranteed to affect both frameworks identically (higher throughput increases `autocannon` overhead, while heavier memory/GC footprint increases shared-cache contention).
 - **Synthetic delays & local JSON:** Artificial `sleep()` delays and local JSON files are used instead of external databases/APIs to eliminate network jitter and isolate framework performance.
 
