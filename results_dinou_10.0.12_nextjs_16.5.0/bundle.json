@@ -1,0 +1,74 @@
+[
+  {
+    "framework": "dinou",
+    "version": "10.0.12",
+    "files": 42,
+    "rawBytes": 362924,
+    "gzipBytes": 124041,
+    "brotliBytes": 108377,
+    "biggest": [
+      {
+        "file": ".dinou/dist3/main-6MNUYKJF.js",
+        "raw": 241193,
+        "gzip": 75089
+      },
+      {
+        "file": ".dinou/dist3/chunk-CMIS4KZZ.js",
+        "raw": 32282,
+        "gzip": 10823
+      },
+      {
+        "file": ".dinou/dist3/chunk-HTZF4RT3.js",
+        "raw": 12690,
+        "gzip": 4380
+      },
+      {
+        "file": ".dinou/dist3/chunk-SWLDGN6L.js",
+        "raw": 8267,
+        "gzip": 3218
+      },
+      {
+        "file": ".dinou/dist3/chunk-JTJTH4JE.js",
+        "raw": 6379,
+        "gzip": 2376
+      }
+    ],
+    "at": "2026-12-05T17:27:19.522Z"
+  },
+  {
+    "framework": "next",
+    "version": "16.5.0",
+    "files": 42,
+    "rawBytes": 738317,
+    "gzipBytes": 243933,
+    "brotliBytes": 210513,
+    "biggest": [
+      {
+        "file": ".next/static/chunks/168yth6zuij6u.js",
+        "raw": 229625,
+        "gzip": 72116
+      },
+      {
+        "file": ".next/static/chunks/181p7uxuzpede.js",
+        "raw": 134671,
+        "gzip": 36900
+      },
+      {
+        "file": ".next/static/chunks/0cz1d0mv5g_q7.js",
+        "raw": 112594,
+        "gzip": 39520
+      },
+      {
+        "file": ".next/static/chunks/162re7v3i3ri9.js",
+        "raw": 31685,
+        "gzip": 9722
+      },
+      {
+        "file": ".next/static/chunks/0fdyyhzwx0g9b.js",
+        "raw": 26904,
+        "gzip": 7243
+      }
+    ],
+    "at": "2026-12-05T17:27:20.976Z"
+  }
+]
