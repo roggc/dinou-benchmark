@@ -1,0 +1,14 @@
+
+=== load: Dinou 10.0.12 ===
+  /                          ttfb    1.05 ms ·  4331.7 req/s · p50 41 / p99 80 ms · 0 errors (100% OK)
+  /items/42                  ttfb    0.76 ms ·  4557.7 req/s · p50 40 / p99 73 ms · 0 errors (100% OK)
+  /dashboard                 ttfb    3.87 ms ·   395.9 req/s · p50 486 / p99 693 ms · 0 errors (100% OK)
+  /ppr                       ttfb    1.97 ms ·   664.3 req/s · p50 289 / p99 371 ms · 0 errors (100% OK)
+  /messages                  ttfb    2.23 ms ·   476.6 req/s · p50 401 / p99 521 ms · 0 errors (100% OK)
+  /rigorous/hs               ttfb    0.67 ms ·  3984.3 req/s · p50 47 / p99 75 ms · 0 errors (100% OK)
+  /rigorous/cache-slot       ttfb    3.74 ms ·   277.1 req/s · p50 702 / p99 1088 ms · 0 errors (100% OK)
+  /rigorous/ppr              ttfb    1.94 ms ·   319.8 req/s · p50 583 / p99 876 ms · 0 errors (100% OK)
+  /rigorous/ppr-cache-slot   ttfb    1.98 ms ·   275.2 req/s · p50 663 / p99 1355 ms · 0 errors (100% OK)
+  /rigorous/hs-cache-slot    ttfb    3.92 ms ·   247.4 req/s · p50 789 / p99 1226 ms · 0 errors (100% OK)
+  /rigorous/hs-ppr           ttfb    1.73 ms ·   369.1 req/s · p50 497 / p99 794 ms · 0 errors (100% OK)
+  /rigorous/triple           ttfb    1.72 ms ·   278.9 req/s · p50 657 / p99 1389 ms · 0 errors (100% OK)
