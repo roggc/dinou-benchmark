@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="990" viewBox="0 0 760 990">
+  <rect width="100%" height="100%" fill="#0b0d10"/>
+  <text x="0" y="26" font-family="ui-sans-serif" font-size="15" font-weight="600" fill="#e7ecf3">TTFB median by route (ms, lower is better)</text>
+  <text x="0" y="71" font-family="ui-sans-serif" font-size="12" fill="#8d99a8">/ · dinou</text>
+  <rect x="240" y="54" width="83.82278481012658" height="26" rx="5" fill="#10b981" opacity="0.9"/>
+  <text x="331.82278481012656" y="71" font-family="ui-monospace" font-size="12" fill="#e7ecf3">1.5 ms</text>
+  <text x="0" y="109" font-family="ui-sans-serif" font-size="12" fill="#8d99a8">/ · next</text>
+  <rect x="240" y="92" width="430" height="26" rx="5" fill="#7dd3fc" opacity="0.9"/>
+  <text x="678" y="109" font-family="ui-monospace" font-size="12" fill="#e7ecf3">7.9 ms</text>
+  <text x="0" y="147" font-family="ui-sans-serif" font-size="12" fill="#8d99a8">/items/42 · dinou</text>
+  <rect x="240" y="130" width="63.1392405063291" height="26" rx="5" fill="#10b981" opacity="0.9"/>
+  <text x="311.1392405063291" y="147" font-family="ui-monospace" font-size="12" fill="#e7ecf3">1.2 ms</text>
+  <text x="0" y="185" font-family="ui-sans-serif" font-size="12" fill="#8d99a8">/items/42 · next</text>
+  <rect x="240" y="168" width="118.1139240506329" height="26" rx="5" fill="#7dd3fc" opacity="0.9"/>
+  <text x="366.11392405063293" y="185" font-family="ui-monospace" font-size="12" fill="#e7ecf3">2.2 ms</text>
+  <text x="0" y="223" font-family="ui-sans-serif" font-size="12" fill="#8d99a8">/dashboard · dinou</text>
+  <rect x="240" y="206" width="213.91139240506328" height="26" rx="5" fill="#10b981" opacity="0.9"/>
+  <text x="461.9113924050633" y="223" font-family="ui-monospace" font-size="12" fill="#e7ecf3">3.9 ms</text>
+  <text x="0" y="261" font-family="ui-sans-serif" font-size="12" fill="#8d99a8">/dashboard · next</text>
+  <rect x="240" y="244" width="372.8481012658228" height="26" rx="5" fill="#7dd3fc" opacity="0.9"/>
+  <text x="620.8481012658228" y="261" font-family="ui-monospace" font-size="12" fill="#e7ecf3">6.8 ms</text>
+  <text x="0" y="299" font-family="ui-sans-serif" font-size="12" fill="#8d99a8">/ppr · dinou</text>
+  <rect x="240" y="282" width="147.50632911392404" height="26" rx="5" fill="#10b981" opacity="0.9"/>
+  <text x="395.50632911392404" y="299" font-family="ui-monospace" font-size="12" fill="#e7ecf3">2.7 ms</text>
+  <text x="0" y="337" font-family="ui-sans-serif" font-size="12" fill="#8d99a8">/ppr · next</text>
+  <rect x="240" y="320" width="136.07594936708858" height="26" rx="5" fill="#7dd3fc" opacity="0.9"/>
+  <text x="384.0759493670886" y="337" font-family="ui-monospace" font-size="12" fill="#e7ecf3">2.5 ms</text>
+  <text x="0" y="375" font-family="ui-sans-serif" font-size="12" fill="#8d99a8">/messages · dinou</text>
+  <rect x="240" y="358" width="161.65822784810126" height="26" rx="5" fill="#10b981" opacity="0.9"/>
+  <text x="409.65822784810126" y="375" font-family="ui-monospace" font-size="12" fill="#e7ecf3">3.0 ms</text>
+  <text x="0" y="413" font-family="ui-sans-serif" font-size="12" fill="#8d99a8">/messages · next</text>
+  <rect x="240" y="396" width="302.0886075949367" height="26" rx="5" fill="#7dd3fc" opacity="0.9"/>
+  <text x="550.0886075949368" y="413" font-family="ui-monospace" font-size="12" fill="#e7ecf3">5.5 ms</text>
+  <text x="0" y="451" font-family="ui-sans-serif" font-size="12" fill="#8d99a8">/rigorous/hs · dinou</text>
+  <rect x="240" y="434" width="58.24050632911393" height="26" rx="5" fill="#10b981" opacity="0.9"/>
+  <text x="306.24050632911394" y="451" font-family="ui-monospace" font-size="12" fill="#e7ecf3">1.1 ms</text>
+  <text x="0" y="489" font-family="ui-sans-serif" font-size="12" fill="#8d99a8">/rigorous/hs · next</text>
+  <rect x="240" y="472" width="102.32911392405062" height="26" rx="5" fill="#7dd3fc" opacity="0.9"/>
+  <text x="350.3291139240506" y="489" font-family="ui-monospace" font-size="12" fill="#e7ecf3">1.9 ms</text>
+  <text x="0" y="527" font-family="ui-sans-serif" font-size="12" fill="#8d99a8">/rigorous/cache-slot · dinou</text>
+  <rect x="240" y="510" width="238.40506329113921" height="26" rx="5" fill="#10b981" opacity="0.9"/>
+  <text x="486.4050632911392" y="527" font-family="ui-monospace" font-size="12" fill="#e7ecf3">4.4 ms</text>
+  <text x="0" y="565" font-family="ui-sans-serif" font-size="12" fill="#8d99a8">/rigorous/cache-slot · next</text>
+  <rect x="240" y="548" width="139.34177215189874" height="26" rx="5" fill="#7dd3fc" opacity="0.9"/>
+  <text x="387.34177215189874" y="565" font-family="ui-monospace" font-size="12" fill="#e7ecf3">2.6 ms</text>
+  <text x="0" y="603" font-family="ui-sans-serif" font-size="12" fill="#8d99a8">/rigorous/ppr · dinou</text>
+  <rect x="240" y="586" width="143.69620253164558" height="26" rx="5" fill="#10b981" opacity="0.9"/>
+  <text x="391.69620253164555" y="603" font-family="ui-monospace" font-size="12" fill="#e7ecf3">2.6 ms</text>
+  <text x="0" y="641" font-family="ui-sans-serif" font-size="12" fill="#8d99a8">/rigorous/ppr · next</text>
+  <rect x="240" y="624" width="144.2405063291139" height="26" rx="5" fill="#7dd3fc" opacity="0.9"/>
+  <text x="392.24050632911394" y="641" font-family="ui-monospace" font-size="12" fill="#e7ecf3">2.6 ms</text>
+  <text x="0" y="679" font-family="ui-sans-serif" font-size="12" fill="#8d99a8">/rigorous/ppr-cache-slot · dinou</text>
+  <rect x="240" y="662" width="152.40506329113921" height="26" rx="5" fill="#10b981" opacity="0.9"/>
+  <text x="400.4050632911392" y="679" font-family="ui-monospace" font-size="12" fill="#e7ecf3">2.8 ms</text>
+  <text x="0" y="717" font-family="ui-sans-serif" font-size="12" fill="#8d99a8">/rigorous/ppr-cache-slot · next</text>
+  <rect x="240" y="700" width="136.62025316455694" height="26" rx="5" fill="#7dd3fc" opacity="0.9"/>
+  <text x="384.62025316455697" y="717" font-family="ui-monospace" font-size="12" fill="#e7ecf3">2.5 ms</text>
+  <text x="0" y="755" font-family="ui-sans-serif" font-size="12" fill="#8d99a8">/rigorous/hs-cache-slot · dinou</text>
+  <rect x="240" y="738" width="254.73417721518985" height="26" rx="5" fill="#10b981" opacity="0.9"/>
+  <text x="502.73417721518985" y="755" font-family="ui-monospace" font-size="12" fill="#e7ecf3">4.7 ms</text>
+  <text x="0" y="793" font-family="ui-sans-serif" font-size="12" fill="#8d99a8">/rigorous/hs-cache-slot · next</text>
+  <rect x="240" y="776" width="121.9240506329114" height="26" rx="5" fill="#7dd3fc" opacity="0.9"/>
+  <text x="369.9240506329114" y="793" font-family="ui-monospace" font-size="12" fill="#e7ecf3">2.2 ms</text>
+  <text x="0" y="831" font-family="ui-sans-serif" font-size="12" fill="#8d99a8">/rigorous/hs-ppr · dinou</text>
+  <rect x="240" y="814" width="143.69620253164558" height="26" rx="5" fill="#10b981" opacity="0.9"/>
+  <text x="391.69620253164555" y="831" font-family="ui-monospace" font-size="12" fill="#e7ecf3">2.6 ms</text>
+  <text x="0" y="869" font-family="ui-sans-serif" font-size="12" fill="#8d99a8">/rigorous/hs-ppr · next</text>
+  <rect x="240" y="852" width="138.79746835443035" height="26" rx="5" fill="#7dd3fc" opacity="0.9"/>
+  <text x="386.79746835443035" y="869" font-family="ui-monospace" font-size="12" fill="#e7ecf3">2.5 ms</text>
+  <text x="0" y="907" font-family="ui-sans-serif" font-size="12" fill="#8d99a8">/rigorous/triple · dinou</text>
+  <rect x="240" y="890" width="169.8227848101266" height="26" rx="5" fill="#10b981" opacity="0.9"/>
+  <text x="417.82278481012656" y="907" font-family="ui-monospace" font-size="12" fill="#e7ecf3">3.1 ms</text>
+  <text x="0" y="945" font-family="ui-sans-serif" font-size="12" fill="#8d99a8">/rigorous/triple · next</text>
+  <rect x="240" y="928" width="144.2405063291139" height="26" rx="5" fill="#7dd3fc" opacity="0.9"/>
+  <text x="392.24050632911394" y="945" font-family="ui-monospace" font-size="12" fill="#e7ecf3">2.6 ms</text>
+</svg>
