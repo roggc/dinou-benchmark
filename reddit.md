@@ -155,15 +155,14 @@ Both benchmarked apps are backed by an automated 100-check Playwright/HTTP suite
 | **Strict per-request CSP `nonce` on cached SSG / PPR shells** | Yes | No *(dynamic only)* | Documented Next.js limitation; Dinou stamps fresh nonces onto `<script>` tags at HTTP delivery time |
 | **Standalone defaults (`trustProxy: false`, `Sec-Fetch-Site`, SSR `process.env` isolation)** | Yes | Partial | Next.js strips non-`NEXT_PUBLIC_*` from client bundles, but assumes a proxy for `X-Forwarded-Host` and evaluates `"use client"` SSR against live `process.env` |
 | **Deferred `#hash` scroll for async `<Suspense>` & in-place mid-SPA `503` recovery** | Yes | No | Next.js checks `#hash` synchronously on commit and falls back to hard reload on `503` |
-| **Standalone compiled native binary (`Bun.serve`, single executable)** | Yes | No | Built into Dinou via `dinou build:bun:pure:compile` |
+| **Decoded UTF-8 dynamic `params` parity** | Yes | Manual | Next.js App Router passes percent-encoded runtime `params` (e.g., `caf%C3%A9`) while `generateStaticParams()` expects decoded UTF-8, requiring manual `decodeURIComponent()` |
 
 ### Observed Next.js `16.5.0` Runtime Issues
 
-While running the 5-pass verification suite, we also ran into three concrete Next.js `16.5.0` behaviors worth noting (full code references and `NEXT_PRIVATE_DEBUG_CACHE=1` traces are documented in [`report-reasons-nextjs-fails.md`](https://github.com/roggc/dinou-benchmark/blob/master/report-reasons-nextjs-fails.md); if any of these turns out to be a configuration mistake on my side, please let me know):
+While running the 5-pass verification suite, we also ran into two concrete Next.js `16.5.0` behaviors worth noting (full code references and `NEXT_PRIVATE_DEBUG_CACHE=1` traces are documented in [`report-reasons-nextjs-fails.md`](https://github.com/roggc/dinou-benchmark/blob/master/report-reasons-nextjs-fails.md); if either of these turns out to be a configuration mistake on my side, please let me know):
 
 - **Route-cache poisoning race in `16.5.0` (`RC-14`):** Under back-to-back `updateTag() + router.refresh()` calls, an in-flight `ResponseCache.handleRevalidate()` can commit via `FileSystemCache.set()` with a post-render `lastModified` newer than the subsequent tag invalidation, leaving stale prerendered Resume Data Cache values stuck across reloads (`4` deterministic `0/5` failures in the latest 5-pass run: `#42`, `#60`, `#66`, `#86`; passed on `16.4.6`). *(Note: the latest 5-pass telemetry also recorded `1` unrelated scheduling flake on `#70` `4/5` where Playwright asserted the staggered slow-hole fallback after the hole had already resolved — documented transparently as a test-timing flake rather than a Next.js bug.)*
 - **HTTP `500` responses & `Vary` overwrite in standalone `next start` (`RC-10`):** Malformed Server Action payloads (truncated JSON, corrupt multipart, binary/empty bodies), `>1 MB` action bodies, `OPTIONS` on `public/` static files, and unsatisfiable `Range` headers returned HTTP `500`, and custom `Vary` headers from `proxy.ts` were overwritten.
-- **Percent-encoded runtime `params` mismatch (`RC-07`):** Runtime `params` arrive percent-encoded (e.g., `caf%C3%A9`) while `generateStaticParams()` expects decoded UTF-8 (a known App Router quirk requiring manual `decodeURIComponent()`).
 
 ### Repository & Full Reports
 
