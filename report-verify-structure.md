@@ -1,11 +1,11 @@
 # `scripts/verify.mjs` — Complete 100-Check `1:1 Parity` + 5-Check `Dinou-Core` Verification Architecture (`#1–#105`)
 
-This document is the authoritative structural map of the **105 end-to-end verification checks** in [`scripts/verify.mjs`](./scripts/verify.mjs), comparing **Dinou (`10.0.11`)** and **Next.js (`16.5.0`, `cacheComponents: true`, `reactCompiler: true`)** in production mode (`build` + `start` + Playwright Chromium + targeted subprocess contract harnesses).
+This document is the authoritative structural map of the **105 end-to-end verification checks** in [`scripts/verify.mjs`](./scripts/verify.mjs), comparing **Dinou (`10.0.12`)** and **Next.js (`16.5.0`, `cacheComponents: true`, `reactCompiler: true`)** in production mode (`build` + `start` + Playwright Chromium + targeted subprocess contract harnesses).
 
 - **Standard Verify Suite (`#1–#100`, default):** **100 / 100 `1:1 Parity` checks** — runs by default when calling `node scripts/verify.mjs` (or `pnpm bench:verify`) with no `--dinou-core` flag, and persists results to `results/verify.json`.
 - **Optional `Dinou-Core` Suite (`#101–#105`, opt-in via `--dinou-core=only` or `--dinou-core=all`):** **5 `Dinou-Core` exclusive infrastructure checks** — skipped during standard verify, and **never overwrites `results/verify.json`**.
 - **Companion Documents:**
-  - Official benchmark & 5-pass verification results (`Dinou 10.0.11` vs. `Next.js 16.5.0`): [`results_dinou_10.0.11_nextjs_16.5.0/REPORT.md`](./results_dinou_10.0.11_nextjs_16.5.0/REPORT.md)
+  - Official benchmark & 5-pass verification results (`Dinou 10.0.12` vs. `Next.js 16.5.0`): [`results_dinou_10.0.12_nextjs_16.5.0/REPORT.md`](./results_dinou_10.0.12_nextjs_16.5.0/REPORT.md)
   - Next.js `16.5.0` standard `1:1 Parity` (`#1–#100`) failure root-cause log: [`report-reasons-nextjs-fails.md`](./report-reasons-nextjs-fails.md)
 
 ---

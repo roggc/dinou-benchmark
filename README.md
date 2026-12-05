@@ -1,55 +1,64 @@
 # dinou-benchmark
 
-Reproducible benchmark and E2E verification suite comparing **Dinou** (`dinou@10.0.11`, official npm package) and **Next.js** (`next@16.5.0`, `cacheComponents: true`, `reactCompiler: true`) — pinned versions managed centrally in [`bench.config.mjs`](./bench.config.mjs) — running **the exact same application** (identical local data, identical React 19 components, identical CSS, `167` pages / `96` layouts) across **12 production load routes** (`5` baseline + `7` vertices of the **3D Caching & Streaming Cube**) and **100 standard `1:1 Parity` E2E verification checks (`#1–#100`)** (plus `5` opt-in `Dinou-Core` infrastructure checks `#101–#105`).
+Reproducible benchmark and E2E verification suite comparing **Dinou** (`dinou@10.0.12`, official npm package) and **Next.js** (`next@16.5.0`, `cacheComponents: true`, `reactCompiler: true`) — pinned versions managed centrally in [`bench.config.mjs`](./bench.config.mjs) — running **the exact same application** (identical local data, identical React 19 components, identical CSS, `167` pages / `96` layouts) across **12 production load routes** (`5` baseline + `7` vertices of the **3D Caching & Streaming Cube**) and **100 standard `1:1 Parity` E2E verification checks (`#1–#100`)** (plus `5` opt-in `Dinou-Core` infrastructure checks `#101–#105`).
 
 ---
 
-## 1. Latest Official Results (`Dinou 10.0.11` vs. `Next.js 16.5.0`)
+## 1. Latest Official Results (`Dinou 10.0.12` vs. `Next.js 16.5.0`)
 
 > [!IMPORTANT]
-> **Authoritative Source of Truth ([`results_dinou_10.0.11_nextjs_16.5.0/`](./results_dinou_10.0.11_nextjs_16.5.0/)):**  
-> All performance, build, startup, HMR, bundle, and memory metrics were recorded on a dedicated DigitalOcean CPU-Optimized droplet (**4 Dedicated Intel Xeon Platinum 8168 vCPUs / 8 GB RAM**, Ubuntu 24.04 LTS, **Node.js `v24.23.0` LTS**, provisioned via [`infra/droplet-setup.sh`](./infra/droplet-setup.sh)) across **`n = 5` independent passes** (`200` concurrent connections, `30s` per round, `5s` warmup, `60s` timeout, **`0` errors across all 12 routes**). Functional `1:1 Parity` verification (`100 checks × 5 runs = 500 executions/framework`) asserts functional invariants rather than throughput/latency (deterministic checks are hardware-independent, while the hit rate of timing-sensitive concurrency races such as `#66` and `#78` can vary slightly with CPU/I/O scheduling). The raw, unmodified JSON telemetry, `bench.log`, `env.txt`, `REPORT.md`, and SVG charts live in **[`results_dinou_10.0.11_nextjs_16.5.0/`](./results_dinou_10.0.11_nextjs_16.5.0/)**.
+> **Authoritative Source of Truth ([`results_dinou_10.0.12_nextjs_16.5.0/`](./results_dinou_10.0.12_nextjs_16.5.0/)):**  
+> All performance, build, startup, HMR, bundle, and memory metrics were recorded on a dedicated DigitalOcean CPU-Optimized droplet (**4 Dedicated Intel Xeon Platinum 8168 vCPUs / 8 GB RAM**, Ubuntu 24.04 LTS, **Node.js `v24.23.0` LTS**, commit `35569a0e`, provisioned via [`infra/droplet-setup.sh`](./infra/droplet-setup.sh)) across **`n = 5` independent passes** (`200` concurrent connections, `30s` per round, `5s` warmup, `60s` timeout, **`0` errors across all 12 routes**). Functional `1:1 Parity` verification (`100 checks × 5 runs = 500 executions/framework`) asserts functional invariants rather than throughput/latency (deterministic checks are hardware-independent, while timing-sensitive concurrency/streaming checks such as `#70` can vary slightly with CPU/I/O scheduling). The raw, unmodified JSON telemetry, `bench.log`, `env.txt`, `diagnose-ppr.log`, Bun standalone binary logs (`bench-bun-load.log`, `bench-bun-memory.log`), `REPORT.md`, and SVG charts live in **[`results_dinou_10.0.12_nextjs_16.5.0/`](./results_dinou_10.0.12_nextjs_16.5.0/)**.
 
 ### 1.1 Standard `1:1 Parity` E2E Verification (`100` Checks × `5` Runs = `500` Executions / Framework)
 
 | Framework | Version | Checks Passed (`5/5`) | Flaky Checks | Deterministic Failures (`0/5`) | Total Executions Passed | Status |
 | --- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Dinou** | `10.0.11` | **100 / 100** | **0** | **0** | **`500 / 500` (`100.0%`)** | ✅ |
-| **Next.js** | `16.5.0` | **66 / 100** | **2** (`#66` `3/5`, `#78` `4/5`) | **32** | **`337 / 500` (`67.4%`)** | ⚠️ |
+| **Dinou** | `10.0.12` | **100 / 100** | **0** | **0** | **`500 / 500` (`100.0%`)** | ✅ |
+| **Next.js** | `16.5.0` | **66 / 100** | **1** (`#70` `4/5`, timing flake) | **33** | **`334 / 500` (`66.8%`)** | ⚠️ |
 
-- Every single failure/flake in Next.js `16.5.0` (`32` deterministic + `2` timing-sensitive `16.5.0` route-cache races) is traced to its exact source file and line in [`report-reasons-nextjs-fails.md`](./report-reasons-nextjs-fails.md) (`14` unique root causes: `RC-01` – `RC-14`).
+- Every single deterministic failure in Next.js `16.5.0` (`33` deterministic + `1` non-Next.js scheduling flake on `#70`) is traced to its exact source file and line in [`report-reasons-nextjs-fails.md`](./report-reasons-nextjs-fails.md) (`14` unique root causes: `RC-01` – `RC-14`).
 
-### 1.2 Production Throughput, TTFB & Tail Latency (`12 / 12` Routes, `200` Conn × `30s` × `5` Rounds, `0` Errors)
+### 1.2 Production Throughput, TTFB & Tail Latency — Node.js 1:1 (`12 / 12` Routes, `200` Conn × `30s` × `5` Rounds, `0` Errors)
 
-| Route | Type | Dinou `10.0.11` (`req/s` · TTFB · `p50` / `p99`) | Next.js `16.5.0` (`req/s` · TTFB · `p50` / `p99`) | Dinou Throughput |
+| Route | Type | Dinou `10.0.12` (`req/s` · TTFB · `p50` / `p99`) | Next.js `16.5.0` (`req/s` · TTFB · `p50` / `p99`) | Dinou Throughput |
 | --- | :---: | :---: | :---: | :---: |
-| `/` | `ssg` | **`1,418.6 req/s`** · `1.45 ms` · `126` / `165 ms` | `681.0 req/s` · `6.68 ms` · `205` / `373 ms` | **2.08×** |
-| `/items/42` | `isr` | **`1,633.2 req/s`** · `1.13 ms` · `110` / `146 ms` | `1,263.6 req/s` · `2.03 ms` · `142` / `199 ms` | **1.29×** |
-| `/dashboard` | `ssr` | **`290.7 req/s`** · `3.77 ms` · `641` / `2,012 ms` | `258.0 req/s` · `6.64 ms` · `706` / `3,800 ms` | **1.13×** |
-| `/ppr` | `ppr` | **`467.7 req/s`** · `2.79 ms` · `403` / `550 ms` | `285.7 req/s` · `2.50 ms` · `657` / `1,996 ms` | **1.64×** |
-| `/messages` | `ssr` | **`389.0 req/s`** · `2.90 ms` · `491` / `2,248 ms` | `272.7 req/s` · `5.42 ms` · `688` / `3,313 ms` | **1.43×** |
-| `/rigorous/hs` | `hs` | **`1,713.9 req/s`** · `0.95 ms` · `106` / `146 ms` | `1,288.8 req/s` · `1.92 ms` · `139` / `205 ms` | **1.33×** |
-| `/rigorous/cache-slot` | `cache-slot` | **`245.3 req/s`** · `4.70 ms` · `354` / `5,209 ms` | `150.4 req/s` · `2.68 ms` · `898` / `17,720 ms` | **1.63×** |
-| `/rigorous/ppr` | `ppr-rigorous` | **`241.4 req/s`** · `2.59 ms` · `668` / `10,486 ms` | `186.4 req/s` · `2.87 ms` · `994` / `9,975 ms` | **1.30×** |
-| `/rigorous/ppr-cache-slot` | `ppr+slot` | **`214.3 req/s`** · `3.01 ms` · `397` / `6,222 ms` | `149.9 req/s` · `2.79 ms` · `1,214` / `12,333 ms` | **1.43×** |
-| `/rigorous/hs-cache-slot` | `hs+slot` | **`212.7 req/s`** · `4.52 ms` · `366` / `6,202 ms` | `102.7 req/s` · `3.49 ms` · `1,093` / `19,916 ms` | **2.07×** |
-| `/rigorous/hs-ppr` | `hs+ppr` | **`274.7 req/s`** · `2.71 ms` · `541` / `8,639 ms` | `152.7 req/s` · `3.14 ms` · `1,099` / `13,976 ms` | **1.80×** |
-| `/rigorous/triple` | `triple` | **`221.4 req/s`** · `3.22 ms` · `386` / `5,854 ms` | `115.2 req/s` · `3.02 ms` · `1,375` / `17,527 ms` | **1.92×** |
+| `/` | `ssg` | **`1,422.4 req/s`** · `1.54 ms` · `126` / `183 ms` | `688.9 req/s` · `7.90 ms` · `208` / `387 ms` | **2.06×** |
+| `/items/42` | `isr` | **`1,760.1 req/s`** · `1.16 ms` · `103` / `173 ms` | `1,086.4 req/s` · `2.17 ms` · `162` / `202 ms` | **1.62×** |
+| `/dashboard` | `ssr` | **`288.8 req/s`** · `3.93 ms` · `646` / `2,416 ms` | `253.5 req/s` · `6.85 ms` · `758` / `3,566 ms` | **1.14×** |
+| `/ppr` | `ppr` | **`472.3 req/s`** · `2.71 ms` · `403` / `562 ms` | `285.7 req/s` · `2.50 ms` · `664` / `1,744 ms` | **1.65×** |
+| `/messages` | `ssr` | **`377.9 req/s`** · `2.97 ms` · `500` / `2,529 ms` | `278.7 req/s` · `5.55 ms` · `682` / `3,221 ms` | **1.36×** |
+| `/rigorous/hs` | `hs` | **`1,730.4 req/s`** · `1.07 ms` · `103` / `147 ms` | `1,269.3 req/s` · `1.88 ms` · `141` / `203 ms` | **1.36×** |
+| `/rigorous/cache-slot` | `cache-slot` | **`239.2 req/s`** · `4.38 ms` · `350` / `5,157 ms` | `190.0 req/s` · `2.56 ms` · `785` / `13,716 ms` | **1.26×** |
+| `/rigorous/ppr` | `ppr-rigorous` | **`238.1 req/s`** · `2.64 ms` · `634` / `10,371 ms` | `219.5 req/s` · `2.65 ms` · `846` / `7,492 ms` | **1.08×** |
+| `/rigorous/ppr-cache-slot` | `ppr+slot` | **`205.9 req/s`** · `2.80 ms` · `412` / `6,215 ms` | `168.0 req/s` · `2.51 ms` · `1,072` / `10,484 ms` | **1.23×** |
+| `/rigorous/hs-cache-slot` | `hs+slot` | **`212.5 req/s`** · `4.68 ms` · `372` / `6,269 ms` | `190.0 req/s` · `2.24 ms` · `811` / `14,324 ms` | **1.12×** |
+| `/rigorous/hs-ppr` | `hs+ppr` | **`270.7 req/s`** · `2.64 ms` · `488` / `9,339 ms` | `203.2 req/s` · `2.55 ms` · `902` / `8,478 ms` | **1.33×** |
+| `/rigorous/triple` | `triple` | **`217.7 req/s`** · `3.12 ms` · `396` / `6,256 ms` | `163.0 req/s` · `2.65 ms` · `1,103` / `10,940 ms` | **1.34×** |
+
+> Direct droplet socket instrumentation on `/rigorous/ppr` ([`diagnose-ppr.log`](./results_dinou_10.0.12_nextjs_16.5.0/diagnose-ppr.log)) confirms `0` requests `> 1s` inside Node.js (`max 996 ms` at 200 connections, `Latest socket accepted at +26.286s`) and `p99 = 305 ms` / `241.94 req/s` at `50` connections — verifying that the `5–14 s` `p99` tails under Node.js stem from Linux `accept()` queue waiting rather than slow server rendering.
 
 ### 1.3 Build, Bundle, Memory & Dev Experience (`167` Pages / `96` Layouts / `551` Source Files)
 
-| Metric | Dinou `10.0.11` | Next.js `16.5.0` | Comparison |
+| Metric | Dinou `10.0.12` | Next.js `16.5.0` | Comparison |
 | --- | :---: | :---: | :--- |
-| **Production build (s, median)** | **15.68 s** | 26.00 s | Dinou **1.66× faster** |
-| **Output size on disk (MB)** | **35.3 MB** | 173.6 MB | Dinou **4.92× smaller** |
-| **Client JS — Gzip (`42` vs `42` files)** | **120.9 KiB** | 238.2 KiB | Dinou **1.97× smaller** |
-| **Client JS — Brotli (`42` vs `42` files)** | **105.6 KiB** | 205.6 KiB | Dinou **1.95× smaller** |
-| **Idle RSS (MB, median)** | **180.6 MB** | 224.5 MB | Dinou **19.6% less RAM** |
-| **Peak RSS under load (MB)** | **549.7 MB** | 685.7 MB | Dinou **19.8% less RAM** |
-| **Dev cold start (s, median)** | 6.15 s | **3.21 s** | Next.js **1.92× faster** *(lazy on-demand route compile vs. Dinou eager full-app compile)* |
-| **HMR edit → DOM (ms, median)** | 552 ms | **334 ms** | Next.js **1.65× faster** *(Turbopack incremental graph on 167-page app)* |
+| **Production build (s, median)** | **15.67 s** | 25.82 s | Dinou **1.65× faster** |
+| **Output size on disk (MB)** | **35.4 MB** | 173.3 MB | Dinou **4.90× smaller** |
+| **Client JS — Gzip (`42` vs `42` files)** | **121.1 KiB** | 238.2 KiB | Dinou **1.97× smaller** |
+| **Client JS — Brotli (`42` vs `42` files)** | **105.8 KiB** | 205.6 KiB | Dinou **1.94× smaller** |
+| **Idle RSS (MB, median)** | **186.2 MB** | 224.9 MB | Dinou **17.2% less RAM** |
+| **Peak RSS under load (MB)** | **568.4 MB** | 696.2 MB | Dinou **18.3% less RAM** |
+| **Dev cold start (s, median)** | 6.42 s | **3.25 s** | Next.js **1.98× faster** *(lazy on-demand route compile vs. Dinou eager full-app compile)* |
+| **HMR edit → DOM (ms, median)** | 555 ms | **345 ms** | Next.js **1.61× faster** *(Turbopack incremental graph on 167-page app)* |
 
-> Full auto-generated report & SVG charts: **[`results_dinou_10.0.11_nextjs_16.5.0/REPORT.md`](./results_dinou_10.0.11_nextjs_16.5.0/REPORT.md)**
+### 1.4 Bonus: Dinou `10.0.12` Standalone Compiled Bun Binary (`dinou build:bun:pure:compile` → `./dist/server`)
+
+*(Not a 1:1 Node.js runtime comparison against Next.js — demonstrates Dinou's built-in single-executable `Bun.serve` target run on the exact same droplet and `autocannon -c 200 -d 30` suite; raw logs in [`bench-bun-load.log`](./results_dinou_10.0.12_nextjs_16.5.0/bench-bun-load.log) and [`bench-bun-memory.log`](./results_dinou_10.0.12_nextjs_16.5.0/bench-bun-memory.log).)*
+
+- **Memory:** **`89.0 MB` idle RSS · `294.4 MB` peak RSS · `274.8 MB` post-load** (`2.09×` less idle / `1.93×` less peak than Dinou Node.js; `2.53×` less idle / `2.36×` less peak than Next.js Node.js).
+- **Throughput & tail latency (`0` errors across `12/12` routes, every route `p99 <= 1.39 s`):** `/` **`4,331.7 req/s`** (`p50 41 / p99 80 ms`), `/items/42` **`4,557.7 req/s`** (`40 / 73 ms`), `/rigorous/hs` **`3,984.3 req/s`** (`47 / 75 ms`), `/ppr` **`664.3 req/s`** (`289 / 371 ms`), `/dashboard` **`395.9 req/s`** (`486 / 693 ms`), `/messages` **`476.6 req/s`** (`401 / 521 ms`), and **`247.4 – 369.1 req/s`** across all 6 dynamic/PPR 3D Cube routes (`/rigorous/ppr` **`319.8 req/s`**, `p99 876 ms`; `/rigorous/triple` **`278.9 req/s`**, `p99 1,389 ms`).
+
+> Full auto-generated report & SVG charts: **[`results_dinou_10.0.12_nextjs_16.5.0/REPORT.md`](./results_dinou_10.0.12_nextjs_16.5.0/REPORT.md)**
 
 ---
 
@@ -59,13 +68,13 @@ All engineering reports, verification maps, root-cause audits, diagnostics, and 
 
 | Report | Category | What It Covers |
 | :--- | :--- | :--- |
-| **[`results_dinou_10.0.11_nextjs_16.5.0/REPORT.md`](./results_dinou_10.0.11_nextjs_16.5.0/REPORT.md)** | **Official Results** | **Complete Auto-Generated Report (`Dinou 10.0.11` vs. `Next.js 16.5.0`):** Unmodified output of `scripts/report.mjs` combining all 100 verification checks (`5` runs) with droplet production `load`, `build`, `bundle`, `dev-start`, `hmr`, and `memory` JSON telemetry + `env.txt`. |
+| **[`results_dinou_10.0.12_nextjs_16.5.0/REPORT.md`](./results_dinou_10.0.12_nextjs_16.5.0/REPORT.md)** | **Official Results** | **Complete Auto-Generated Report (`Dinou 10.0.12` vs. `Next.js 16.5.0`):** Unmodified output of `scripts/report.mjs` combining all 100 verification checks (`5` runs) with droplet production `load`, `build`, `bundle`, `dev-start`, `hmr`, and `memory` JSON telemetry + `env.txt` (+ `diagnose-ppr.log` & Bun binary logs). |
 | **[`report-verify-structure.md`](./report-verify-structure.md)** | **Verification Map** | **Complete 100-Check `1:1 Parity` + 5-Check `Dinou-Core` Architecture (`#1–#105`):** Block-by-block catalog of every behavioral check in `scripts/verify.mjs`, CLI flags (`--runs`, `--checks`, `--dinou-core`), and scope rules. |
-| **[`report-reasons-nextjs-fails.md`](./report-reasons-nextjs-fails.md)** | **Root-Cause Audit** | **Source-Verified Analysis of All `34` Non-Passing Checks (`32` Det. + `2` Flaky) on Next.js `16.5.0`:** Maps every failure in `#1–#100` to `14` unique singular root causes (`RC-01` – `RC-14`), including `NEXT_PRIVATE_DEBUG_CACHE=1` traces of Next.js `16.5.0`'s `RC-14` route-cache poisoning regression. |
-| **[`report-3d-architecture.md`](./report-3d-architecture.md)** | **3D Architecture** | **Client-Addressable Isolation (`Dinou 10`) vs. Route-Coupled Server Caching (`Next.js 16`):** Compares both architectural models across the 3D Cube (`X: HS`, `Y: Cache-Slot`, `Z: PPR`), separates intentional API tradeoffs from objective bugs, and summarizes the empirical `10.0.11` vs. `16.5.0` tradeoffs (including dev DX). |
+| **[`report-reasons-nextjs-fails.md`](./report-reasons-nextjs-fails.md)** | **Root-Cause Audit** | **Source-Verified Analysis of All `33` Deterministic Failures (+ `1` Timing Flake `#70`) on Next.js `16.5.0`:** Maps every failure in `#1–#100` to `14` unique singular root causes (`RC-01` – `RC-14`), including `NEXT_PRIVATE_DEBUG_CACHE=1` traces of Next.js `16.5.0`'s `RC-14` route-cache poisoning regression. |
+| **[`report-3d-architecture.md`](./report-3d-architecture.md)** | **3D Architecture** | **Client-Addressable Isolation (`Dinou 10`) vs. Route-Coupled Server Caching (`Next.js 16`):** Compares both architectural models across the 3D Cube (`X: HS`, `Y: Cache-Slot`, `Z: PPR`), separates intentional API tradeoffs from objective bugs, and summarizes the empirical `10.0.12` vs. `16.5.0` tradeoffs (including dev DX & Bun standalone binary). |
 | **[`report-bench-structure.md`](./report-bench-structure.md)** | **Methodology & Pipeline** | **8-Phase Benchmark Architecture, Measurement Rules & Reproduction Guide:** Details each script in `scripts/`, hardware-independent vs. hardware-dependent metrics, statistical aggregation (`n = 5` medians, `p97.5` upper bound, unloaded TTFB), and reproduction commands. |
 | **[`report-infra.md`](./report-infra.md)** | **Infrastructure & OS** | **Hardware Sizing, Storage Tier, OS Scheduling & Droplet Fingerprint:** Explains why 4 Dedicated Intel Xeon vCPUs / 8 GB RAM (`0%` steal time) without `taskset` is optimal, and archives the verified `sfo2` / Node `v24.23.0` droplet fingerprint (`env.txt`). |
-| **[`report-timeouts-diagnosis.md`](./report-timeouts-diagnosis.md)** | **Diagnostics (Part 2)** | **Forensic Timeout Diagnosis on CPU-Bound 3D Routes (`timeout = 30s → 60s`):** Historical Run 1 → Run 2 Linux `epoll`, Grafana `k6`, and `autocannon` (`lib/run.js`) telemetry explaining keep-alive socket monopolization and why `timeout = 2 × duration` (`60s`) eliminates teardown timeouts (`0` errors). |
+| **[`report-timeouts-diagnosis.md`](./report-timeouts-diagnosis.md)** | **Diagnostics (Part 2)** | **Forensic Timeout Diagnosis on CPU-Bound 3D Routes (`timeout = 30s → 60s` + `/rigorous/ppr` Proof):** Linux `epoll`, Grafana `k6`, `autocannon` (`lib/run.js`), and direct `diagnose-ppr.log` telemetry explaining keep-alive socket monopolization and why `timeout = 2 × duration` (`60s`) eliminates teardown timeouts (`0` errors). |
 | **[`report-timeouts-diagnosis-for-dumbs.md`](./report-timeouts-diagnosis-for-dumbs.md)** | **Diagnostics (Plain English)** | **Plain-English Visual Guide ("For Humans"):** Analogy-driven companion to `report-timeouts-diagnosis.md` using the single-cashier store and two-stopwatch model without kernel jargon. |
 | **[`report-deep-dive-investigation.md`](./report-deep-dive-investigation.md)** | **Diagnostics (Part 1)** | **Foundational Socket-Backlog & Event-Loop Investigation on Route `/` (`timeout = 10s → 30s`):** Historical Phase I `nstat`, `server.on("connection")`, Little's Law (`W = L / λ`), and `k6` payload analysis (`~28 KB/req` vs. `~73 KB/req`). |
 
@@ -131,7 +140,7 @@ Framework versions are defined once in [`bench.config.mjs`](./bench.config.mjs) 
 ```text
 dinou-benchmark/
 ├── apps/
-│   ├── dinou/                             # Idiomatic Dinou app (dinou@10.0.11, official npm)
+│   ├── dinou/                             # Idiomatic Dinou app (dinou@10.0.12, official npm)
 │   └── next/                              # Idiomatic Next.js app (next@16.5.0, cacheComponents + reactCompiler)
 ├── shared/                                # Single source of truth (SHA-256 verified byte-for-byte)
 │   ├── components/                        # Identical React 19 components + rigorous client probes
@@ -151,7 +160,7 @@ dinou-benchmark/
 │   └── bench.mjs                          # Main 8-phase pipeline orchestrator
 ├── infra/
 │   └── droplet-setup.sh                   # Automated DigitalOcean Ubuntu 24.04 + Node 24 LTS provisioning
-├── results_dinou_10.0.11_nextjs_16.5.0/   # Official archived JSON telemetry, logs, env.txt, REPORT.md & SVG charts
+├── results_dinou_10.0.12_nextjs_16.5.0/   # Official archived JSON telemetry, logs, env.txt, REPORT.md & SVG charts
 ├── report-*.md                            # Engineering reports, verification map, root-cause audit & diagnostics
 ├── results/                               # Local scratch output directory populated by `pnpm bench` runs
 └── bench.config.mjs                       # Single source of truth for versions, routes, load params & framework hooks
