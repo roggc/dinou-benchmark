@@ -7,7 +7,7 @@ Full disclosure up front: I'm the creator of **Dinou**, a full-stack React 19 fr
 The benchmark has **two separate components**:
 
 1. **Performance & footprint suite (`dev-start`, `hmr`, `build`, `bundle`, `load`, `memory`)** — executed on a dedicated **DigitalOcean CPU-Optimized droplet** (**4 Dedicated Intel Xeon vCPUs / 8 GB RAM**, Ubuntu 24.04 LTS, `n = 5` passes per metric, `200` concurrent connections, `30s` per round, `5s` warmup, `60s` timeout).
-2. **Functional & behavioral verification (`scripts/verify.mjs`)** — asserts functional invariants rather than throughput/latency (`100` `1:1 Parity` checks run `5` times per framework = `500` executions each). Deterministic checks are hardware-independent across machines, though the exact hit rate of timing-sensitive concurrency races (the 2 flaky checks below) can vary slightly with CPU/I/O scheduling.
+2. **Functional verification & capability matrix (`scripts/verify.mjs`)** — an automated 100-check Playwright/HTTP suite run against both apps (`5` passes each) to ensure both benchmarked apps implement real rendering, caching, streaming, hydration, middleware, and Server Actions, and to map concrete architectural differences side by side.
 
 ---
 
@@ -124,25 +124,39 @@ You can see that Dinou's slower `dev-start` is an eager-vs-lazy tradeoff rather 
 
 ---
 
-## Functional Verification (`scripts/verify.mjs`)
+## Capability Comparison & Functional Verification
 
-On the functional verification suite, Dinou passed 100% of checks in green across all runs, while Next.js did not:
+Both benchmarked apps are backed by an automated 100-check Playwright/HTTP suite (`scripts/verify.mjs`, `5` runs per framework) to verify that caching, streaming, hydration, middleware, and Server Actions actually work rather than cutting corners. Because I wrote that suite around Dinou's feature matrix, presenting a raw pass-rate score for Next.js would be circular (many checks test primitives Next.js does not aim to provide, such as client-side `refreshSlot()`). Instead, here is the capability matrix observed across both apps, followed by the specific Next.js `16.5.0` runtime issues encountered:
 
-| Framework | Version | Checks Passed (`5/5`) | Flaky Checks | Deterministic Failures (`0/5`) | Total Executions Passed | Status |
-| --- | :---: | :---: | :---: | :---: | :---: | :---: |
-| Dinou `10.0.11` | `10.0.11` | **100/100** | 0 | 0 | `500/500` (`100.0%`) | ✅ |
-| Next.js `16.5.0` | `16.5.0` | **66/100** | 2 | 32 | `337/500` (`67.4%`) | ⚠️ |
+| Capability | Dinou `10.0.11` | Next.js `16.5.0` | Notes |
+| --- | :---: | :---: | --- |
+| **SSG, ISR, Streaming SSR, PPR, Server Functions, `use(promise)`, `React.lazy`, React Compiler, Middleware Auth** | Yes | Yes | Core parity verified on both frameworks |
+| **Isolated client slot refresh (`refreshSlot` + LWW / unmounted cache / mounted registry)** | Yes | No | Next.js emulates via `updateTag() + router.refresh()`, which re-executes enclosing dynamic layouts/holes |
+| **Page-only `router.refresh()` vs. layout-inclusive refresh** | Yes | No | Next.js `router.refresh()` always refreshes the active route tree from root downward |
+| **Atomic last-known-good cache rollback on slot throw** | Yes | No | Throwing during revalidation evicts the cached entry into the Error Boundary in Next.js |
+| **Leaf-scoped & relative `revalidatePath()` (`./`, `../`)** | Yes | Partial | Next.js supports `revalidatePath()`, but purges ancestor layouts and does not resolve relative paths |
+| **Mid-ISR dynamic bailout & `1s`-TTL HTTP `404` status transition** | Yes | No | Documented `"use cache"` boundaries disallow `headers()`/`cookies()`, and `expire < 300s` requires `<Suspense>` (locking HTTP `200 OK`) |
+| **Server Component response mutation (`res.cookie()`, `res.status(410)`, `res.setHeader()`)** | Yes | No | Next.js intentionally restricts cookie/header mutations to Server Actions, Route Handlers, and Proxy/Middleware |
+| **Strict per-request CSP `nonce` on cached SSG / PPR shells** | Yes | No *(dynamic only)* | Documented Next.js limitation; Dinou stamps fresh nonces onto `<script>` tags at HTTP delivery time |
+| **Standalone defaults (`trustProxy: false`, `Sec-Fetch-Site`, SSR `process.env` isolation)** | Yes | Partial | Next.js strips non-`NEXT_PUBLIC_*` from client bundles, but assumes a proxy for `X-Forwarded-Host` and evaluates `"use client"` SSR against live `process.env` |
+| **Deferred `#hash` scroll for async `<Suspense>` & in-place mid-SPA `503` recovery** | Yes | No | Next.js checks `#hash` synchronously on commit and falls back to hard reload on `503` |
 
-As shown above, `verify.mjs` consists of **100 `1:1 Parity` checks** executed **5 times per framework** (`500` total executions each) specifically to surface flaky results (checks that pass sometimes and fail other times due to hidden race conditions — for example, `#66` failed `2/5` times and `#78` failed `1/5` times in Next.js `16.5.0`).
+### Observed Next.js `16.5.0` Runtime Issues
 
-To put Next.js's **34 non-passing checks** (`32` deterministic + `2` flaky) into perspective: **9 checks (`26.5%`)** come from **3** Next.js `16.5.0` bugs/regressions, while **25 checks (`73.5%`)** come from **11** documented Next.js limitations or Dinou architectural / defense-in-depth advantages. Within those totals, **12 of the 34** failures (**`35.3%`** — or **`38.2%`**, `13/34`, counting `#60`'s underlying failure currently masked by the `16.5.0` route-cache poisoning bug) are directly attributable to Next.js lacking an isolated `refreshSlot()` primitive and client slot runtime, while the remaining **`61.8%–64.7%`** are driven by other causes. Looking solely at the **25** architectural-difference checks, the split is almost 50/50: **`48.0%`** (`12/25`) directly from `refreshSlot` vs. **`52.0%`** (`13/25`) from other capabilities (page-only `router.refresh()`, `revalidatePath()` scoping, atomic cache rollback, `"use cache"` bailout/TTL handling, `res.cookie()`, standalone security defaults, SSR `process.env` isolation, `#hash`/`503` router UX, and strict CSP `nonce` on cached static/PPR shells).
+While running the 5-pass verification suite, we also ran into three concrete Next.js `16.5.0` behaviors worth noting (full code references and `NEXT_PRIVATE_DEBUG_CACHE=1` traces are documented in [`report-reasons-nextjs-fails.md`](https://github.com/roggc/dinou-benchmark/blob/master/report-reasons-nextjs-fails.md); if any of these turns out to be a configuration mistake on my side, please let me know):
 
-In the [`dinou-benchmark`](https://github.com/roggc/dinou-benchmark) repository, you can inspect everything in detail:
+- **Route-cache poisoning race in `16.5.0` (`RC-14`):** Under back-to-back `updateTag() + router.refresh()` calls, an in-flight `ResponseCache.handleRevalidate()` can commit via `FileSystemCache.set()` with a post-render `lastModified` newer than the subsequent tag invalidation, leaving stale prerendered Resume Data Cache values stuck across reloads (both deterministic and timing-sensitive flaky failures across `5` runs; passed on `16.4.6`).
+- **HTTP `500` responses & `Vary` overwrite in standalone `next start` (`RC-10`):** Malformed Server Action payloads (truncated JSON, corrupt multipart, binary/empty bodies), `>1 MB` action bodies, `OPTIONS` on `public/` static files, and unsatisfiable `Range` headers returned HTTP `500`, and custom `Vary` headers from `proxy.ts` were overwritten.
+- **Percent-encoded runtime `params` mismatch (`RC-07`):** Runtime `params` arrive percent-encoded (e.g., `caf%C3%A9`) while `generateStaticParams()` expects decoded UTF-8 (a known App Router quirk requiring manual `decodeURIComponent()`).
+
+### Repository & Full Reports
+
+Everything is open and reproducible in [`dinou-benchmark`](https://github.com/roggc/dinou-benchmark):
 
 - **Raw, untouched official results** (JSON telemetry, `bench.log`, `env.txt`, auto-generated `REPORT.md`, SVG charts): [`results_dinou_10.0.11_nextjs_16.5.0/`](https://github.com/roggc/dinou-benchmark/tree/master/results_dinou_10.0.11_nextjs_16.5.0)
-- **Failure root-cause analysis for Next.js `16.5.0`** (explicitly separating **25** checks driven by **11** documented Next.js limitations & Dinou architectural / defense-in-depth advantages — such as client-addressable slot refreshes, standalone `trustProxy`/Fetch-Metadata/redirect hardening, Pass B SSR `process.env` isolation, and strict per-request CSP `nonce` over cached PPR shells — from **9** checks failing due to **3** Next.js `16.5.0` bugs/regressions: `16.5.0`'s route-cache poisoning race `RC-14`, HTTP `500`s on malformed payloads/`>1 MB`/`OPTIONS`/`Range` + `Vary` clobbering `RC-10`, and percent-encoded runtime `params` `RC-07`): [`report-reasons-nextjs-fails.md`](https://github.com/roggc/dinou-benchmark/blob/master/report-reasons-nextjs-fails.md)
-- **Full structure of `scripts/verify.mjs`** (`#1–#100` `1:1 Parity` + 5 opt-in `Dinou-Core` checks): [`report-verify-structure.md`](https://github.com/roggc/dinou-benchmark/blob/master/report-verify-structure.md)
-- **Additional engineering reports** covering architectural tradeoffs ([`report-3d-architecture.md`](https://github.com/roggc/dinou-benchmark/blob/master/report-3d-architecture.md)), pipeline methodology ([`report-bench-structure.md`](https://github.com/roggc/dinou-benchmark/blob/master/report-bench-structure.md)), hardware sizing ([`report-infra.md`](https://github.com/roggc/dinou-benchmark/blob/master/report-infra.md)), and socket/timeout diagnostics.
+- **Detailed Next.js `16.5.0` check-by-check analysis & traces:** [`report-reasons-nextjs-fails.md`](https://github.com/roggc/dinou-benchmark/blob/master/report-reasons-nextjs-fails.md)
+- **Full `scripts/verify.mjs` catalog:** [`report-verify-structure.md`](https://github.com/roggc/dinou-benchmark/blob/master/report-verify-structure.md)
+- **Engineering reports:** architectural tradeoffs ([`report-3d-architecture.md`](https://github.com/roggc/dinou-benchmark/blob/master/report-3d-architecture.md)), pipeline methodology ([`report-bench-structure.md`](https://github.com/roggc/dinou-benchmark/blob/master/report-bench-structure.md)), hardware sizing ([`report-infra.md`](https://github.com/roggc/dinou-benchmark/blob/master/report-infra.md)), and socket/timeout diagnostics ([`report-timeouts-diagnosis.md`](https://github.com/roggc/dinou-benchmark/blob/master/report-timeouts-diagnosis.md), [`report-deep-dive-investigation.md`](https://github.com/roggc/dinou-benchmark/blob/master/report-deep-dive-investigation.md)).
 
 ---
 
