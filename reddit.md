@@ -4,7 +4,7 @@ Hi everyone!
 
 Full disclosure up front: I'm the creator of **Dinou**, a full-stack React 19 framework ([dinou.dev](https://dinou.dev) · [GitHub](https://github.com/roggc/dinou)). I ran a comprehensive benchmark comparing **Dinou `10.0.12`** (official npm package) and **Next.js `16.5.0`** (`cacheComponents: true`, `reactCompiler: true`) on **React `19.3.1`** and **Node.js `24.23.0` LTS**, running the exact same application (identical components, local JSON data, CSS, `167` pages, and `96` layouts).
 
-The benchmark has **two separate components** (plus a **Bonus** section at the bottom testing Dinou's built-in standalone compiled Bun binary on the exact same droplet):
+The benchmark has **two separate components** (plus a **Bonus** section testing Dinou's built-in standalone compiled Bun binary on the exact same droplet):
 
 1. **Performance & footprint suite (`dev-start`, `hmr`, `build`, `bundle`, `load`, `memory`)** — executed on a dedicated **DigitalOcean CPU-Optimized droplet** (**4 Dedicated Intel Xeon Platinum 8168 vCPUs / 8 GB RAM**, Ubuntu 24.04 LTS, `n = 5` passes per metric, `200` concurrent connections, `30s` per round, `5s` warmup, `60s` timeout).
 2. **Functional verification & capability matrix (`scripts/verify.mjs`)** — an automated 100-check Playwright/HTTP suite run against both apps (`5` passes each) to ensure both benchmarked apps implement real rendering, caching, streaming, hydration, middleware, and Server Actions, and to map concrete architectural differences side by side.
@@ -100,23 +100,6 @@ If you want to interpret the `load` numbers quickly:
 
 *(Under closed-loop fixed concurrency, average latency scales roughly as `connections / throughput` via Little's Law, so the ratio column compares `req/s` only to avoid double-counting; raw `p97.5` and `p99` are kept side by side to show tail dispersion. Alongside production load: Dinou `10.0.12` also builds `1.65×` faster at `15.67 s` vs `25.82 s`, produces a `4.90×` smaller build output at `35.4 MB` vs `173.3 MB`, ships `~2×` less client JS at `121.1 KiB` vs `238.2 KiB` gzip / `105.8` vs `205.6 KiB` brotli — `42` emitted client JS files each — and uses `~17–18%` less RAM at `186.2 MB` idle / `568.4 MB` peak vs `224.9 MB` / `696.2 MB`.)*
 
-### Tail Behavior & Direct Diagnostic Proof on `/rigorous/ppr`
-
-Dinou `10.0.12` leads throughput (`req/s`) and median latency (`p50`) on all `12 / 12` routes and `p97.5`/`p99` on `10 / 12` routes. Next.js `16.5.0` posts lower upper-tail latency on `/rigorous/ppr` (`7.1%` lower `p97.5` at `1.03 s` vs `1.11 s` and `27.8%` lower `p99` at `7.49 s` vs `10.37 s`), on `/rigorous/hs-ppr` (`9.2%` lower `p99` at `8.48 s` vs `9.34 s`, while Dinou leads `req/s`, `p50`, and `p97.5`), and a virtual tie on `/dashboard` `p97.5` (`849 ms` vs `851 ms`, `0.2%`, while Dinou leads `req/s`, `p50`, and `p99`):
-
-| Metric on `/rigorous/ppr` | Dinou `10.0.12` | Next.js `16.5.0` |
-| --- | :---: | :---: |
-| **`req/s` (median)** | **`238.1`** (`35,290` reqs) | `219.5` (`32,588` reqs) |
-| **TTFB (`p50` / `p95`)** | **`2.64` / `3.11 ms`** | `2.65` / `18.35 ms` |
-| **`p50` (median)** | **`634 ms`** | `846 ms` |
-| **`p97.5`** | `1,106 ms` (`1.11 s`) | **`1,027 ms` (`1.03 s`)** |
-| **`p99`** | `10,371 ms` (`10.37 s`) | **`7,492 ms` (`7.49 s`)** |
-
-Notice the sharp jump between `p97.5` and `p99` on the non-static 3D Cube routes under Node.js (e.g., `1.11 s → 10.37 s` in Dinou and `1.03 s → 7.49 s` in Next.js on `/rigorous/ppr`). To test whether `/rigorous/ppr`'s `p99` tail comes from slow server rendering / GC pauses or from Linux `accept()` queue waiting under a 200-connection Keep-Alive burst, we ran an instrumented socket & request trace (`/__stats`) directly on `/rigorous/ppr` on the exact same droplet ([`diagnose-ppr.log`](https://github.com/roggc/dinou-benchmark/blob/master/results_dinou_10.0.12_nextjs_16.5.0/diagnose-ppr.log)):
-
-- **Clean `200`-connection burst (`30s`, `20`-req sequential warmup):** `234.67 req/s`, `p50 = 624 ms`, `p99 = 11,192 ms`, `0` errors — yet **inside Node.js, average render time was `490.46 ms`, max was `996 ms`, and `0` requests exceeded `1 s`**. Meanwhile, `Latest socket accepted at: +26.286s` (`Max wait accept() -> 1st req: 0.433s`), directly proving the `10–11 s` `p99` happens while sockets wait in the kernel `accept()` queue under Keep-Alive monopolization.
-- **Moderate concurrency (`50` connections, `30s`):** Throughput actually increased slightly to **`241.94 req/s`**, while **`p50` dropped to `198 ms` and `p99` collapsed `36×` to `305 ms`** (`max 294 ms` inside Node.js, `0` requests `> 1 s`, all `50/50` sockets accepted by `+1.570 s`).
-
 ---
 
 ## Why `dev-start` and `hmr` Are Slower in Dinou on Large Apps
@@ -152,7 +135,7 @@ Running the exact same `load` (`200` connections, `5 × 30s`, `0` errors) and `m
 | `/rigorous/hs-ppr` | **`369.1 req/s`** · `1.73 ms` · `497` / `794 ms` | `1.36×` | `1.82×` |
 | `/rigorous/triple` | **`278.9 req/s`** · `1.72 ms` · `657` / `1,389 ms` | `1.28×` | `1.71×` |
 
-Notice the tail latency column: **every single route stays under `1.39 s` `p99` even at `200` concurrent connections** (e.g., `/rigorous/ppr` drops from `10.37 s` on Node.js to **`876 ms`** on `./dist/server`, and `/rigorous/cache-slot` drops from `5.16 s` to **`1.09 s`**), with `0` errors (`100% OK`). That also independently corroborates the `diagnose-ppr.log` finding above: the `5–14 s` `p99` tails observed on both frameworks under Node.js stem from single-threaded Node/`libuv` `accept()` queueing rather than application/framework stalls.
+Notice the tail latency column: **every single route stays under `1.39 s` `p99` even at `200` concurrent connections** (e.g., `/rigorous/ppr` drops from `10.37 s` on Node.js to **`876 ms`** on `./dist/server`, and `/rigorous/cache-slot` drops from `5.16 s` to **`1.09 s`**), with `0` errors (`100% OK`). That also independently corroborates our droplet socket trace on `/rigorous/ppr` ([`diagnose-ppr.log`](https://github.com/roggc/dinou-benchmark/blob/master/results_dinou_10.0.12_nextjs_16.5.0/diagnose-ppr.log): `0` requests `> 1 s` inside Node at `200` connections, `p99 = 305 ms` at `50` connections): the `5–14 s` `p99` tails observed on both frameworks under Node.js stem from single-threaded Node/`libuv` `accept()` queueing rather than application/framework stalls.
 
 ---
 
