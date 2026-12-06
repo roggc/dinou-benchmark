@@ -1,13 +1,13 @@
-# I benchmarked Dinou 10.0.13 vs. Next.js 16.5.0 on a 167-page React 19.3.1 app — raw data, methodology, and limitations
+# I benchmarked Dinou 10.0.13 vs. Next.js 16.5.0 on a 160+-page React 19.3.1 app — raw data, methodology, and limitations
 
 Hi everyone!
 
-Full disclosure up front: I'm the creator of **Dinou**, a full-stack React 19 framework ([dinou.dev](https://dinou.dev) · [GitHub](https://github.com/roggc/dinou)). I benchmarked **Dinou `10.0.13`** (official npm package) against **Next.js `16.5.0`** (`cacheComponents: true`, `reactCompiler: true`, `compress: false`) on **React `19.3.1`** and **Node.js `24.23.0` LTS**, running the exact same **167-page / 96-layout** application (identical UI components, local JSON data, and CSS) on a dedicated **DigitalOcean CPU-Optimized droplet** (**4 Dedicated Intel Xeon Platinum 8168 vCPUs / 8 GB RAM**, Ubuntu 24.04 LTS, `n = 5` passes per metric).
+Full disclosure up front: I'm the creator of **Dinou**, a full-stack React 19 framework ([dinou.dev](https://dinou.dev) · [GitHub](https://github.com/roggc/dinou)). I benchmarked **Dinou `10.0.13`** (official npm package) against **Next.js `16.5.0`** (`cacheComponents: true`, `reactCompiler: true`, `compress: false`) on **React `19.3.1`** and **Node.js `24.23.0` LTS**, running the same **160+-page** application (`167` pages / `96` layouts / `551` source files in Dinou — which separates route configs into `238` `page_functions.ts`/`layout_functions.ts` files plus `5` opt-in `static-export` routes — vs. `161` pages / `90` layouts / `314` source files in Next.js; identical UI components, local JSON data, and CSS) on a dedicated **DigitalOcean CPU-Optimized droplet** (**4 Dedicated Intel Xeon Platinum 8168 vCPUs / 8 GB RAM**, Ubuntu 24.04 LTS, `n = 5` passes per metric).
 
 ## TL;DR
 
 - **Development DX (eager vs. lazy):** Next.js starts faster (`3.24 s` vs. `6.69 s`) and has faster HMR (`320 ms` vs. `531 ms`), while Dinou's eager compilation makes first visits to unvisited routes near-instant (`31 ms` on `/items/42`, `76 ms` on `/rigorous/triple` vs. `1,285 ms` and `2,179 ms` on Next.js).
-- **Production builds & disk output:** Dinou builds **`1.61×` faster** (`15.85 s` vs. `25.57 s`), emits **`4.88×` smaller** total build directories (`35.4 MB` vs. `172.7 MB`), and **`5.48×` smaller** runtime-only artifacts (`14.7 MB` vs. `80.4 MB`, excluding build caches like `.next/cache` and `.dinou/dist1`).
+- **Production builds & disk output:** Dinou's **cold** production build is **`1.61×` faster** (`15.85 s` vs. `25.57 s`, wiping `.dinou`/`.next` before each pass), emits **`4.88×` smaller** total build directories (`35.4 MB` vs. `172.7 MB`), and **`5.48×` smaller** runtime-only artifacts (`14.7 MB` vs. `80.4 MB`, excluding build caches like `.next/cache` and `.dinou/dist1`). On a warm cached no-op rebuild with `.next/cache` persisted (as seen in `verify.log`), Next.js drops to `10.1 s` vs. Dinou's clean `16.1 s`.
 - **Client JavaScript & RAM:** Dinou ships **`49.2%` less gzipped client JS** (`121.1` vs. `238.2 KiB`, `42` files each) and uses **`16.8%` less idle / `20.4%` less peak RSS** (`186.2 / 550.2 MB` vs. `224.0 / 691.6 MB`).
 - **Production throughput (Node.js 1:1):** Dinou records higher median throughput on all `12 / 12` routes (`1.09×`–`2.09×`, `0` errors), though three routes sit in a narrow `9–11%` band (`/rigorous/ppr`, `/dashboard`, `/rigorous/hs-cache-slot`). Next.js posts lower `p99` on `/rigorous/ppr` and `/rigorous/hs-ppr`, lower `p97.5` on `/dashboard` and `/rigorous/ppr`, and lower unloaded TTFB on `/ppr` and the 6 non-static 3D Cube routes.
 - **Functional verification (`scripts/verify.mjs`):** 100 automated Playwright/HTTP checks (`5` passes each on the same droplet) mapping architectural tradeoffs in caching/refresh granularity, plus two concrete behaviors observed on Next.js `16.5.0` in our environment.
@@ -17,7 +17,7 @@ This is a synthetic benchmark on a single application and machine, not a univers
 
 ---
 
-## Build, Footprint & Development DX (`167` Pages / `96` Layouts / `551` Files)
+## Build, Footprint & Development DX (`167` Dinou / `161` Next.js Pages)
 
 | Metric (`n = 5` medians) | Dinou `10.0.13` | Next.js `16.5.0` | Comparison |
 | --- | :---: | :---: | :--- |
@@ -25,14 +25,14 @@ This is a synthetic benchmark on a single application and machine, not a univers
 | **Dev first visit `/items/42`** *(0 ms sleep)* | **`31 ms`** | `1,285 ms` | Dinou **`41.5×` faster** *(already compiled)* |
 | **Dev first visit `/rigorous/triple`** *(25 ms sleep)* | **`76 ms`** | `2,179 ms` | Dinou **`28.7×` faster** *(already compiled)* |
 | **HMR edit → DOM** *(real Chromium)* | `531 ms` | **`320 ms`** | Next.js **`1.66×` faster** *(Turbopack incremental graph)* |
-| **Production build time** | **`15.85 s`** | `25.57 s` | Dinou **`1.61×` faster** |
+| **Production build time (cold)** | **`15.85 s`** | `25.57 s` | Dinou **`1.61×` faster** *(clean build, caches wiped)* |
 | **Build dir — total on disk** *(`.dinou` vs `.next`)* | **`35.4 MB`** | `172.7 MB` | Dinou **`4.88×` smaller** |
 | **Build dir — runtime artifacts only** | **`14.7 MB`** | `80.4 MB` | Dinou **`5.48×` smaller** |
 | **Client JS (`42` vs `42` files — gzip / brotli)** | **`121.1` / `105.8 KiB`** | `238.2` / `205.6 KiB` | Dinou **`49.2%` less gzip** (`1.97×`) |
 | **Server RSS (idle / peak under load, Node.js)** | **`186.2` / `550.2 MB`** | `224.0` / `691.6 MB` | Dinou **`16.8%` / `20.4%` less RAM** |
 
 - **Eager vs. lazy in `dev`:** `dev-start.mjs` wipes `.dinou`/`.next` before each of the 5 cold starts. Next.js boots `/` in `3.24 s`, but visiting just `/items/42` (`+1.29 s`) and `/rigorous/triple` (`+2.18 s`) brings cumulative cold time to `6.71 s` — roughly equal to Dinou's upfront `6.69 s` (+ `0.03 s` + `0.08 s` = `6.80 s`) with all 167 routes already compiled. Next.js still clearly leads HMR (`320 ms` vs. `531 ms`).
-- **Build output breakdown ([`build.json`](https://github.com/roggc/dinou-benchmark/blob/master/results_dinou_10.0.13_nextjs_16.5.0/build.json)):** Measured recursively via `fs.stat` (not a compressed container image). Of Next.js's `172.7 MB`, `91.9 MB` is `.next/cache` (build cache); excluding build-only caches/types/diagnostics (`.next/cache`, `types`, `diagnostics`, `trace` on Next.js; `.dinou/dist1` `16.0 MB`, `netlify` `3.0 MB`, `routes`, `types` on Dinou), runtime-required artifacts are **`14.7 MB`** (`.dinou/dist2` + `node` + `dist3`) vs. **`80.4 MB`** (`.next/server` + `static` + manifests).
+- **Cold vs. warm builds & output breakdown ([`build.json`](https://github.com/roggc/dinou-benchmark/blob/master/results_dinou_10.0.13_nextjs_16.5.0/build.json)):** `build.mjs` wipes `.dinou`/`.next` before each of the 5 runs (measuring clean CI cold builds); when `.next/cache` (`91.9 MB`) is left warm with no source changes (as in [`verify.log`](https://github.com/roggc/dinou-benchmark/blob/master/results_dinou_10.0.13_nextjs_16.5.0/verify.log)), Next.js completes a cached rebuild in `10.1 s` vs. Dinou's clean `16.1 s`. Sizes are measured recursively via `fs.stat` (not a compressed container image): excluding build-only caches/types/diagnostics (`.next/cache`, `types`, `diagnostics`, `trace` on Next.js; `.dinou/dist1` `16.0 MB`, `netlify` `3.0 MB`, `routes`, `types` on Dinou), runtime-required artifacts are **`14.7 MB`** (`.dinou/dist2` + `node` + `dist3`) vs. **`80.4 MB`** (`.next/server` + `static` + manifests).
 
 ---
 

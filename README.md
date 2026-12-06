@@ -1,6 +1,6 @@
 # dinou-benchmark
 
-Reproducible benchmark and E2E verification suite comparing **Dinou** (`dinou@10.0.13`, official npm package) and **Next.js** (`next@16.5.0`, `cacheComponents: true`, `reactCompiler: true`, `compress: false`) — pinned versions managed centrally in [`bench.config.mjs`](./bench.config.mjs) — running **the exact same application** (identical local data, identical React 19 components, identical CSS, `167` pages / `96` layouts) across **12 production load routes** (`5` baseline + `7` vertices of the **3D Caching & Streaming Cube**) and **100 standard `1:1 Parity` E2E verification checks (`#1–#100`)** (plus `5` opt-in `Dinou-Core` infrastructure checks `#101–#105`).
+Reproducible benchmark and E2E verification suite comparing **Dinou** (`dinou@10.0.13`, official npm package) and **Next.js** (`next@16.5.0`, `cacheComponents: true`, `reactCompiler: true`, `compress: false`) — pinned versions managed centrally in [`bench.config.mjs`](./bench.config.mjs) — running **the same application** (identical local data, identical React 19 components, identical CSS; `167` pages / `96` layouts / `551` source files in Dinou — incl. `238` separate `page_functions.ts`/`layout_functions.ts` files and `5` opt-in `static-export` routes — vs. `161` pages / `90` layouts / `314` source files in Next.js) across **12 production load routes** (`5` baseline + `7` vertices of the **3D Caching & Streaming Cube**) and **100 standard `1:1 Parity` E2E verification checks (`#1–#100`)** (plus `5` opt-in `Dinou-Core` infrastructure checks `#101–#105`).
 
 ---
 
@@ -38,11 +38,11 @@ Reproducible benchmark and E2E verification suite comparing **Dinou** (`dinou@10
 
 > In our five observed runs ([`load.json`](./results_dinou_10.0.13_nextjs_16.5.0/load.json)), all `12 / 12` routes showed non-overlapping `min–max` throughput ranges (descriptive only, not confidence intervals), with narrow `9–11%` margins on `/rigorous/ppr`, `/dashboard`, and `/rigorous/hs-cache-slot`; Next.js posts lower unloaded TTFB on `/ppr` and the 6 non-static 3D Cube routes, lower `p99` on `/rigorous/ppr` and `/rigorous/hs-ppr`, and lower `p97.5` on `/dashboard` and `/rigorous/ppr`. Direct droplet instrumentation on `/rigorous/ppr` ([`diagnose-ppr.log`](./results_dinou_10.0.13_nextjs_16.5.0/diagnose-ppr.log)) recorded `0` requests `> 1s` inside Node.js across all 3 scenarios (`max 872–878 ms` at 200 connections, `Latest socket accepted at +25.421s`; `p99 = 319 ms` at `50` connections), suggesting much of the extreme `5–14 s` `p99` latency on both frameworks originates before requests enter Node's request-processing path during the initial 200-connection burst.
 
-### 1.3 Build, Bundle, Memory & Dev Experience (`167` Pages / `96` Layouts / `551` Source Files)
+### 1.3 Build, Bundle, Memory & Dev Experience (`167` Dinou / `161` Next.js Pages)
 
 | Metric | Dinou `10.0.13` | Next.js `16.5.0` | Comparison |
 | --- | :---: | :---: | :--- |
-| **Production build (s, median)** | **15.85 s** | 25.57 s | Dinou **1.61× faster** |
+| **Production build — cold (s, median)** | **15.85 s** | 25.57 s | Dinou **1.61× faster** *(clean build wiping `.dinou`/`.next`; warm cached rebuild in `verify.log`: Next.js `10.1 s` via `.next/cache` vs. Dinou `16.1 s`)* |
 | **Output size — total build dir (MB)** | **35.4 MB** | 172.7 MB | Dinou **4.88× smaller** *(full `.dinou` vs `.next`)* |
 | **Output size — runtime artifacts only (MB)** | **14.7 MB** | 80.4 MB | Dinou **5.48× smaller** *(excl. `.next/cache` `91.9 MB`, `.dinou/dist1` `16.0 MB`, `netlify`, `types`)* |
 | **Client JS — Gzip (`42` vs `42` files)** | **121.1 KiB** | 238.2 KiB | Dinou **49.2% less (`1.97×`)** |
@@ -52,7 +52,7 @@ Reproducible benchmark and E2E verification suite comparing **Dinou** (`dinou@10
 | **Dev cold start `/` (s, median)** | 6.69 s | **3.24 s** | Next.js **2.06× faster** *(lazy on-demand compile vs. Dinou eager compile)* |
 | **Dev first visit `/items/42` (ms, median)** | **31 ms** | 1,285 ms | Dinou **41.5× faster** *(already compiled vs. Turbopack on-demand)* |
 | **Dev first visit `/rigorous/triple` (ms, median)** | **76 ms** | 2,179 ms | Dinou **28.7× faster** *(already compiled vs. Turbopack on-demand)* |
-| **HMR edit → DOM (ms, median)** | 531 ms | **320 ms** | Next.js **1.66× faster** *(Turbopack incremental graph on 167-page app)* |
+| **HMR edit → DOM (ms, median)** | 531 ms | **320 ms** | Next.js **1.66× faster** *(Turbopack incremental graph on 161-page app)* |
 
 ### 1.4 Bonus: Dinou `10.0.13` Standalone Compiled Executable (`dinou build:bun:pure:compile` → `./dist/server`)
 

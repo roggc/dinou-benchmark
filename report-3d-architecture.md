@@ -60,7 +60,7 @@ In Dinou, all three axes remain independently addressable across the **server ca
 **Tradeoffs of Dinou's model:**
 - **Explicit API surface:** Developers opt into surgical granularity using explicit primitives (`<DinouCacheSlot id tags>`, `refreshSlot()`, `revalidateLayout()` vs. `revalidatePage()`, `router.refresh({ layout: true })`).
 - **Client router state complexity:** Supporting `slotOverrideCache`, mounted-slot registries, and per-slot LWW ordering requires a dedicated client slot runtime (though Dinou's total client JS remains smaller: `121.1 KiB` vs. `238.2 KiB` gzip).
-- **Eager `dev` compilation:** On this 167-page / 551-file benchmark app, `dinou dev` compiles routes eagerly at startup, making cold dev start (`6.69 s` vs. `3.24 s` after wiping build caches) and HMR (`531 ms` vs. `320 ms`) slower than Next.js's lazy Turbopack pipeline — in exchange for near-instant cold first visits to unvisited routes once started (`31 ms` vs. `1,285 ms` on `/items/42`, and `76 ms` vs. `2,179 ms` on `/rigorous/triple`).
+- **Eager `dev` compilation:** On this benchmark app (`167` pages / `551` source files in Dinou vs. `161` pages / `314` source files in Next.js), `dinou dev` compiles routes eagerly at startup, making cold dev start (`6.69 s` vs. `3.24 s` after wiping build caches) and HMR (`531 ms` vs. `320 ms`) slower than Next.js's lazy Turbopack pipeline — in exchange for near-instant cold first visits to unvisited routes once started (`31 ms` vs. `1,285 ms` on `/items/42`, and `76 ms` vs. `2,179 ms` on `/rigorous/triple`).
 
 ### 2.2 Next.js `16.5.0` (`cacheComponents: true`) — Transparent Server Caching + Route-Wide Client Refresh
 
@@ -72,7 +72,7 @@ In Next.js 16, `"use cache"` + `cacheTag` / `cacheLife` + PPR operate primarily 
 
 **Strengths & rationale of Next.js's model:**
 - **Smaller client caching mental model:** Developers do not assign client-visible IDs to cached subtrees or manage slot-level client refresh APIs; calling `router.refresh()` prioritizes global route consistency from a single server render pass.
-- **Fast cold `dev` boot & HMR on large apps:** Turbopack compiles routes lazily on demand in development, keeping cold `dev-start` fast (`3.24 s`) and HMR fast (`320 ms`) even on a 167-page app (paying the compilation cost on first visit to each unvisited route: `1,285 ms` on `/items/42` and `2,179 ms` on `/rigorous/triple`).
+- **Fast cold `dev` boot & HMR on large apps:** Turbopack compiles routes lazily on demand in development, keeping cold `dev-start` fast (`3.24 s`) and HMR fast (`320 ms`) even on a 161-page app (paying the compilation cost on first visit to each unvisited route: `1,285 ms` on `/items/42` and `2,179 ms` on `/rigorous/triple`).
 - **Ecosystem maturity:** Broad third-party library compatibility, documentation, and managed hosting integrations.
 
 **Costs of Next.js's model when axes intersect:**
@@ -151,10 +151,10 @@ Recorded on the dedicated 4-vCPU Intel Xeon droplet (**Node.js `v24.23.0` LTS**,
 | **Caching & Invalidation Model** | Client-addressable 3D boundaries (`revalidateLayout`/`Page`, `refreshSlot`, page-only `router.refresh`, `slotOverrideCache`, LWW, rollback) | Server-side transparent `"use cache"` + route-wide `router.refresh()` and `revalidatePath()` |
 | **`1:1 Parity` Verification (`100` checks × `5`, droplet)** | **`100 / 100` PASS** (`500 / 500`, `0` flaky) | **`67 / 100` PASS** · `2` `RC-14` race-flaky (`#42`, `#66`) · `31` FAIL (`339 / 500`: `26` checks from `11` documented limitations / Dinou advantages, `7` checks from `3` genuine Next.js bugs/regressions) |
 | **Production Load — Node.js 1:1 (`12` routes, `200` conn)** | **Leads `12 / 12` routes in `req/s` & `p50`** (`1.09×` to `2.09×` req/s, `0` errors; leads `p97.5` on `10 / 12` and `p99` on `10 / 12`) | Lower throughput on all `12 / 12` routes (`0` errors; lower `p97.5` on `/dashboard` & `/rigorous/ppr`; lower `p99` on `/rigorous/ppr` & `/rigorous/hs-ppr`) |
-| **Build Time & Disk Output (`167` pages)** | **`15.85 s`** · **`35.4 MB`** total (**`14.7 MB`** runtime only) | `25.57 s` · `172.7 MB` total (`80.4 MB` runtime only) |
+| **Cold Build Time & Disk Output (`167` / `161` pages)** | **`15.85 s`** · **`35.4 MB`** total (**`14.7 MB`** runtime only) | `25.57 s` cold (`10.1 s` warm cached) · `172.7 MB` total (`80.4 MB` runtime only) |
 | **Client JS (`42` vs `42` browser files)** | **`121.1 KiB` gzip** (`105.8 KiB` brotli) | `238.2 KiB` gzip (`205.6 KiB` brotli) |
 | **Memory Footprint (RSS, Node.js)** | **`186.2 MB` idle** · **`550.2 MB` peak** | `224.0 MB` idle · `691.6 MB` peak |
-| **Dev Cold Start, First Visit & HMR (`167` pages)** | `6.69 s` cold start · **`31 ms` / `76 ms` first visit** · `531 ms` HMR *(eager startup compile)* | **`3.24 s` cold start** · `1,285 ms` / `2,179 ms` first visit · **`320 ms` HMR** *(lazy on-demand Turbopack)* |
+| **Dev Cold Start, First Visit & HMR (`167` / `161` pages)** | `6.69 s` cold start · **`31 ms` / `76 ms` first visit** · `531 ms` HMR *(eager startup compile)* | **`3.24 s` cold start** · `1,285 ms` / `2,179 ms` first visit · **`320 ms` HMR** *(lazy on-demand Turbopack)* |
 | **Built-in Standalone Compiled Executable (Bonus, non-1:1 runtime)** | **`dinou build:bun:pure:compile` (`./dist/server`)**: `86.9 MB` idle / `331.4 MB` peak, up to `4,136.4 req/s`, all `12/12` routes `p99 <= 1.43 s` ([`bench-bun-load.log`](./results_dinou_10.0.13_nextjs_16.5.0/bench-bun-load.log)) | Not built in (standard Node.js `next start` / standalone server) |
 | **Ecosystem & Maturity** | Smaller, focused RSC framework | Vast ecosystem, tooling, and managed platform integrations |
 
