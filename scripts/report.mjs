@@ -176,8 +176,11 @@ if (load) {
     }
   }
   lines.push("");
+  const loadNote =
+    load[0]?.note ||
+    "autocannon does not expose exact p95; p97.5 is used as an upper bound.";
   lines.push(
-    `Load test: ${load[0]?.connections ?? "—"} connections, ${load[0]?.durationSeconds ?? "—"} s per round, ${load[0]?.runs ?? "—"} rounds, median across rounds. autocannon does not expose exact p95; p97.5 is used as an upper bound.`
+    `Load test: ${load[0]?.connections ?? "—"} connections, ${load[0]?.durationSeconds ?? "—"} s per round, ${load[0]?.runs ?? "—"} rounds, median across rounds. ${loadNote}`
   );
   lines.push("");
 }
@@ -191,8 +194,23 @@ if (build || dev || hmr || bundle || memory) {
     lines.push(`| ${name} | ` + ids.map((id) => fn(id)).join(" | ") + " |");
   };
   row("Production build (s, median)", (id) => fmt(byId(build, id)?.medianSeconds, 2));
-  row("Output size (MB)", (id) => fmt((byId(build, id)?.outputBytes ?? 0) / 1e6, 1));
-  row("Dev cold start (s, median)", (id) => fmt(byId(dev, id)?.medianSeconds, 2));
+  row("Output size — total build dir (MB)", (id) => fmt((byId(build, id)?.outputBytes ?? 0) / 1e6, 1));
+  if ((build ?? []).some((b) => b.runtimeOutputBytes !== undefined)) {
+    row("Output size — runtime artifacts only (MB)", (id) => {
+      const val = byId(build, id)?.runtimeOutputBytes;
+      return val === undefined ? "—" : fmt(val / 1e6, 1);
+    });
+  }
+  row("Dev cold start `/` (s, median)", (id) => fmt(byId(dev, id)?.medianSeconds, 2));
+  const firstVisitRoutes = Object.keys(
+    (dev ?? []).find((d) => d.firstVisit && Object.keys(d.firstVisit).length > 0)?.firstVisit ?? {}
+  );
+  for (const fvRoute of firstVisitRoutes) {
+    row(`Dev first visit \`${fvRoute}\` (ms, median)`, (id) => {
+      const val = byId(dev, id)?.firstVisit?.[fvRoute]?.medianMs;
+      return val === undefined ? "—" : fmt(val, 0);
+    });
+  }
   row("HMR edit → DOM (ms, median)", (id) => fmt(byId(hmr, id)?.medianMs, 0));
   row("Client JS (KiB gzip)", (id) => fmt((byId(bundle, id)?.gzipBytes ?? 0) / 1024, 1));
   row("Client JS (KiB brotli)", (id) => fmt((byId(bundle, id)?.brotliBytes ?? 0) / 1024, 1));

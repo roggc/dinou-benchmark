@@ -60,7 +60,9 @@ for (const fw of frameworks) {
 
       const ttfbSamples = [];
       for (let i = 0; i < 30; i += 1) {
-        const res = await timedFetch(url);
+        // Request identity encoding so TTFB probes measure uncompressed server latency
+        // on both frameworks (matching autocannon, which sends no Accept-Encoding).
+        const res = await timedFetch(url, { headers: { "accept-encoding": "identity" } });
         ttfbSamples.push(res.firstChunkMs);
       }
 
@@ -141,7 +143,7 @@ for (const fw of frameworks) {
     runs: setup.load.runs,
     routes: perRoute,
     at: new Date().toISOString(),
-    note: "autocannon does not expose exact p95; p97.5 is used as an upper bound. Percentiles reported are the median of that percentile across runs.",
+    note: "TTFB probes send Accept-Encoding: identity (uncompressed parity with autocannon). autocannon does not expose exact p95; p97.5 is used as an upper bound. Percentiles reported are the median of that percentile across runs.",
   });
 }
 
