@@ -107,7 +107,7 @@ for (const fw of frameworks) {
   }
 
   console.log(
-    `${fw.name} ${fw.version}: build ${times.map((t) => round(t, 1)).join(" / ")} s · output ${round(size / 1e6, 1)} MB (runtime ${round(runtimeSize / 1e6, 1)} MB)`
+    `${fw.name} ${fw.version}: build ${times.map((t) => round(t, 1)).join(" / ")} s (median ${round(median(times), 2)} s) · output ${round(size / 1e6, 1)} MB (runtime ${round(runtimeSize / 1e6, 1)} MB)`
   );
   results.push({
     framework: fw.id,
