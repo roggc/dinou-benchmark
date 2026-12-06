@@ -137,7 +137,7 @@ Running the exact same `load` (`200` connections, `5 × 30s`, `0` errors) and `m
 | `/rigorous/hs-ppr` | **`369.1 req/s`** · `1.73 ms` · `497` / `794 ms` | `1.36×` | `1.82×` |
 | `/rigorous/triple` | **`278.9 req/s`** · `1.72 ms` · `657` / `1,389 ms` | `1.28×` | `1.71×` |
 
-Notice the tail latency column: **every single route stays under `1.39 s` `p99` even at `200` concurrent connections** (e.g., `/rigorous/ppr` drops from `10.37 s` on Node.js to **`876 ms`** on `./dist/server`, and `/rigorous/cache-slot` drops from `5.16 s` to **`1.09 s`**), with `0` errors (`100% OK`) — independently corroborating that the `5–14 s` `p99` spikes on Node.js stem from single-threaded Node/`libuv` `accept()` queueing rather than framework stalls.
+Notice the tail latency column: **every single route stays under `1.39 s` `p99` even at `200` concurrent connections** (e.g., `/rigorous/ppr` drops from `10.37 s` on Node.js to **`876 ms`** on `./dist/server`, and `/rigorous/cache-slot` drops from `5.16 s` to **`1.09 s`**), with `0` errors (`100% OK`) — consistent with the `5–14 s` `p99` spikes on Node.js stemming from single-threaded Node/`libuv` `accept()` queueing rather than framework stalls.
 
 ---
 
