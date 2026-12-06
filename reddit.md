@@ -7,7 +7,7 @@ Full disclosure up front: I'm the creator of **Dinou**, a full-stack React 19 fr
 The benchmark has **two separate components** (plus a **Bonus** section testing Dinou's built-in standalone compiled Bun binary on the exact same droplet):
 
 1. **Performance & footprint suite (`dev-start`, `hmr`, `build`, `bundle`, `load`, `memory`)** — executed on a dedicated **DigitalOcean CPU-Optimized droplet** (**4 Dedicated Intel Xeon Platinum 8168 vCPUs / 8 GB RAM**, Ubuntu 24.04 LTS, `n = 5` passes per metric, `200` concurrent connections, `30s` per round, `5s` warmup, `60s` timeout).
-2. **Functional verification & capability matrix (`scripts/verify.mjs`)** — an automated 100-check Playwright/HTTP suite run against both apps (`5` passes each) to ensure both benchmarked apps implement real rendering, caching, streaming, hydration, middleware, and Server Actions, and to map concrete architectural differences side by side.
+2. **Functional verification (`scripts/verify.mjs`)** — an automated 100-check Playwright/HTTP suite run against both apps (`5` passes each) to ensure both benchmarked apps implement real rendering, caching, streaming, hydration, middleware, and Server Actions, and to map concrete architectural differences side by side.
 
 ---
 
@@ -141,7 +141,7 @@ Notice the tail latency column: **every single route stays under `1.39 s` `p99` 
 
 ---
 
-## Capability Comparison & Functional Verification
+## Functional Verification (`scripts/verify.mjs`)
 
 Both benchmarked apps are backed by an automated 100-check Playwright/HTTP suite (`scripts/verify.mjs`, `5` runs per framework) to verify that caching, streaming, hydration, middleware, and Server Actions actually work rather than cutting corners. Because I wrote that suite around Dinou's feature matrix, presenting a raw pass-rate score for Next.js would be circular (many checks test primitives Next.js does not aim to provide, such as client-side `refreshSlot()`). Instead, here is the capability matrix observed across both apps, followed by the specific Next.js `16.5.0` runtime issues encountered:
 
