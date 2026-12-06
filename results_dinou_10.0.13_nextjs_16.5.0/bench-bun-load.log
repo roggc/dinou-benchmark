@@ -1,0 +1,15 @@
+$ node scripts/load.mjs --only=dinou
+
+=== load: Dinou 10.0.13 ===
+  /                          ttfb    1.09 ms ·  3965.3 req/s · p50 45 / p99 90 ms · 0 errors (100% OK)
+  /items/42                  ttfb    0.71 ms ·  4136.4 req/s · p50 42 / p99 83 ms · 0 errors (100% OK)
+  /dashboard                 ttfb    3.77 ms ·   384.5 req/s · p50 495 / p99 725 ms · 0 errors (100% OK)
+  /ppr                       ttfb    1.83 ms ·   637.8 req/s · p50 307 / p99 405 ms · 0 errors (100% OK)
+  /messages                  ttfb    2.41 ms ·   451.8 req/s · p50 431 / p99 563 ms · 0 errors (100% OK)
+  /rigorous/hs               ttfb    0.73 ms ·  3646.9 req/s · p50 49 / p99 82 ms · 0 errors (100% OK)
+  /rigorous/cache-slot       ttfb    3.86 ms ·   266.5 req/s · p50 735 / p99 1146 ms · 0 errors (100% OK)
+  /rigorous/ppr              ttfb    1.76 ms ·   304.8 req/s · p50 635 / p99 909 ms · 0 errors (100% OK)
+  /rigorous/ppr-cache-slot   ttfb    2.25 ms ·   267.7 req/s · p50 689 / p99 1404 ms · 0 errors (100% OK)
+  /rigorous/hs-cache-slot    ttfb    4.45 ms ·   231.2 req/s · p50 843 / p99 1323 ms · 0 errors (100% OK)
+  /rigorous/hs-ppr           ttfb    1.85 ms ·   345.7 req/s · p50 561 / p99 812 ms · 0 errors (100% OK)
+  /rigorous/triple           ttfb    2.14 ms ·   263.9 req/s · p50 706 / p99 1430 ms · 0 errors (100% OK)
