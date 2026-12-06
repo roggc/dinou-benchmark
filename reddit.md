@@ -1,8 +1,8 @@
-# Dinou vs. Next.js: A Comprehensive Benchmark Comparison (Dinou 10.0.12 vs. Next.js 16.5.0)
+# Benchmark: Dinou 10.0.12 vs. Next.js 16.5.0 (React 19.3.1, 167-Page App)
 
 Hi everyone!
 
-Full disclosure up front: I'm the creator of **Dinou**, a full-stack React 19 framework ([dinou.dev](https://dinou.dev) · [GitHub](https://github.com/roggc/dinou)). I ran a comprehensive benchmark comparing **Dinou `10.0.12`** (official npm package) and **Next.js `16.5.0`** (`cacheComponents: true`, `reactCompiler: true`) on **React `19.3.1`** and **Node.js `24.23.0` LTS**, running the exact same application (identical components, local JSON data, CSS, `167` pages, and `96` layouts).
+Full disclosure up front: I'm the creator of **Dinou**, a full-stack React 19 framework ([dinou.dev](https://dinou.dev) · [GitHub](https://github.com/roggc/dinou)). I ran a benchmark comparing **Dinou `10.0.12`** (official npm package) and **Next.js `16.5.0`** (`cacheComponents: true`, `reactCompiler: true`) on **React `19.3.1`** and **Node.js `24.23.0` LTS**, running the exact same application (identical components, local JSON data, CSS, `167` pages, and `96` layouts).
 
 The benchmark has **two separate components** (plus a **Bonus** section testing Dinou's built-in standalone compiled Bun binary on the exact same droplet):
 
