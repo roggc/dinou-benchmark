@@ -143,7 +143,7 @@ Notice the tail latency column: **every single route stays under `1.39 s` `p99` 
 
 ## Functional Verification (`scripts/verify.mjs`)
 
-Both benchmarked apps are backed by an automated 100-check Playwright/HTTP suite (`scripts/verify.mjs`, `5` runs per framework) to verify that caching, streaming, hydration, middleware, and Server Actions actually work rather than cutting corners. Because I wrote that suite around Dinou's feature matrix, presenting a raw pass-rate score for Next.js would be circular (many checks test primitives Next.js does not aim to provide, such as client-side `refreshSlot()`). Instead, here is the capability matrix observed across both apps, followed by the specific Next.js `16.5.0` runtime issues encountered:
+Both benchmarked apps are backed by an automated 100-check Playwright/HTTP suite (`scripts/verify.mjs`, `5` runs per framework) to verify that caching, streaming, hydration, middleware, and Server Actions actually work rather than cutting corners. Because I wrote that suite around Dinou's feature matrix, presenting a raw pass-rate score for Next.js would be circular (many checks test primitives Next.js does not aim to provide, such as client-side `refreshSlot()`). Instead, here is the capability matrix observed across both apps based on `scripts/verify.mjs`, followed by the specific Next.js `16.5.0` runtime issues encountered:
 
 | Capability | Dinou `10.0.12` | Next.js `16.5.0` | Notes |
 | --- | :---: | :---: | --- |
