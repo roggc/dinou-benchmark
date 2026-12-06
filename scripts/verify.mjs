@@ -8888,13 +8888,48 @@ for (const fw of frameworks) {
           }
 
           // Oversized Server Action body (> 1 MB default limit) -> 413 Payload Too Large (and must not execute)
+          // Use node:http.request instead of undici fetch() so an early HTTP 413 + Connection: close
+          // (closing the socket before draining >1 MB) surfaces the 413 status cleanly on Windows
+          // instead of aborting with ECONNRESET during request-body write.
           const bigPayload = fw.id.startsWith("dinou")
             ? JSON.stringify({ id: JSON.parse(capturedActionReq.postData).id, args: ["X".repeat(1_250_000)] })
             : JSON.stringify(["X".repeat(1_250_000)]);
-          const bigRes = await labeledFetch("oversized-413", capturedActionReq.url, {
-            method: "POST",
-            headers: replayHeaders({ origin: base }),
-            body: bigPayload,
+          const bigPayloadBuf = Buffer.from(bigPayload, "utf8");
+          const bigRes = await new Promise((resolve, reject) => {
+            const targetUrl = new URL(capturedActionReq.url);
+            let settled = false;
+            const reqHeaders = {
+              ...replayHeaders({ origin: base }),
+              "content-length": String(bigPayloadBuf.length),
+              connection: "close",
+            };
+            const req = http.request(
+              {
+                hostname: targetUrl.hostname,
+                port: targetUrl.port || 80,
+                path: `${targetUrl.pathname}${targetUrl.search}`,
+                method: "POST",
+                headers: reqHeaders,
+                timeout: 15_000,
+              },
+              (res) => {
+                res.resume();
+                if (!settled) {
+                  settled = true;
+                  resolve({ status: res.statusCode ?? 0 });
+                }
+              }
+            );
+            req.on("timeout", () => {
+              req.destroy(new Error("[oversized-413] request timeout"));
+            });
+            req.on("error", (err) => {
+              if (!settled) {
+                settled = true;
+                reject(new Error(`[oversized-413] ${err?.code || err?.message || err}`));
+              }
+            });
+            req.end(bigPayloadBuf);
           });
           assert(
             bigRes.status === 413,
