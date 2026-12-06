@@ -30,13 +30,13 @@ Reproducible benchmark and E2E verification suite comparing **Dinou** (`dinou@10
 | `/messages` | `ssr` | **`377.9 req/s`** · `2.97 ms` · `500` / `2,529 ms` | `278.7 req/s` · `5.55 ms` · `682` / `3,221 ms` | **1.36×** |
 | `/rigorous/hs` | `hs` | **`1,730.4 req/s`** · `1.07 ms` · `103` / `147 ms` | `1,269.3 req/s` · `1.88 ms` · `141` / `203 ms` | **1.36×** |
 | `/rigorous/cache-slot` | `cache-slot` | **`239.2 req/s`** · `4.38 ms` · `350` / `5,157 ms` | `190.0 req/s` · `2.56 ms` · `785` / `13,716 ms` | **1.26×** |
-| `/rigorous/ppr` | `ppr-rigorous` | **`238.1 req/s`** · `2.64 ms` · `634` / `10,371 ms` | `219.5 req/s` · `2.65 ms` · `846` / `7,492 ms` | **1.08×** |
+| `/rigorous/ppr` | `ppr-rigorous` | **`238.1 req/s`** · `2.64 ms` · `634` / `10,371 ms` | `219.5 req/s` · `2.65 ms` · `846` / `7,492 ms` | `~1.08×` *(near parity)* |
 | `/rigorous/ppr-cache-slot` | `ppr+slot` | **`205.9 req/s`** · `2.80 ms` · `412` / `6,215 ms` | `168.0 req/s` · `2.51 ms` · `1,072` / `10,484 ms` | **1.23×** |
 | `/rigorous/hs-cache-slot` | `hs+slot` | **`212.5 req/s`** · `4.68 ms` · `372` / `6,269 ms` | `190.0 req/s` · `2.24 ms` · `811` / `14,324 ms` | **1.12×** |
 | `/rigorous/hs-ppr` | `hs+ppr` | **`270.7 req/s`** · `2.64 ms` · `488` / `9,339 ms` | `203.2 req/s` · `2.55 ms` · `902` / `8,478 ms` | **1.33×** |
 | `/rigorous/triple` | `triple` | **`217.7 req/s`** · `3.12 ms` · `396` / `6,256 ms` | `163.0 req/s` · `2.65 ms` · `1,103` / `10,940 ms` | **1.34×** |
 
-> Direct droplet socket instrumentation on `/rigorous/ppr` ([`diagnose-ppr.log`](./results_dinou_10.0.12_nextjs_16.5.0/diagnose-ppr.log)) confirms `0` requests `> 1s` inside Node.js (`max 996 ms` at 200 connections, `Latest socket accepted at +26.286s`) and `p99 = 305 ms` / `241.94 req/s` at `50` connections — verifying that the `5–14 s` `p99` tails under Node.js stem from Linux `accept()` queue waiting rather than slow server rendering.
+> Across the 5 rounds ([`load.json`](./results_dinou_10.0.12_nextjs_16.5.0/load.json)), `11 / 12` routes have non-overlapping `[min–max]` `req/s` intervals, while `/rigorous/ppr` (`222–245` vs. `203–224 req/s`) overlaps slightly (with Next.js posting lower `p99` on `/rigorous/ppr` and `/rigorous/hs-ppr`). Direct droplet socket instrumentation on `/rigorous/ppr` ([`diagnose-ppr.log`](./results_dinou_10.0.12_nextjs_16.5.0/diagnose-ppr.log)) confirms `0` requests `> 1s` inside Node.js (`max 996 ms` at 200 connections, `Latest socket accepted at +26.286s`) and `p99 = 305 ms` / `241.94 req/s` at `50` connections — showing that the `5–14 s` `p99` tails on both frameworks under Node.js stem from Linux `accept()` queue waiting rather than slow server rendering.
 
 ### 1.3 Build, Bundle, Memory & Dev Experience (`167` Pages / `96` Layouts / `551` Source Files)
 
@@ -234,7 +234,7 @@ See [`report-bench-structure.md`](./report-bench-structure.md) and [`report-infr
 ## 7. Documented Framework Differences (Dinou vs. Next.js)
 
 1. **Horizontal Segmentation (`layout.rsc` vs. `page.rsc`) & Lazy HTML Re-Composition.**
-   - **Dinou** persists `layout.rsc` + `layout.metadata.json` independently from `page.rsc` + `metadata.json`. Calling `revalidateLayout(path)` regenerates only `layout.rsc`; on the next request to any static or PPR child route, Dinou detects `leafLayout.generatedAt > page.generatedAt` and lazily re-composes `index.html` / `shell.html` in `O(1)` without re-executing the child's `page.tsx`.
+   - **Dinou** persists `layout.rsc` + `layout.metadata.json` independently from `page.rsc` + `metadata.json`. Calling `revalidateLayout(path)` regenerates only `layout.rsc`; on the next request to any static or PPR child route, Dinou detects `leafLayout.generatedAt > page.generatedAt` and lazily re-composes `index.html` / `shell.html` on demand (without eager `O(N)` child fan-out or re-executing the child's `page.tsx`).
    - **Next.js** (`cacheComponents: true`) caches segment computations via `"use cache"` + `cacheTag` / `cacheLife` and invalidates via `revalidatePath()` and `updateTag()`.
 2. **Vertical Segmentation (`<DinouCacheSlot>` + `refreshSlot` vs. `"use cache"` + `updateTag`).**
    - **Dinou** provides `<DinouCacheSlot id="..." tags={[...]} revalidate={N}>` and a surgical client router primitive `refreshSlot(idOrTag, { fresh })` that fetches `/____rsc_slot____/:id` and reconciles only that slot's fiber subtree without re-rendering the enclosing page, layout, or PPR dynamic hole. On the server, `revalidateTag(slotTag)` refreshes static/PPR-shell hosts without re-executing `page.tsx` or `layout.tsx`, and evicts only `slots/<id>` for dynamic-hole slots (`inStaticShell: false`) to preserve static shell TTFB.
