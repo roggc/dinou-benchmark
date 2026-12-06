@@ -53,12 +53,26 @@ Reproducible benchmark and E2E verification suite comparing **Dinou** (`dinou@10
 
 ### 1.4 Bonus: Dinou `10.0.12` Standalone Compiled Bun Binary (`dinou build:bun:pure:compile` → `./dist/server`)
 
-*(Not a 1:1 Node.js runtime comparison against Next.js — demonstrates Dinou's built-in single-executable `Bun.serve` target run on the exact same droplet and `autocannon -c 200 -d 30` suite; raw logs in [`bench-bun-load.log`](./results_dinou_10.0.12_nextjs_16.5.0/bench-bun-load.log) and [`bench-bun-memory.log`](./results_dinou_10.0.12_nextjs_16.5.0/bench-bun-memory.log).)*
+*(Not a 1:1 Node.js runtime comparison against Next.js — demonstrates Dinou's built-in standalone native `Bun.serve` server binary — no `node_modules` or Node/Bun runtime required to run it, serving prebuilt client/cache assets from `.dinou/` — run on the exact same droplet and `autocannon -c 200 -d 30` suite with `0` errors across all 12 routes; raw logs in [`bench-bun-load.log`](./results_dinou_10.0.12_nextjs_16.5.0/bench-bun-load.log) and [`bench-bun-memory.log`](./results_dinou_10.0.12_nextjs_16.5.0/bench-bun-memory.log).)*
 
-- **Memory:** **`89.0 MB` idle RSS · `294.4 MB` peak RSS · `274.8 MB` post-load** (`2.09×` less idle / `1.93×` less peak than Dinou Node.js; `2.53×` less idle / `2.36×` less peak than Next.js Node.js).
-- **Throughput & tail latency (`0` errors across `12/12` routes, every route `p99 <= 1.39 s`):** `/` **`4,331.7 req/s`** (`p50 41 / p99 80 ms`), `/items/42` **`4,557.7 req/s`** (`40 / 73 ms`), `/rigorous/hs` **`3,984.3 req/s`** (`47 / 75 ms`), `/ppr` **`664.3 req/s`** (`289 / 371 ms`), `/dashboard` **`395.9 req/s`** (`486 / 693 ms`), `/messages` **`476.6 req/s`** (`401 / 521 ms`), and **`247.4 – 369.1 req/s`** across all 6 dynamic/PPR 3D Cube routes (`/rigorous/ppr` **`319.8 req/s`**, `p99 876 ms`; `/rigorous/triple` **`278.9 req/s`**, `p99 1,389 ms`).
+- **Memory:** **`89.0 MB` idle RSS · `294.4 MB` peak RSS · `274.8 MB` post-load** (`2.09×` less idle / `1.93×` less peak RAM than Dinou Node.js; `2.53×` less idle / `2.36×` less peak RAM than Next.js Node.js).
 
-> Full auto-generated report & SVG charts: **[`results_dinou_10.0.12_nextjs_16.5.0/REPORT.md`](./results_dinou_10.0.12_nextjs_16.5.0/REPORT.md)**
+| Route | Type | Dinou `10.0.12` Bun Binary (`req/s` · TTFB · `p50` / `p99`) | vs. Dinou Node.js | vs. Next.js Node.js |
+| --- | :---: | :---: | :---: | :---: |
+| `/` | `ssg` | **`4,331.7 req/s`** · `1.05 ms` · `41` / `80 ms` | **3.05×** | **6.29×** |
+| `/items/42` | `isr` | **`4,557.7 req/s`** · `0.76 ms` · `40` / `73 ms` | **2.59×** | **4.20×** |
+| `/dashboard` | `ssr` | **`395.9 req/s`** · `3.87 ms` · `486` / `693 ms` | **1.37×** | **1.56×** |
+| `/ppr` | `ppr` | **`664.3 req/s`** · `1.97 ms` · `289` / `371 ms` | **1.41×** | **2.33×** |
+| `/messages` | `ssr` | **`476.6 req/s`** · `2.23 ms` · `401` / `521 ms` | **1.26×** | **1.71×** |
+| `/rigorous/hs` | `hs` | **`3,984.3 req/s`** · `0.67 ms` · `47` / `75 ms` | **2.30×** | **3.14×** |
+| `/rigorous/cache-slot` | `cache-slot` | **`277.1 req/s`** · `3.74 ms` · `702` / `1,088 ms` | **1.16×** | **1.46×** |
+| `/rigorous/ppr` | `ppr-rigorous` | **`319.8 req/s`** · `1.94 ms` · `583` / `876 ms` | **1.34×** | **1.46×** |
+| `/rigorous/ppr-cache-slot` | `ppr+slot` | **`275.2 req/s`** · `1.98 ms` · `663` / `1,355 ms` | **1.34×** | **1.64×** |
+| `/rigorous/hs-cache-slot` | `hs+slot` | **`247.4 req/s`** · `3.92 ms` · `789` / `1,226 ms` | **1.16×** | **1.30×** |
+| `/rigorous/hs-ppr` | `hs+ppr` | **`369.1 req/s`** · `1.73 ms` · `497` / `794 ms` | **1.36×** | **1.82×** |
+| `/rigorous/triple` | `triple` | **`278.9 req/s`** · `1.72 ms` · `657` / `1,389 ms` | **1.28×** | **1.71×** |
+
+> Every single route stays under **`1.39 s` `p99`** at `200` concurrent connections (`0` errors, `100% OK`). Full auto-generated Node.js report & SVG charts: **[`results_dinou_10.0.12_nextjs_16.5.0/REPORT.md`](./results_dinou_10.0.12_nextjs_16.5.0/REPORT.md)**
 
 ---
 
