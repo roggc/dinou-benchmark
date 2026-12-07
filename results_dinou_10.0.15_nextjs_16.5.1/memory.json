@@ -1,0 +1,22 @@
+[
+  {
+    "framework": "dinou",
+    "version": "10.0.15",
+    "idleBytes": 180232192,
+    "peakBytes": 536080384,
+    "afterLoadBytes": 534147072,
+    "at": "2026-12-07T19:58:58.436Z",
+    "reliable": true,
+    "note": "Process-tree RSS of the server; includes the pnpm wrapper."
+  },
+  {
+    "framework": "next",
+    "version": "16.5.1",
+    "idleBytes": 224223232,
+    "peakBytes": 756543488,
+    "afterLoadBytes": 755339264,
+    "at": "2026-12-07T19:59:34.785Z",
+    "reliable": true,
+    "note": "Process-tree RSS of the server; includes the pnpm wrapper."
+  }
+]

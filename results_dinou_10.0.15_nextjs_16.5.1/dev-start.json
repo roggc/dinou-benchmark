@@ -1,0 +1,72 @@
+[
+  {
+    "framework": "dinou",
+    "version": "10.0.15",
+    "runs": [
+      6.61,
+      6.79,
+      6.55,
+      6.64,
+      6.53
+    ],
+    "medianSeconds": 6.61,
+    "firstVisit": {
+      "/items/42": {
+        "runsMs": [
+          26,
+          40,
+          29,
+          50,
+          34
+        ],
+        "medianMs": 34
+      },
+      "/rigorous/triple": {
+        "runsMs": [
+          82,
+          72,
+          74,
+          73,
+          72
+        ],
+        "medianMs": 73
+      }
+    },
+    "at": "2026-12-07T18:50:03.141Z"
+  },
+  {
+    "framework": "next",
+    "version": "16.5.1",
+    "runs": [
+      3.32,
+      3.28,
+      3.28,
+      3.3,
+      3.27
+    ],
+    "medianSeconds": 3.28,
+    "firstVisit": {
+      "/items/42": {
+        "runsMs": [
+          1361,
+          1277,
+          1226,
+          1249,
+          1260
+        ],
+        "medianMs": 1260
+      },
+      "/rigorous/triple": {
+        "runsMs": [
+          2100,
+          2201,
+          2193,
+          2239,
+          2283
+        ],
+        "medianMs": 2201
+      }
+    },
+    "at": "2026-12-07T18:50:39.787Z"
+  }
+]
