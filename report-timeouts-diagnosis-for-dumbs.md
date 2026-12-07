@@ -1,10 +1,10 @@
 # Plain-English Guide to the `/rigorous/cache-slot` Timeouts ("For Humans")
 
-> **Companion to**: [`results_dinou_10.0.13_nextjs_16.5.0/REPORT.md`](./results_dinou_10.0.13_nextjs_16.5.0/REPORT.md) *(Current Official Results)* · [`report-timeouts-diagnosis.md`](./report-timeouts-diagnosis.md) · [`report-deep-dive-investigation.md`](./report-deep-dive-investigation.md).  
+> **Companion to**: [`results_dinou_10.0.15_nextjs_16.5.1/REPORT.md`](./results_dinou_10.0.15_nextjs_16.5.1/REPORT.md) *(Current Official Results)* · [`report-timeouts-diagnosis.md`](./report-timeouts-diagnosis.md) · [`report-deep-dive-investigation.md`](./report-deep-dive-investigation.md).  
 > **Goal of this document**: Explain in plain, visual, everyday language what is actually happening inside Node.js, Dinou, and Next.js during the `/rigorous/cache-slot` load test, why `autocannon` reports timeouts on Dinou while Dinou is running faster, and how our diagnostic tools prove it.
 
 > [!NOTE]
-> **Historical Diagnostic Context:** The concrete `k6` and `autocannon` figures cited in this walkthrough come from the Run 1 → Run 2 diagnostic investigation (`Dinou 9.0.3` vs. `Next.js 16.4.3`) that led to setting `timeout = 60s` (`2 × duration`) in [`scripts/load.mjs`](./scripts/load.mjs). The underlying Node.js / Linux `epoll` explanation applies identically today, and the `timeout = 60s` fix continues to achieve **`0` errors across all 12 routes** in [`Dinou 10.0.13` vs. `Next.js 16.5.0`](./results_dinou_10.0.13_nextjs_16.5.0/REPORT.md) (further illustrated directly on `/rigorous/ppr` in [`diagnose-ppr.log`](./results_dinou_10.0.13_nextjs_16.5.0/diagnose-ppr.log)).
+> **Historical Diagnostic Context:** The concrete `k6` and `autocannon` figures cited in this walkthrough come from the Run 1 → Run 2 diagnostic investigation (`Dinou 9.0.3` vs. `Next.js 16.4.3`) that led to setting `timeout = 60s` (`2 × duration`) in [`scripts/load.mjs`](./scripts/load.mjs). The underlying Node.js / Linux `epoll` explanation applies identically today, and the `timeout = 60s` fix continues to achieve **`0` errors across all 12 routes** in [`Dinou 10.0.15` vs. `Next.js 16.5.1`](./results_dinou_10.0.15_nextjs_16.5.1/REPORT.md) (further illustrated directly on `/rigorous/ppr` in [`diagnose-ppr.log`](./results_dinou_10.0.15_nextjs_16.5.1/diagnose-ppr.log)).
 
 ---
 
@@ -178,7 +178,7 @@ Originally, when `duration` was `10` seconds, the formula `timeout: Math.max(30,
 
 Inside `autocannon`'s source code (`node_modules/autocannon/lib/run.js`, lines 86–118), `autocannon` starts the 200 customers' `timeout` stopwatches (`initialiseClients`) **about 40 milliseconds before** it starts the `stopTimer` that closes the store at the end of the 30-second test!
 - So at **`+30.04s`** — literally **10 milliseconds before `autocannon` rang the closing bell to end the 30-second test** — the 30-second personal stopwatch of the `76` sidewalk customers beeped first!
-- When we restored the safety margin in [`scripts/load.mjs`](./scripts/load.mjs) by setting **`timeout: 60` (`2 × duration`)** and ran **Run 2**, **100% of timeouts disappeared across all 12 routes in both Dinou (`339 → 0`) and Next.js (`279 → 0`)**, while throughput (`215.5 → 222.1 req/s`), median latency (`359 → 350 ms`), and `p99` (`6,282 → 5,973 ms`) remained rock-solid (and the latest [`Dinou 10.0.13` vs. `Next.js 16.5.0` run](./results_dinou_10.0.13_nextjs_16.5.0/REPORT.md) likewise records **`0` timeouts across all 12 routes**).
+- When we restored the safety margin in [`scripts/load.mjs`](./scripts/load.mjs) by setting **`timeout: 60` (`2 × duration`)** and ran **Run 2**, **100% of timeouts disappeared across all 12 routes in both Dinou (`339 → 0`) and Next.js (`279 → 0`)**, while throughput (`215.5 → 222.1 req/s`), median latency (`359 → 350 ms`), and `p99` (`6,282 → 5,973 ms`) remained rock-solid (and the latest [`Dinou 10.0.15` vs. `Next.js 16.5.1` run](./results_dinou_10.0.15_nextjs_16.5.1/REPORT.md) likewise records **`0` timeouts across all 12 routes**).
 
 
 

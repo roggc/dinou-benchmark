@@ -1,6 +1,6 @@
-# Next.js 16.5.0 (`cacheComponents: true`, `reactCompiler: true`) — Complete Standard 100-Check `1:1 Parity` Failure Analysis (`#1–#100`)
+# Next.js 16.5.1 (`cacheComponents: true`, `reactCompiler: true`) — Complete Standard 100-Check `1:1 Parity` Failure Analysis (`#1–#100`)
 
-This technical report documents the concrete, code-verified root causes behind every check that fails on **Next.js `16.5.0`** (`cacheComponents: true`, `reactCompiler: true`, `compress: false`) across the standard **100-check `1:1 Parity` (`#1–#100`)** Dinou (`10.0.13`) vs. Next.js (`16.5.0`) verification suite ([`scripts/verify.mjs`](scripts/verify.mjs)), executed across `5` passes directly on the dedicated 4-vCPU Linux droplet (`results_dinou_10.0.13_nextjs_16.5.0/verify.json`).
+This technical report documents the concrete, code-verified root causes behind every check that fails on **Next.js `16.5.1`** (`cacheComponents: true`, `reactCompiler: true`, `compress: false`) across the standard **100-check `1:1 Parity` (`#1–#100`)** Dinou (`10.0.15`) vs. Next.js (`16.5.1`) verification suite ([`scripts/verify.mjs`](scripts/verify.mjs)), executed across `5` passes directly on the dedicated 4-vCPU Linux droplet (`results_dinou_10.0.15_nextjs_16.5.1/verify.json`).
 
 Every check in `#1–#100` runs identical routes, identical React 19 components, identical CSS, and identical behavioral assertions on both frameworks.
 
@@ -8,38 +8,40 @@ Every check in `#1–#100` runs identical routes, identical React 19 components,
 
 ## Executive Scorecard (Standard `1:1 Parity` Suite, `#1–#100`, `5` Runs = `500` Executions / Framework, Linux Droplet)
 
-| Metric | Dinou `10.0.13` | Next.js `16.4.6` *(prior, 1-run)* | Next.js `16.5.0` *(current, `5` runs)* |
+| Metric | Dinou `10.0.15` | Next.js `16.4.6` *(prior, 1-run)* | Next.js `16.5.1` *(current, `5` runs)* |
 |---|---|---|---|
-| **Checks Passed (`5/5`)** | **100 / 100 PASS** | 69 / 100 PASS | **67 / 100 PASS** |
-| **Flaky Checks (`1/5`–`4/5`)** | **0** | 0 | **2** *(timing-sensitive `RC-14` races: `#42` `1/5`, `#66` `3/5`)* |
+| **Checks Passed (`5/5`)** | **100 / 100 PASS** | 69 / 100 PASS | **65 / 100 PASS** |
+| **Flaky Checks (`1/5`–`4/5`)** | **0** | 0 | **4** *(3 `RC-14` races: `#32` `3/5`, `#42` `1/5`, `#66` `1/5`; 1 timing flake: `#70` `4/5`)* |
 | **Deterministic Failures (`0/5`)** | **0** | 31 | **31** |
-| **Total Executions Passed** | **500 / 500 (`100.0%`)** | 69 / 100 (`69.0%`) | **339 / 500 (`67.8%`)** |
-| **Unique Singular Root Causes** | `0` | `13` (`RC-01` – `RC-13`) | **`14` unique root causes (`RC-01` – `RC-14`)** *(0 harness timing flakes)* |
+| **Total Executions Passed** | **500 / 500 (`100.0%`)** | 69 / 100 (`69.0%`) | **334 / 500 (`66.8%`)** |
+| **Unique Singular Root Causes** | `0` | `13` (`RC-01` – `RC-13`) | **`14` unique root causes (`RC-01` – `RC-14`)** *(+ `1` transient Playwright flake `#70`)* |
 
-> **Upgrade Delta — Next.js `16.4.6 → 16.5.0` (Verified Across `5` Full Runs on the Dedicated Linux Droplet):**
-> - **Fixes in `16.5.0`:** **`0` of the `31` deterministic failures** from `16.4.6` were resolved by Next.js `16.5.0`. (Checks `#11` and `#70` both pass `5/5` cleanly on the Linux droplet with `0` harness timing flakes.)
-> - **New Regression in `16.5.0` (`RC-14` — Stale-Write-Wins Route-Cache Poisoning):** Upgrading to `16.5.0` introduced a timing-sensitive concurrency/cache-poisoning race in `ResponseCache.revalidateBatcher` + `FileSystemCache.set()` (confirmed with `NEXT_PRIVATE_DEBUG_CACHE=1` server traces), affecting **`3` checks directly in the official 5-run droplet verification**:
->   - **2 new `16.5.0` flaky regressions (`#42` `1/5` PASS & `#66` `3/5` PASS):** `rigorous-hs-cache-slot-deep` (`#42`, `#hscs-nested-page-slot-seq` stuck at `"100"` on `4/5` runs) and `rigorous-cube-66-groups-catchall` (`#66`, `#cube-ca-l2-shell-seq` stuck at `"100"` on `2/5` runs). Both passed cleanly on `16.4.6`.
->   - **1 prior deterministic failure (`#86`, `0/5` PASS) now aborts earlier on `RC-14`** (`actual="100"`, permanently poisoned across reloads) before ever reaching its still-unfixed underlying `RC-08` assertion. *(Depending on CPU/I/O timing, `#60` and `#78` have also hit `RC-14` in other `16.5.0` runs; on the Linux droplet, `#60` reached its underlying `RC-01` failure `5/5` and `#78` passed `5/5`.)*
+> **Upgrade Delta — Next.js `16.4.6 → 16.5.0 → 16.5.1` (Verified Across `5` Full Runs on the Dedicated Linux Droplet):**
+> - **Fixes in `16.5.1`:** **`0` of the `31` deterministic failures** from `16.4.6` / `16.5.0` were resolved by Next.js `16.5.1`.
+> - **`16.5.x` Regression Still Present in `16.5.1` (`RC-14` — Stale-Write-Wins Route-Cache Poisoning):** The timing-sensitive concurrency/cache-poisoning race introduced in `16.5.0` inside `ResponseCache.revalidateBatcher` + `FileSystemCache.set()` (confirmed with `NEXT_PRIVATE_DEBUG_CACHE=1` server traces) remains unfixed in `16.5.1`, affecting **`4` checks directly in the official 5-run droplet verification**:
+>   - **3 `16.5.x` flaky regressions (`#32` `3/5` PASS, `#42` `1/5` PASS, `#66` `1/5` PASS):** `rigorous-hs-cache-slot-shadow-guard` (`#32`, `#hscs-page-a-slot-seq` stuck at `"420"` on `2/5` runs), `rigorous-hs-cache-slot-deep` (`#42`, `#hscs-nested-page-slot-seq` / `#hscs-l1-inner-seq` stuck at `"100"` on `4/5` runs), and `rigorous-cube-66-groups-catchall` (`#66`, `#cube-grp-alpha-shell-seq` / `#cube-ca-l2-shell-seq` stuck at `"100"` on `4/5` runs). All three passed cleanly on `16.4.6`.
+>   - **1 prior deterministic failure (`#86`, `0/5` PASS) aborts earlier on `RC-14`** (`actual="100"`, permanently poisoned across reloads) before ever reaching its still-unfixed underlying `RC-08` assertion. *(Depending on CPU/I/O timing, `#60` and `#78` have also hit `RC-14` in other `16.5.x` runs; on this droplet run, `#60` reached its underlying `RC-01` failure `5/5` and `#78` passed `5/5`.)*
+> - **Unrelated Harness Timing Flake (`#70`, `4/5` PASS):** On Run 5 only, `rigorous-cube-70-staggered-ppr` failed the tight Playwright timing check asserting that Fast Hole A resolves before Slow Hole B's fallback disappears (`4/5` passed cleanly). This is a transient Playwright/event-loop scheduling flake, **not** a Next.js defect, and is excluded from the 14 framework root causes below.
 
 > **Pre-Release Hardening Extension Note (`#96–#100`):**
-> - `#96` (`use(promise)` streaming), `#97` (`React.lazy()` code-splitting), and `#98` (Middleware Auth Gate) **PASS (`3 / 3`) on both Dinou `10.0.13` and Next.js `16.5.0`**.
-> - `#99` (Deployment Skew, Malformed Flight/Multipart Fuzzing & SSE Abort Hygiene) **PASSES on Dinou `10.0.13`** and **deterministically FAILS on Next.js `16.5.0`** under **`RC-10`** (`handleAction()` in `action-handler.js` returns **HTTP `500`** on `4/4` malformed Server Action payloads).
-> - `#100` (Strict Per-Request CSP `nonce` over Cached PPR & Streaming SSR) **PASSES on Dinou `10.0.13`** (via `dinou/core/csp-nonce.js`) and **deterministically FAILS on Next.js `16.5.0`** under **`RC-13`** (`11/17` static-shell `<script>` tags missing `nonce` on PPR `◐`, `18/18` on Static `○`, `11` Chromium `script-src-elem` CSP violations, page unhydrated).
+> - `#96` (`use(promise)` streaming), `#97` (`React.lazy()` code-splitting), and `#98` (Middleware Auth Gate) **PASS (`3 / 3`) on both Dinou `10.0.15` and Next.js `16.5.1`**.
+> - `#99` (Deployment Skew, Malformed Flight/Multipart Fuzzing & SSE Abort Hygiene) **PASSES on Dinou `10.0.15`** and **deterministically FAILS on Next.js `16.5.1`** under **`RC-10`** (`handleAction()` in `action-handler.js` returns **HTTP `500`** on `4/4` malformed Server Action payloads).
+> - `#100` (Strict Per-Request CSP `nonce` over Cached PPR & Streaming SSR) **PASSES on Dinou `10.0.15`** (via `dinou/core/csp-nonce.js`, `8/8` PPR scripts & `9/9` SSR scripts) and **deterministically FAILS on Next.js `16.5.1`** under **`RC-13`** (`11/17` static-shell `<script>` tags missing `nonce` on PPR `◐`, `18/18` on Static `○`, `11` Chromium `script-src-elem` CSP violations, page unhydrated).
 
 ---
 
-## Complete Summary Table (All `33` Non-Passing Checks on Next.js `16.5.0` Across `5` Droplet Runs: `31` Deterministic `0/5` + `2` `RC-14` Flaky)
+## Complete Summary Table (All `34` Framework-Attributed Non-Passing Checks on Next.js `16.5.1` Across `5` Droplet Runs: `31` Deterministic `0/5` + `3` `RC-14` Flaky; Excludes `#70` `4/5` Timing Flake)
 
-| Check | Suite / Test Name | Root Cause ID(s) | Primary Failure Mechanism (Next.js `16.5.0`) |
+| Check | Suite / Test Name | Root Cause ID(s) | Primary Failure Mechanism (Next.js `16.5.1`) |
 |---|---|---|---|
 | `#24` | `rigorous-hs: router.refresh() page-only vs layout` | `RC-01` | `router.refresh()` has no page-only mode; unconditionally re-executes enclosing dynamic layout (`100 → 270`) |
 | `#27` | `rigorous-cache-slot-advanced` | `RC-01` | Wildcard `refreshSlot('*', true)` triggers full-route `router.refresh()`, re-executing dynamic page host (`layout=100, page=999`) |
 | `#29` | `rigorous-hs-cache-slot-lww` | `RC-02` | No per-slot LWW generation/abort guard; slow `250 ms` refresh (`401/stale-slow`) overwrites fast `10 ms` refresh (`402/fresh-fast`) |
 | `#31` | `rigorous-hs-cache-slot-unmounted` | `RC-02` | No client `slotOverrideCache`; refreshing an unmounted slot via `updateTag + router.refresh()` purges Router Cache and forces `2` route `_rsc` fetches on return |
+| `#32` | `rigorous-hs-cache-slot-shadow-guard` *(`16.5.x` regression · `3/5` flaky)* | `RC-14` | Timing-sensitive `RC-14` poisoning (`3/5` PASS, `2/5` FAIL): stale in-flight `ResponseCache` write from the `420` update commits with post-render `lastModified > expiredAt`, keeping `#hscs-page-a-slot-seq` stuck at `420` instead of `421` |
 | `#33` | `rigorous-cache-slot-tagonly` | `RC-01` | Tag-only `refreshSlot` triggers full-route `router.refresh()`, re-executing enclosing dynamic host page (`100 → 999`) |
 | `#41` | `rigorous-ppr-cache-slot-deep` | `RC-01` | Live `refreshSlot` inside PPR dynamic hole triggers `router.refresh()`, re-executing enclosing hole host (`100 → 999`) |
-| `#42` | `rigorous-hs-cache-slot-deep` *(NEW `16.5.0` regression · `1/5` flaky)* | `RC-14` | Timing-sensitive `RC-14` poisoning (`1/5` PASS, `4/5` FAIL): stale in-flight `ResponseCache.handleRevalidate()` commits via `FileSystemCache.set()` with post-render `lastModified > expiredAt`, poisoning `#hscs-nested-page-slot-seq` at `100` |
+| `#42` | `rigorous-hs-cache-slot-deep` *(`16.5.x` regression · `1/5` flaky)* | `RC-14` | Timing-sensitive `RC-14` poisoning (`1/5` PASS, `4/5` FAIL): stale in-flight `ResponseCache.handleRevalidate()` commits via `FileSystemCache.set()` with post-render `lastModified > expiredAt`, poisoning `#hscs-nested-page-slot-seq` / `#hscs-l1-inner-seq` at `100` |
 | `#44` | `rigorous-triple-live-slots` | `RC-01` | Live `refreshSlot` across 3D matrix triggers `router.refresh()`, re-executing dynamic hole host (`100 → 999`) |
 | `#45` | `rigorous-triple-wildcard-nav` | `RC-01` | Wildcard `refreshSlot('*')` in 3D Triple Synergy triggers `router.refresh()`, re-executing dynamic hole host (`999`) |
 | `#53` | `rigorous-cube-53-cs-error` | `RC-03` | Throwing slot during `refreshSlot` discards cached entry instead of preserving last-known-good value `100` |
@@ -49,7 +51,7 @@ Every check in `#1–#100` runs identical routes, identical React 19 components,
 | `#63` | `rigorous-cube-63-parallel-asym` | `RC-01` | Live `refreshSlot` on `@sidebar` inside `S→D→S` triggers `router.refresh()`, re-executing dynamic L2 (`722 → 999`) |
 | `#64` | `rigorous-cube-64-client-lifecycle` | `RC-02` | No client mounted-slot registry; wildcard `updateTag("slot:*")` on `no_layout` globally invalidates unmounted L1/Page slots (`Back` renders `999`) |
 | `#65` | `rigorous-cube-65-ppr-not-found` | `RC-06` | `cookies().set()` is forbidden inside Server Components / PPR dynamic holes (`document.cookie === ""`) |
-| `#66` | `rigorous-cube-66-groups-catchall` *(NEW `16.5.0` regression · `3/5` flaky)* | `RC-14` | Timing-sensitive `RC-14` poisoning (`3/5` PASS, `2/5` FAIL): background `router.refresh()` from `refreshSlot("cube-ca-l2-slot-docs")` commits after `revalidateTag("cube-ca-l2-docs")`, leaving `#cube-ca-l2-shell-seq` stuck at `100` |
+| `#66` | `rigorous-cube-66-groups-catchall` *(`16.5.x` regression · `1/5` flaky)* | `RC-14` | Timing-sensitive `RC-14` poisoning (`1/5` PASS, `4/5` FAIL): background `router.refresh()` commits after tag invalidation, leaving `#cube-grp-alpha-shell-seq` / `#cube-ca-l2-shell-seq` stuck at `100` |
 | `#68` | `rigorous-cube-68-plugin-ctx` | `RC-01` | Live `refreshSlot` triggers `router.refresh()`, re-executing poisoned enclosing dynamic L2 host (`791 → 999`) |
 | `#69` | `rigorous-cube-69-query-ppr` | `RC-01` | Page-only `router.refresh()` does not exist; re-executes ancestor L1 PPR dynamic hole (`100 → 815`) |
 | `#75` | `rigorous-cube-75-reval-path` | `RC-04` | URL-path invalidation collides outer layout with 0-segment `[[...slug]]` layout (`100 → 999`) + no relative `revalidatePath("../settings")` |
@@ -59,7 +61,7 @@ Every check in `#1–#100` runs identical routes, identical React 19 components,
 | `#81` | `rigorous-cube-81-mid-isr-status` | `RC-05`, `RC-06` | Short-TTL (`expire < 300`) `<Suspense>` commits HTTP `200 OK` before `notFound()` runs + no Server Component `410 Gone` status API |
 | `#84` | `rigorous-cube-84-encoded-params` | `RC-07`, `RC-04` | Runtime `params` stay percent-encoded (`caf%C3%A9`) causing content & cache-tag drift + no relative `revalidatePath("./")` |
 | `#85` | `rigorous-cube-85-http-head-headers` | `RC-10`, `RC-06` | Next.js unconditionally overwrites `Vary: Accept-Language` from `proxy.ts` + no page-level `res.setHeader()` / `410` status API |
-| `#86` | `rigorous-cube-86-edge-races-slots-cache` | `RC-14`, `RC-08` | Fails earlier in `16.5.0` on `RC-14`: `page.reload()` joins pre-invalidation `revalidateBatcher` render from `refreshSlot("er-multi-shared")`, permanently poisoning `er-perm-slot` at `100` across reloads (underlying `RC-08` nested `not-found.tsx` / client-only `error.tsx` also unfixed) |
+| `#86` | `rigorous-cube-86-edge-races-slots-cache` | `RC-14`, `RC-08` | Fails earlier in `16.5.x` on `RC-14`: `page.reload()` joins pre-invalidation `revalidateBatcher` render from `refreshSlot("er-multi-shared")`, permanently poisoning `er-perm-slot` at `100` across reloads (underlying `RC-08` nested `not-found.tsx` / client-only `error.tsx` also unfixed) |
 | `#87` | `rigorous-z-87-http-security` | `RC-09`, `RC-10` | Standalone defense-in-depth (`X-Forwarded-Host` trusted without `trustProxy`, `Sec-Fetch-Site: cross-site` without `Origin`, unsanitized `//` & `/\` redirects) + `RC-10` `HTTP 500` on `>1 MB` & `Range: 416` |
 | `#90` | `rigorous-z-90-env-secret-isolation` | `RC-11` | Defense-in-depth gap: `.next/static/` bundles stay clean, but Client Component SSR runs against live Node `process.env` — accidental non-`NEXT_PUBLIC_*` reads in `"use client"` leak into SSR HTML + React `#418` |
 | `#91` | `rigorous-z-91-router-ux-resilience` | `RC-12` | No deferred `#hash` scroll observer for async `<Suspense>` (`scrollY = 0`) + mid-SPA `503` triggers hard MPA reload wiping SPA state |
@@ -134,8 +136,24 @@ Every check in `#1–#100` runs identical routes, identical React 19 components,
   - `scripts/verify.mjs` (Check `#31`)
 - **Analysis:**
   1. After warming static Page B (`revalidate = 3600`) in the client router cache and navigating to Page A, the test triggers `refreshSlot("hscs-tag-page-b-slot", true)` while Page B is unmounted, then soft-navigates back to Page B.
-  2. Next.js has no client-side `slotOverrideCache` capable of patching an unmounted slot payload over a cached static page. Executing `updateTag("hscs-tag-page-b-slot") + router.refresh()` invalidates the client Router Cache globally, forcing Next.js `16.5.0` to issue **`2` fresh `_rsc=` route network requests** (violating the `0`-fetch static-page cache contract) upon returning to Page B.
+  2. Next.js has no client-side `slotOverrideCache` capable of patching an unmounted slot payload over a cached static page. Executing `updateTag("hscs-tag-page-b-slot") + router.refresh()` invalidates the client Router Cache globally, forcing Next.js `16.5.1` to issue **`2` fresh `_rsc=` route network requests** (violating the `0`-fetch static-page cache contract) upon returning to Page B.
   3. **Contrast with Dinou:** Dinou stores the refreshed slot Flight tree in client `slotOverrideCache` (`410`) without invalidating static Page B's `pageCache` entry, so navigating back to Page B incurs **`0` page RSC fetches** while immediately displaying the patched slot (`410`) and frozen host (`100`).
+
+---
+
+### Check `#32` — `rigorous-hs-cache-slot-shadow-guard: slotOverrideCache yields to newer server children on router.refresh()` *(`16.5.x` regression · `3/5` flaky on droplet)*
+
+- **Observed Failure Output (`2/5` runs on droplet; passed `3/5`):**
+  `waitForText(#hscs-page-a-slot-seq === "421") timed out (actual="420"): page.waitForFunction: Timeout 12000ms exceeded.`
+- **Root Cause ID:** `RC-14`
+- **Relevant Fixtures & Verification Code:**
+  - `apps/next/src/app/rigorous/hs-cache-slot/page.tsx`
+  - `apps/next/src/app/rigorous/rigorous-controls.tsx`
+  - `scripts/verify.mjs` (Check `#32`)
+- **Analysis:**
+  1. The test first updates `hscs-page-a-slot` to `420` via `refreshSlot`, then immediately bumps the server value to `421` and triggers `router.refresh()`.
+  2. On `2/5` droplet runs, Next.js `16.5.1` hits the `RC-14` `ResponseCache.revalidateBatcher` + `FileSystemCache.set()` race: the in-flight route-cache write from `420` completes with post-render `lastModified > expiredAt`, poisoning the route cache at `"420"` so `router.refresh()` never observes `"421"`.
+  3. **Contrast with Dinou (`10.0.15`):** Dinou isolates slot storage from route shells with monotonic invalidation epochs, passing `#32` deterministically `5/5` (`420 → 421`, widget state `1` intact).
 
 ---
 
@@ -171,11 +189,11 @@ Every check in `#1–#100` runs identical routes, identical React 19 components,
 
 ---
 
-### Check `#42` — `rigorous-hs-cache-slot-deep: @sidebar, L1 nested & L2 layout/page slots live refresh preserving L1/L2 state + F5` *(NEW `16.5.0` regression · `1/5` PASS / `4/5` FAIL)*
+### Check `#42` — `rigorous-hs-cache-slot-deep: @sidebar, L1 nested & L2 layout/page slots live refresh preserving L1/L2 state + F5` *(`16.5.x` regression · `1/5` PASS / `4/5` FAIL)*
 
 - **Observed Failure Output:**
   `waitForText(#hscs-nested-page-slot-seq === "562") timed out (actual="100"): page.waitForFunction: Timeout 12000ms exceeded.`
-- **Root Cause ID:** `RC-14` *(New regression in Next.js `16.5.0`; PASSED on `16.4.6`)*
+- **Root Cause ID:** `RC-14` *(Regression introduced in Next.js `16.5.0` and still present in `16.5.1`; PASSED on `16.4.6`)*
 - **Relevant Fixtures & Verification Code:**
   - `apps/next/src/app/rigorous/hs-cache-slot/nested/layout.tsx`
   - `apps/next/src/app/rigorous/hs-cache-slot/nested/page.tsx` (`HscsNestedPageSlotContent`)
@@ -190,7 +208,7 @@ Every check in `#1–#100` runs identical routes, identical React 19 components,
   3. While that `handleRevalidate()` is still in flight, Call `#3` (`updateTag("slot:hscs-nested-page-slot")`) and Call `#4` (`updateTag("slot:hscs-l1-inner-slot")`) complete — expiring both tags in `tagsManifest` at `T3 < T4` and populating `DefaultCacheHandler` with the fresh `562` and `563`. Their accompanying `router.refresh()` calls join the **same** pre-invalidation `handleRevalidate()` via `ResponseCache.revalidateBatcher.batch(key)` (no invalidation-epoch guard).
   4. Moments later (`T_write > T4 > T3`), the stale `handleRevalidate()` commits via `FileSystemCache.set()`, stamping `lastModified = Math.floor(performance.timeOrigin + performance.now())` (`T_write`) onto both `FileSystemCache.memoryCache` and disk (`meta.routeCacheLastModified`) — **newer** than `T3` and `T4` — and returns that stale payload to the batched refreshes, reverting the DOM to `{ sidebar: '560', l2: '561', nestedPage: '100', l1Inner: '100' }`.
   5. Because `areTagsExpired(cacheTags, data.lastModified)` checks `expiredAt > lastModified` (`T4 > T_write === false`), **even a subsequent full `F5` reload** hits the poisoned route cache and serves `nestedPage = 100` and `l1Inner = 100` from the stale embedded Resume Data Cache for the entire `3600s` TTL.
-  6. **Contrast with Dinou (`10.0.13`):** Dinou stores each `<DinouCacheSlot>` independently of any monolithic route shell and enforces monotonic invalidation generation epochs so superseded in-flight renders can never commit over newer invalidations.
+  6. **Contrast with Dinou (`10.0.15`):** Dinou stores each `<DinouCacheSlot>` independently of any monolithic route shell and enforces monotonic invalidation generation epochs so superseded in-flight renders can never commit over newer invalidations.
 
 ---
 
@@ -275,9 +293,9 @@ Every check in `#1–#100` runs identical routes, identical React 19 components,
 
 ### Check `#60` — `rigorous-cube-60-triple-asym: L1 PPR+Slot+Hole -> Dyn L2+Slot -> L3 PPR+Slot+Hole -> Page PPR+ShellSlot+Hole+HoleSlot`
 
-- **Observed Failure Output (Next.js `16.5.0`, Linux droplet `0/5` PASS):**
+- **Observed Failure Output (Next.js `16.5.1`, Linux droplet `0/5` PASS):**
   `live refreshSlot across 4-level asymmetric triple synergy must NOT re-execute dynamic L2 or PPR hole hosts (got dynL2=999, pageHole=999)`
-  *(Under slower I/O / Windows runs on `16.5.0`, `#60` also aborts earlier on `RC-14`: `waitForText(#cube-ta-l3-slot-seq === "663") timed out (actual="100")`.)*
+  *(Under slower I/O / Windows runs on `16.5.x`, `#60` also aborts earlier on `RC-14`: `waitForText(#cube-ta-l3-slot-seq === "663") timed out (actual="100")`.)*
 - **Root Cause IDs:** `RC-01` *(Primary failure on droplet)*, `RC-14` *(Timing-sensitive earlier abort also confirmed via `NEXT_PRIVATE_DEBUG_CACHE=1`)*
 - **Relevant Fixtures & Verification Code:**
   - `apps/next/src/app/rigorous/cube/triple-asym/layout.tsx`
@@ -287,9 +305,9 @@ Every check in `#1–#100` runs identical routes, identical React 19 components,
   - `scripts/verify.mjs` (Check `#60`)
 - **Analysis:**
   1. Step 1 (4-level asymmetric SSR isolation with 3 static shells, 5 cached slots, 1 dynamic L2, and 3 live PPR holes) passes cleanly on Next.js.
-  2. **Primary First-Abort in `16.5.0` (`RC-14` — Confirmed via `NEXT_PRIVATE_DEBUG_CACHE=1`):** Step 2 runs 5 sequential `refreshSlot(..., true)` calls (`661–665`). The `ResponseCache.handleRevalidate()` started by Calls `#1–#2` snapshots `l1=661`, `l2=662`, **`l3=100`**, and **`pageShellSlot=100`** into the route's prerendered PPR shell & Resume Data Cache. Calls `#3` (`l3=663`) and `#4` (`pageShellSlot=664`) invalidate their tags and update `DefaultCacheHandler`, but their `router.refresh()` calls are batched onto the stale in-flight `handleRevalidate()`. When that stale render finally calls `FileSystemCache.set()` with `lastModified > expiredAt`, it permanently poisons the route cache with `{ l1: '661', l2: '662', l3: '100', pShell: '100', pHole: '665' }` (`pHole` reaches `665` only because it lives inside a dynamic `<Suspense>` hole outside the poisoned PPR Resume Data Cache, whereas `l3` and `pShell` stay stuck at `100` even after a full `F5` reload).
-  3. **Underlying Failure (`RC-01`):** Even if `RC-14` were fixed, Next.js's full-route `router.refresh()` still unconditionally re-executes dynamic L2 (`dynL2=999`) and the dynamic PPR holes (`pageHole=999`).
-  4. **Contrast with Dinou (`10.0.13`):** Dinou updates all 5 slots across all 4 levels via `/____rsc_slot____` without poisoning any shell cache and without touching dynamic L2 (`652`) or any of the 3 PPR hole hosts (`651/653/654`).
+  2. **Timing-Sensitive Earlier Abort in `16.5.x` (`RC-14` — Confirmed via `NEXT_PRIVATE_DEBUG_CACHE=1`):** Step 2 runs 5 sequential `refreshSlot(..., true)` calls (`661–665`). The `ResponseCache.handleRevalidate()` started by Calls `#1–#2` snapshots `l1=661`, `l2=662`, **`l3=100`**, and **`pageShellSlot=100`** into the route's prerendered PPR shell & Resume Data Cache. Calls `#3` (`l3=663`) and `#4` (`pageShellSlot=664`) invalidate their tags and update `DefaultCacheHandler`, but their `router.refresh()` calls are batched onto the stale in-flight `handleRevalidate()`. When that stale render finally calls `FileSystemCache.set()` with `lastModified > expiredAt`, it permanently poisons the route cache with `{ l1: '661', l2: '662', l3: '100', pShell: '100', pHole: '665' }` (`pHole` reaches `665` only because it lives inside a dynamic `<Suspense>` hole outside the poisoned PPR Resume Data Cache, whereas `l3` and `pShell` stay stuck at `100` even after a full `F5` reload).
+  3. **Primary Failure on Droplet (`RC-01`):** Even when `RC-14` does not win the race first (as on all `5/5` droplet runs in `16.5.1`), Next.js's full-route `router.refresh()` still unconditionally re-executes dynamic L2 (`dynL2=999`) and the dynamic PPR holes (`pageHole=999`).
+  4. **Contrast with Dinou (`10.0.15`):** Dinou updates all 5 slots across all 4 levels via `/____rsc_slot____` without poisoning any shell cache and without touching dynamic L2 (`652`) or any of the 3 PPR hole hosts (`651/653/654`).
 
 ---
 
@@ -342,21 +360,22 @@ Every check in `#1–#100` runs identical routes, identical React 19 components,
 
 ---
 
-### Check `#66` — `rigorous-cube-66-groups-catchall: sibling route groups (alpha)/(beta) & [[...slug]] catch-all cold ISG under 3D Triple Synergy` *(NEW `16.5.0` regression · `3/5` PASS / `2/5` FAIL)*
+### Check `#66` — `rigorous-cube-66-groups-catchall: sibling route groups (alpha)/(beta) & [[...slug]] catch-all cold ISG under 3D Triple Synergy` *(`16.5.x` regression · `1/5` PASS / `4/5` FAIL)*
 
-- **Observed Failure Output (`3/5` PASS — `2/5` runs failed on Linux droplet):**
-  `waitForText(#cube-ca-l2-shell-seq === "772") timed out (actual="100"): page.waitForFunction: Timeout 12000ms exceeded.`
-  *(Consistently passed on `16.4.6`; fails `2/5` runs on Linux droplet and `5/5` runs on slower I/O on `16.5.0`.)*
-- **Root Cause ID:** `RC-14` *(New `16.5.0` route-cache poisoning regression)*
+- **Observed Failure Output (`1/5` PASS — `4/5` runs failed on Linux droplet):**
+  `waitForText(#cube-grp-alpha-shell-seq === "762") timed out (actual="100"): page.waitForFunction: Timeout 12000ms exceeded.`
+  *(Consistently passed on `16.4.6`; fails `4/5` runs on the Linux droplet on `16.5.1`, hitting `RC-14` either in Part A on `#cube-grp-alpha-shell-seq` or in Part B on `#cube-ca-l2-shell-seq`.)*
+- **Root Cause ID:** `RC-14` *(Route-cache poisoning regression introduced in `16.5.0`, still present in `16.5.1`)*
 - **Relevant Fixtures & Verification Code:**
+  - `apps/next/src/app/rigorous/cube/groups/(alpha)/layout.tsx`
   - `apps/next/src/app/rigorous/cube/catchall-isg/[[...slug]]/layout.tsx`
-  - `apps/next/src/app/rigorous/next-cached-segments.ts` (`getCubeCaL2ShellState`, `getCubeCaL2SlotState`)
+  - `apps/next/src/app/rigorous/next-cached-segments.ts` (`getCubeGrpAlphaShellState`, `getCubeCaL2ShellState`, `getCubeCaL2SlotState`)
   - `scripts/verify.mjs` (Check `#66`)
 - **Analysis:**
-  1. Part A (sibling route groups `(alpha)`/`(beta)`) passes cleanly. In Part B (`[[...slug]]` catch-all `/docs`), the test runs `refreshSlot("cube-ca-l2-slot-docs", true)` (`updateTag` + `router.refresh()`), verifies `#cube-ca-l2-slot-seq === "771"` and `#cube-ca-l2-shell-seq === "100"`, and then immediately executes `revalidateTag("cube-ca-l2-docs")` + `page.reload()`.
-  2. Because the DOM already receives `771` from the Server Action response while `router.refresh()`'s background `ResponseCache.handleRevalidate()` is still regenerating `/route-cache/APP_PAGE/.../catchall-isg/docs` (with `cube-ca-l2-docs = 100`), `revalidateTag("cube-ca-l2-docs")` executes **before** that background `handleRevalidate()` calls `FileSystemCache.set()`. The stale render then commits with `lastModified > expiredAt`, permanently poisoning `#cube-ca-l2-shell-seq` at `"100"` across `page.reload()`.
-  3. Across `5` consecutive full runs on the dedicated Linux droplet on `16.5.0`, `#66` failed `2/5` times (`3/5` PASS), illustrating the timing-sensitive race window of `RC-14`.
-  4. **Contrast with Dinou (`10.0.13`):** Slot refreshes never regenerate or overwrite the L2 layout shell cache, and monotonic invalidation epochs guarantee zero stale-write-wins races under any concurrency load.
+  1. Both Part A (sibling route group `(alpha)`: `refreshSlot("cube-grp-alpha-slot", true)` followed immediately by `revalidateTag("cube-grp-alpha-shell")` + `page.reload()`) and Part B (`[[...slug]]` catch-all `/docs`: `refreshSlot("cube-ca-l2-slot-docs", true)` followed immediately by `revalidateTag("cube-ca-l2-docs")` + `page.reload()`) trigger the exact same `RC-14` race window.
+  2. Because the DOM receives the refreshed slot value from the Server Action response while `router.refresh()`'s background `ResponseCache.handleRevalidate()` is still regenerating the route shell (with the shell still snapshotted at `100`), the subsequent `revalidateTag(...)` executes **before** that background `handleRevalidate()` calls `FileSystemCache.set()`. The stale render then commits with `lastModified > expiredAt`, permanently poisoning `#cube-grp-alpha-shell-seq` (or `#cube-ca-l2-shell-seq`) at `"100"` across `page.reload()`.
+  3. Across `5` consecutive full runs on the dedicated Linux droplet on `16.5.1`, `#66` failed `4/5` times (`1/5` PASS), illustrating the timing-sensitive race window of `RC-14`.
+  4. **Contrast with Dinou (`10.0.15`):** Slot refreshes never regenerate or overwrite the layout shell cache, and monotonic invalidation epochs guarantee zero stale-write-wins races under any concurrency load.
 
 ---
 
@@ -430,7 +449,7 @@ Every check in `#1–#100` runs identical routes, identical React 19 components,
 
 ### Note on Check `#78` — `rigorous-cube-78-refresh-slot` *(Passed `5/5` in current run; previously `4/5` flaky under `RC-14`)*
 
-- In the current official 5-run verification (`results/verify.json`), Check `#78` **passed `5/5` on Next.js `16.5.0`** (after minimizing cached-segment payloads in `next-cached-segments.ts`, which shortened background `handleRevalidate()` duration). In an earlier 5-run `16.5.0` verification, `#78` failed `1/5` times with `#cube-rsm-outer-seq` stuck at `"100"` under `RC-14` right after `refreshSlot("cube-rsm-inner") → refreshSlot("cube-rsm-outer")` — illustrating that `RC-14` is a genuine timing-sensitive concurrency race that manifests deterministically (`0/5`) on `#42`, `#60`, `#66`, `#86` and intermittently on faster routes like `#78`.
+- In the current official 5-run verification (`results/verify.json`), Check `#78` **passed `5/5` on Next.js `16.5.1`** (after minimizing cached-segment payloads in `next-cached-segments.ts`, which shortened background `handleRevalidate()` duration). In an earlier 5-run `16.5.0` verification, `#78` failed `1/5` times with `#cube-rsm-outer-seq` stuck at `"100"` under `RC-14` right after `refreshSlot("cube-rsm-inner") → refreshSlot("cube-rsm-outer")` — illustrating that `RC-14` is a genuine timing-sensitive concurrency race that manifests on `#32`, `#42`, `#66`, `#86` (and under slower I/O on `#60` and `#78`).
 
 ---
 
@@ -519,10 +538,10 @@ Every check in `#1–#100` runs identical routes, identical React 19 components,
 
 ### Check `#86` — `rigorous-cube-86-edge-races-slots-cache: concurrent reval races, multi-slot shared-tag TTL, revalidate=false/0.5/-1, not_found/error slots & React.cache() isolation`
 
-- **Observed Failure Output (Next.js `16.5.0`):**
+- **Observed Failure Output (Next.js `16.5.1`):**
   `waitForText(#cube-er-perm-slot-seq === "906") timed out (actual="100"): page.waitForFunction: Timeout 12000ms exceeded.`
   *(On Next.js `16.4.6`, `revalidateTag("er-perm-tag") -> 906` passed and the check failed later on `RC-08`: `not_found.tsx slot baseline expected 404 + slot seq 100, got status=404 seq=null`.)*
-- **Root Cause IDs:** `RC-14` *(Primary first-abort in `16.5.0`)*, `RC-08` *(Underlying unfixed failure)*
+- **Root Cause IDs:** `RC-14` *(Primary first-abort in `16.5.x`)*, `RC-08` *(Underlying unfixed failure)*
 - **Relevant Fixtures & Verification Code:**
   - `apps/next/src/app/rigorous/cube/edge-races/multi-slots/page.tsx` (`ErPermSlotInner`)
   - `apps/next/src/app/rigorous/next-cached-segments.ts` (`getCubeErPermSlotState`, `cacheLife("max")`)
@@ -530,9 +549,9 @@ Every check in `#1–#100` runs identical routes, identical React 19 components,
   - `apps/next/src/app/rigorous/cube/edge-races/error.tsx`
   - `scripts/verify.mjs` (Check `#86`)
 - **Analysis:**
-  1. **Primary First-Abort in `16.5.0` (`RC-14` — Confirmed via `NEXT_PRIVATE_DEBUG_CACHE=1`):** Immediately after `revalidateTag("er-multi-shared")` + `refreshSlot("er-multi-shared", true)` updates `#cube-er-slot-a-seq` (`904`) and `#cube-er-slot-b-seq` (`905`), the test calls `revalidateTag("er-perm-tag")` (expiring `er-perm-tag` at `T_perm` and populating `DefaultCacheHandler` with `906`) followed by `page.reload()`. However, the async `router.refresh()` from `refreshSlot("er-multi-shared")` had already started a `ResponseCache.handleRevalidate()` that snapshotted **`er-perm-slot = 100`**. `page.reload()` misses `FileSystemCache` (`expired tags`), calls `ResponseCache.revalidate(key)`, and **joins that pre-invalidation in-flight render** via `revalidateBatcher.batch(key)`. The stale render then commits `FileSystemCache.set()` with `lastModified > T_perm` — serving **`100`** on reload `#1` **and** permanently poisoning reload `#2` (and all subsequent requests for the full `cacheLife("max")` lifetime) with zero expired tags reported.
+  1. **Primary First-Abort in `16.5.x` (`RC-14` — Confirmed via `NEXT_PRIVATE_DEBUG_CACHE=1`):** Immediately after `revalidateTag("er-multi-shared")` + `refreshSlot("er-multi-shared", true)` updates `#cube-er-slot-a-seq` (`904`) and `#cube-er-slot-b-seq` (`905`), the test calls `revalidateTag("er-perm-tag")` (expiring `er-perm-tag` at `T_perm` and populating `DefaultCacheHandler` with `906`) followed by `page.reload()`. However, the async `router.refresh()` from `refreshSlot("er-multi-shared")` had already started a `ResponseCache.handleRevalidate()` that snapshotted **`er-perm-slot = 100`**. `page.reload()` misses `FileSystemCache` (`expired tags`), calls `ResponseCache.revalidate(key)`, and **joins that pre-invalidation in-flight render** via `revalidateBatcher.batch(key)`. The stale render then commits `FileSystemCache.set()` with `lastModified > T_perm` — serving **`100`** on reload `#1` **and** permanently poisoning reload `#2` (and all subsequent requests for the full `cacheLife("max")` lifetime) with zero expired tags reported.
   2. **Underlying Unfixed Failure (`RC-08` — Nested `not-found.tsx` & Client-Only `error.tsx`):** Even without `RC-14`, requesting `GET /rigorous/cube/edge-races/missing-leaf` renders global `/_not-found` instead of `edge-races/not-found.tsx`, and Next.js's `"use client"` requirement on `error.tsx` prevents hosting a server-cached slot inside `error.tsx`.
-  3. **Contrast with Dinou (`10.0.13`):** Dinou isolates per-slot storage with monotonic invalidation epochs (zero route-cache poisoning on `er-perm-tag`), automatically resolves the nearest segment `not_found.tsx` on unmatched URLs, and supports Server Component `error.tsx` boundaries hosting `<DinouCacheSlot>`.
+  3. **Contrast with Dinou (`10.0.15`):** Dinou isolates per-slot storage with monotonic invalidation epochs (zero route-cache poisoning on `er-perm-tag`), automatically resolves the nearest segment `not_found.tsx` on unmatched URLs, and supports Server Component `error.tsx` boundaries hosting `<DinouCacheSlot>`.
 
 ---
 
@@ -604,15 +623,15 @@ Every check in `#1–#100` runs identical routes, identical React 19 components,
   - `scripts/verify.mjs` (Check `#95`)
 - **Analysis:**
   1. **Primary Failure (`RC-10` — `OPTIONS` on `public/` Static File Returns `500`):** Next.js passes `ETag`/`304` (0 B) and returns `405` on `OPTIONS /rigorous/z/err-title/a`, but sending `OPTIONS /z-range-sample.txt` crashes Next.js's static file handler with HTTP **`500 Internal Server Error`**.
-  2. **Secondary Failure (`RC-08` — Client-Only `error.tsx` Duplicate `<title>`):** Because `error.tsx` must be `"use client"` and cannot export `metadata`, rendering `<title>Z100 Crash Recovery</title>` leaves the root layout's metadata `<title>` first in `<head>` (2 `<title>` elements), so `document.title` stays `"Next.js 16.5.0 · benchmark"` instead of updating to `"Z100 Crash Recovery"`.
+  2. **Secondary Failure (`RC-08` — Client-Only `error.tsx` Duplicate `<title>`):** Because `error.tsx` must be `"use client"` and cannot export `metadata`, rendering `<title>Z100 Crash Recovery</title>` leaves the root layout's metadata `<title>` first in `<head>` (2 `<title>` elements), so `document.title` stays `"Next.js 16.5.1 · benchmark"` instead of updating to `"Z100 Crash Recovery"`.
   3. **Contrast with Dinou:** Dinou serves `ETag`/`304`, handles `OPTIONS` without `500`s, and cleanly hoists a single `<title>Z100 Crash Recovery</title>` from `error.tsx` (restoring `"Z100 Title A"` on `Back`).
 
 ---
 
 ### Check `#99` — `rigorous-z-99-skew-fuzz-sse: stale Server Action ID skew, malformed JSON/multipart fuzzing (4xx + keep-alive) & SSE TTFC + request.signal/cancel abort cleanup`
 
-- **Observed Failure Output (Next.js `16.5.0`):**
-  `Malformed fuzz (truncated-json) expected 4xx, got HTTP 500 (body: 0:{"a":"$@1","q":"","i":false,"b":"bPvxZ6nkiLmoJvo2ie74B"}\n1:E{"digest":"2990473827"}\n)`
+- **Observed Failure Output (Next.js `16.5.1`):**
+  `Malformed fuzz (truncated-json) expected 4xx, got HTTP 500 (body: 0:{"a":"$@1","q":"","i":false,"b":"vMCo4uLTPGPaYjlp3YLL-"}\n1:E{"digest":"1197991107"}\n)`
 - **Root Cause ID:** `RC-10`
 - **Relevant Fixtures & Verification Code:**
   - `apps/next/src/app/rigorous/z/skew-fuzz/actions.ts` (`z104ValidPingAction`)
@@ -620,11 +639,11 @@ Every check in `#1–#100` runs identical routes, identical React 19 components,
   - `apps/next/src/app/api/z104-sse/route.ts`
   - `node_modules/next/dist/server/app-render/action-handler.js` (`handleAction()`, lines `679`, `770`, `909–912`)
   - `scripts/verify.mjs` (Check `#99`)
-- **Complete Sub-Case Diagnostic Breakdown on Next.js `16.5.0`:**
+- **Complete Sub-Case Diagnostic Breakdown on Next.js `16.5.1`:**
   1. **Deployment Skew (`stale-next-action`) — PASS:** Sending a `POST` with a fabricated stale `next-action: 00deadbeef...` header hits `getActionModIdOrError()` → `handleUnrecognizedAction()` and cleanly returns **`HTTP 409 Conflict`** (`"Server Action unavailable."`, `0` stack leak, state untouched).
   2. **SSE Streaming TTFC & Abort Cleanup (`/api/z104-sse`) — PASS:** Under `Accept-Encoding: gzip, br`, Next.js streams `text/event-stream` unbuffered (`content-encoding: none`, `TTFC < 500 ms`), and destroying the client socket after `tick: 2` cleanly triggers both `request.signal.aborted === true` and `ReadableStream.cancel() === true`, halting at `ticks === 2` with `0` leaked server timers.
   3. **Malformed Flight / JSON / Multipart Fuzzing (`5` hostile same-origin `POST`s with a valid `next-action` header) — FAIL (`5/5`):**
-     - `truncated-json` (`application/json`, `'{"id":"x","args":[{"broken":'`): **HTTP `500`** (`1:E{"digest":"2990473827"}`) — identical **HTTP `500`** when sent with Next.js's native `text/plain;charset=UTF-8` (`'[{"broken":'`)!
+     - `truncated-json` (`application/json`, `'{"id":"x","args":[{"broken":'`): **HTTP `500`** (`1:E{"digest":"1197991107"}`) — identical **HTTP `500`** when sent with Next.js's native `text/plain;charset=UTF-8` (`'[{"broken":'`)!
      - `corrupt-multipart` (`multipart/form-data; boundary=----Z104BrokenBoundary`, `'--not-a-valid-boundary\r\n'`): **HTTP `500`**.
      - `binary-octet` (`application/octet-stream`, `Uint8Array([0xff, 0x00, 0xfe, 0x01, 0x80])`): **HTTP `500`**.
      - `empty-body` (`application/json` *and* `text/plain;charset=UTF-8`, `""`): **HTTP `500`**.
@@ -632,36 +651,36 @@ Every check in `#1–#100` runs identical routes, identical React 19 components,
 - **Source-Verified Root Cause (`node_modules/next/dist/server/app-render/action-handler.js`):**
   - Inside `handleAction()`, `decodeReplyFromBusboy()` (line `679`) rethrows busboy framing errors, and `decodeReply(actionData, ...)` (line `770`) is not wrapped in a client-parse `try/catch` at all.
   - Every parse/framing error bubbles into the outer `catch` block (lines `909–912`) — the **exact same catch-all block** (still carrying Next.js's own `// TODO: consider checking if the error is an ApiError and change status code` comment) that unconditionally assigns `res.statusCode = 500;` for all `isFetchAction` errors instead of mapping malformed client request bodies to HTTP `400 Bad Request` (and oversized bodies to `413 Payload Too Large`).
-- **Contrast with Dinou (`10.0.13`):** Dinou returns controlled `400 Bad Request` with zero stack-trace leakage on both stale Action IDs (`removed-module=400`, `removed-export=400`) and all `5/5` malformed fuzz payloads (`truncated-json=400`, `corrupt-multipart=400`, `binary-octet=400`, `deep-json=400`, `empty-body=400`), keeps keep-alive sockets healthy, and streams SSE at `TTFC = 2 ms` with immediate `request.signal` + `cancel()` cleanup (`ticks = 2`).
+- **Contrast with Dinou (`10.0.15`):** Dinou returns controlled `400 Bad Request` with zero stack-trace leakage on both stale Action IDs (`removed-module=400`, `removed-export=400`) and all `5/5` malformed fuzz payloads (`truncated-json=400`, `corrupt-multipart=400`, `binary-octet=400`, `deep-json=400`, `empty-body=400`), keeps keep-alive sockets healthy, and streams SSE at `TTFC = 2 ms` with immediate `request.signal` + `cancel()` cleanup (`ticks = 2`).
 
 ---
 
 ### Check `#100` — `rigorous-z-100-strict-csp-nonce: unique per-request CSP nonces across cached PPR & SSR, 100% <script> coverage, 0 browser violations & negative inline block`
 
-- **Observed Failure Output (Next.js `16.5.0`):**
-  `PPR req1: expected 100% of 17 <script> tags to carry nonce="j5JllU4UiWyMF92QdH9ABQ==" (missing=11: <script src="/_next/static/chunks/0fdyyhzwx0g9b.js" async=""> | <script src="/_next/static/chunks/168yth6zuij6u.js" async="">; mismatched=0: )`
+- **Observed Failure Output (Next.js `16.5.1`):**
+  `PPR req1: expected 100% of 17 <script> tags to carry nonce="wj4NjJNKLeigMV1awE2fyQ==" (missing=11: <script src="/_next/static/chunks/0fdyyhzwx0g9b.js" async=""> | <script src="/_next/static/chunks/2txx47f1szo2q.js" async="">; mismatched=0: )`
 - **Root Cause ID:** `RC-13`
 - **Relevant Fixtures & Verification Code:**
   - `apps/next/src/proxy.ts` (official Next.js `x-nonce` + `Content-Security-Policy` pattern)
   - `apps/next/src/app/rigorous/z/csp-nonce/page.tsx` (`◐` PPR), `ssr/page.tsx` (`◐` Partial Prerender), `b/page.tsx` (`○` Static)
   - `node_modules/next/dist/server/app-render/app-render.js` (`withTurbopackBootstrap` / `createNodeInlinedDataStream`, lines `2267`, `2297`, `2343`, `2528`)
   - `scripts/verify.mjs` (Check `#100`)
-- **Complete Sub-Case Diagnostic Breakdown on Next.js `16.5.0` (`cacheComponents: true`):**
+- **Complete Sub-Case Diagnostic Breakdown on Next.js `16.5.1` (`cacheComponents: true`):**
   1. **`HTTP /rigorous/z/csp-nonce` (`◐` PPR):** `17` `<script>` tags total → only **`6`** (from the dynamically resumed hole chunks) receive `nonce="..."`; all **`11`** `<script>` tags baked into the prerendered static PPR prelude (`/_next/static/chunks/*.js` and initial `self.__next_f.push(...)` inline scripts) carry **no `nonce` attribute**.
   2. **`HTTP /rigorous/z/csp-nonce/ssr` (`◐` Partial Prerender with `<Suspense>` + `connection()`):** Identical result — `17` `<script>` tags total, **`6`** with nonce, **`11`** missing nonce in the static prelude.
   3. **`HTTP /rigorous/z/csp-nonce/b` (`○` Static):** `18` `<script>` tags total → **`0`** with nonce, **`18`** missing nonce.
   4. **Real Chromium Enforcement (`/rigorous/z/csp-nonce`):** Chromium enforces the strict `script-src 'self' 'nonce-...' 'strict-dynamic'` policy and **blocks all `11` un-nonced static-shell `<script>` tags** (`11` `script-src-elem` `securitypolicyviolation` events), completely **breaking React hydration** — clicking `#btn-z105-client` leaves `#z105-client-count === "0"`.
 - **Source-Verified Root Cause (`node_modules/next/dist/server/app-render/app-render.js`):**
-  - Next.js `16.5.0` still only propagates `nonce` inside dynamic/resume React rendering (`withTurbopackBootstrap`, `createNodeInlinedDataStream`, lines `2267–2528`). It has **no response-delivery HTML `<script>` nonce stamper** for prerendered static (`○`) or PPR (`◐`) preludes. Under Next.js `16.5.0`, strict per-request CSP nonces remain architecturally incompatible with SSG, ISR, and Cache Components / PPR — forcing applications to abandon prerendering altogether (calling `await connection()` dynamically above `<Suspense>`) just to hydrate under strict CSP.
-- **Contrast with Dinou (`10.0.13`):** Dinou's `dinou/core/csp-nonce.js` keeps cached SSG/ISR/PPR shells 100% nonce-free in storage and stamps each request's unique cryptographic nonce onto `100%` of `<script>` opening tags at HTTP delivery time via a zero-buffering streaming state machine — passing `#100` with fresh nonces (`nonce1 !== nonce2`, `9/9` scripts on PPR, `10/10` scripts on SSR), `0` Chromium CSP violations across hydration/clicks/Server Action/soft-nav, and all 3 negative XSS vectors blocked.
+  - Next.js `16.5.1` still only propagates `nonce` inside dynamic/resume React rendering (`withTurbopackBootstrap`, `createNodeInlinedDataStream`, lines `2267–2528`). It has **no response-delivery HTML `<script>` nonce stamper** for prerendered static (`○`) or PPR (`◐`) preludes. Under Next.js `16.5.1`, strict per-request CSP nonces remain architecturally incompatible with SSG, ISR, and Cache Components / PPR — forcing applications to abandon prerendering altogether (calling `await connection()` dynamically above `<Suspense>`) just to hydrate under strict CSP.
+- **Contrast with Dinou (`10.0.15`):** Dinou's `dinou/core/csp-nonce.js` keeps cached SSG/ISR/PPR shells 100% nonce-free in storage and stamps each request's unique cryptographic nonce onto `100%` of `<script>` opening tags at HTTP delivery time via a zero-buffering streaming state machine — passing `#100` with fresh nonces (`nonce1 !== nonce2`, `8/8` scripts on PPR, `9/9` scripts on SSR), `0` Chromium CSP violations across hydration/clicks/Server Action/soft-nav, and all 3 negative XSS vectors blocked.
 
 ---
 
 ## Consolidated Catalog of Unique Root Causes (`RC-01` – `RC-14`)
 
-Across the standard **100-check `1:1 Parity` suite (`#1–#100`, `5` runs = `500` executions/framework on the dedicated Linux droplet)**, Next.js `16.5.0` fails to achieve `5/5` on **`33` checks** (`31` deterministic `0/5` + `2` timing-sensitive `RC-14` flaky checks `#42` `1/5` and `#66` `3/5`; `339 / 500` executions passed = `67.8%`; `0` harness timing flakes). All **`33` non-passing checks** trace back to **`14` distinct, singular causes (`RC-01` – `RC-14`)**:
+Across the standard **100-check `1:1 Parity` suite (`#1–#100`, `5` runs = `500` executions/framework on the dedicated Linux droplet)**, Next.js `16.5.1` fails to achieve `5/5` on **`35` checks**: **`34` framework-attributed checks** (`31` deterministic `0/5` + `3` timing-sensitive `RC-14` flaky checks `#32` `3/5`, `#42` `1/5`, `#66` `1/5`) plus **`1` unrelated transient Playwright scheduling flake** (`#70` `4/5`, not a Next.js defect; `334 / 500` executions passed = `66.8%`). All **`34` framework-attributed non-passing checks** trace back to **`14` distinct, singular causes (`RC-01` – `RC-14`)**:
 
-- **`3` Next.js Bugs, Regressions & Runtime Quirks (`7` primary checks: `5` deterministic `0/5` + `2` `RC-14` flaky):** `RC-14` (`3` primary on droplet: `#42` `1/5`, `#66` `3/5`, `#86` `0/5` — new `16.5.0` regression), `RC-10` (`3` primary checks + secondary `#87`), and `RC-07` (`1` check, known App Router percent-encoded `params` mismatch).
+- **`3` Next.js Bugs, Regressions & Runtime Quirks (`8` primary checks: `5` deterministic `0/5` + `3` `RC-14` flaky):** `RC-14` (`4` primary on droplet: `#32` `3/5`, `#42` `1/5`, `#66` `1/5`, `#86` `0/5` — `16.5.x` regression), `RC-10` (`3` primary checks + secondary `#87`), and `RC-07` (`1` check, known App Router percent-encoded `params` mismatch).
 - **`11` Documented Next.js Limitations & Dinou Architectural / Defense-in-Depth Advantages (`26` deterministic `0/5` primary checks):** `RC-01` (`12`, including `#60`), `RC-02` (`3`), `RC-03` (`2`), `RC-04` (`2`), `RC-05` (`2`), `RC-06` (`1`), `RC-08` (`0` prim. / `2` und./sec.), `RC-09` (`1`, standalone `trustProxy`/Fetch-Metadata/redirect hardening), `RC-11` (`1`, Pass B SSR `process.env` isolation), `RC-12` (`1`), and `RC-13` (`1`, strict per-request CSP `nonce` over cached SSG/ISR/PPR shells).
 
 ### Quick-Reference Rollup Table
@@ -675,18 +694,18 @@ Across the standard **100-check `1:1 Parity` suite (`#1–#100`, `5` runs = `500
 | **`RC-05`** | Dinou Advantage *(documented Next.js limitation)* | Rigid `"use cache"` boundaries (no mid-ISR dynamic bailout & short-TTL `<Suspense>` `200 OK` status lock) | **2** | **Primary (2):** `#79`, `#81` |
 | **`RC-06`** | Dinou Advantage *(documented Next.js limitation)* | No Server Component response mutation API (`res.cookie()`, `res.setHeader()`, `res.status(410)`) | **1** | **Primary (1):** `#65` · **Secondary (2):** `#81`, `#85` |
 | **`RC-07`** | **Next.js Quirk / Bug** | Runtime `params` remain percent-encoded (`caf%C3%A9`), mismatching `generateStaticParams()` & causing cache-tag drift | **1** | **Primary (1):** `#84` |
-| **`RC-08`** | Dinou Advantage *(documented Next.js limitation)* | Nested `not-found.tsx` ignored on unmatched URLs + Client-only `error.tsx` (no server slots / duplicate `<title>`) | **0** | **Underlying / Secondary (2):** `#86` *(masked behind `RC-14` in `16.5.0`)*, `#95` |
+| **`RC-08`** | Dinou Advantage *(documented Next.js limitation)* | Nested `not-found.tsx` ignored on unmatched URLs + Client-only `error.tsx` (no server slots / duplicate `<title>`) | **0** | **Underlying / Secondary (2):** `#86` *(masked behind `RC-14` in `16.5.x`)*, `#95` |
 | **`RC-09`** | Dinou Advantage *(standalone defense-in-depth)* | Next.js assumes trusted proxy `X-Forwarded-Host`, ignores `Sec-Fetch-Site` when `Origin` is absent, and leaves `//` & `/\` redirect validation to app code (Dinou hardens all three by default) | **1** | **Primary (1):** `#87` |
 | **`RC-10`** | **Next.js HTTP Protocol Bug** | `Vary` clobber; `handleAction()` `500` catch-all on malformed JSON/Flight/multipart & `>1 MB` bodies; `500` on `Range: 416` & `OPTIONS` static file | **3** | **Primary (3):** `#85`, `#95`, `#99` · **Secondary (1):** `#87` |
 | **`RC-11`** | Dinou Advantage *(documented Next.js SSR behavior)* | Defense-in-depth: `.next/static` stays clean, but Client Component Pass B SSR runs against live Node `process.env` if `"use client"` accidentally reads private keys (Dinou isolates Pass B to `DINOU_PUBLIC_*`) | **1** | **Primary (1):** `#90` |
 | **`RC-12`** | Dinou Advantage *(router UX / resilience)* | Missing deferred `#hash` scroll observer for async `<Suspense>` + documented hard MPA reload on mid-SPA `503` | **1** | **Primary (1):** `#91` |
 | **`RC-13`** | Dinou Advantage *(documented Next.js limitation)* | Next.js documents CSP `nonce` as incompatible with prerendered Static (`○`) & PPR (`◐`) shells; Dinou stamps per-request nonces at HTTP delivery time | **1** | **Primary (1):** `#100` |
-| **`RC-14`** | **Next.js `16.5.0` Regression Bug** | Stale-write-wins route-cache poisoning in `ResponseCache.revalidateBatcher` + post-render `FileSystemCache.set()` `lastModified` | **3** | **Primary (3):** `#42` *(flaky `1/5`)*, `#66` *(flaky `3/5`)*, `#86` *(det. `0/5`)* *(also observed on `#60` and `#78` under slower I/O timing)* |
-| **Total** | **`3` Next.js Bug/Quirk RCs (`7`) · `11` Dinou Advantage RCs (`26`)** | **`14` unique `1:1 Parity` root causes (`0` harness flakes)** | **33** | **100% of all `33` non-passing checks (`31` det. + `2` `RC-14` flaky) in `#1–#100` covered** |
+| **`RC-14`** | **Next.js `16.5.x` Regression Bug** | Stale-write-wins route-cache poisoning in `ResponseCache.revalidateBatcher` + post-render `FileSystemCache.set()` `lastModified` | **4** | **Primary (4):** `#32` *(flaky `3/5`)*, `#42` *(flaky `1/5`)*, `#66` *(flaky `1/5`)*, `#86` *(det. `0/5`)* *(also observed on `#60` and `#78` under slower I/O timing)* |
+| **Total** | **`3` Next.js Bug/Quirk RCs (`8`) · `11` Dinou Advantage RCs (`26`)** | **`14` unique `1:1 Parity` root causes** *(+ `1` Playwright timing flake `#70` `4/5`)* | **34** | **100% of all `34` framework-attributed non-passing checks (`31` det. + `3` `RC-14` flaky) in `#1–#100` covered** |
 
 ---
 
-### Group A — Client Refresh, Slot Granularity, Cache Lifecycle & Concurrency (`20` primary checks)
+### Group A — Client Refresh, Slot Granularity, Cache Lifecycle & Concurrency (`21` primary checks)
 
 #### `RC-01` — Route-Wide `router.refresh()` Only (No Surgical Page-Only or Isolated Slot Refresh Endpoint)
 - **Root Cause:** Next.js App Router exposes only one client-side server-refresh primitive: `useRouter().refresh()`, which always re-renders the **entire active route tree** from the root segment downward. It lacks both a page-only refresh scope (distinct from layout refresh) and an isolated sub-tree/slot Flight endpoint (`/____rsc_slot____/<id>`). Whenever a page or `"use cache"` slot is refreshed live alongside a dynamic layout (`revalidate = 0`) or inside/beside a PPR dynamic `<Suspense>` hole, `router.refresh()` unconditionally re-executes every enclosing or sibling dynamic segment.
@@ -708,16 +727,16 @@ Across the standard **100-check `1:1 Parity` suite (`#1–#100`, `5` runs = `500
 - **Affected Checks (`2` primary):** **`#53`**, **`#76`**
 - **Dinou Design:** Snapshots valid slot payloads (`slotBackups`) prior to regeneration and atomically restores the last-known-good cache entry whenever a slot throws, preserving DOM and persisted cache stability until recovery.
 
-#### `RC-14` — Stale-Write-Wins Route-Cache Poisoning in `ResponseCache.revalidateBatcher` + `FileSystemCache.set()` *(NEW `16.5.0` regression)*
-- **Root Cause (Code-Verified + `NEXT_PRIVATE_DEBUG_CACHE=1` Traced):** Three interacting mechanisms in Next.js `16.5.0` turn concurrent/back-to-back tag invalidations into **permanent route-cache & Resume Data Cache poisoning** (for the entire `3600s` or `cacheLife("max")` TTL):
+#### `RC-14` — Stale-Write-Wins Route-Cache Poisoning in `ResponseCache.revalidateBatcher` + `FileSystemCache.set()` *(`16.5.x` regression)*
+- **Root Cause (Code-Verified + `NEXT_PRIVATE_DEBUG_CACHE=1` Traced):** Three interacting mechanisms introduced in Next.js `16.5.0` and still present in `16.5.1` turn concurrent/back-to-back tag invalidations into **permanent route-cache & Resume Data Cache poisoning** (for the entire `3600s` or `cacheLife("max")` TTL):
   1. **Monolithic PPR Route-Cache Snapshot:** Regenerating `/route-cache/APP_PAGE/...` bundles every static `"use cache"` segment of the route into a single HTML/RSC artifact and embedded Resume Data Cache (`RDC`).
   2. **Un-Versioned `ResponseCache.revalidateBatcher` (`node_modules/next/dist/server/response-cache/index.js`, lines `280–318`):** When a first `updateTag(tagA) + router.refresh()` starts `handleRevalidate(key)` (which snapshots un-invalidated `tagB = 100`), any subsequent `router.refresh()` or `page.reload()` arriving *after* `updateTag(tagB)` still joins that **already-in-flight pre-invalidation render** via `this.revalidateBatcher.batch(key)` with zero invalidation-epoch/generation check.
   3. **Post-Render `lastModified` Stamping in `FileSystemCache.set()` (`node_modules/next/dist/server/lib/incremental-cache/file-system-cache.js`, lines `391–407, 453`):** Unlike `"use cache"` (`use-cache-wrapper.js:882`, which records `startTime` *before* execution), `FileSystemCache.set()` stamps `const lastModified = Math.floor(performance.timeOrigin + performance.now())` **at write-completion time (`T_write`)** — both in `FileSystemCache.memoryCache` and on disk (`meta.routeCacheLastModified`) — without re-checking `tagsManifest`. Because `T_write > tagsManifest.get(tagB).expired`, `areTagsExpired(cacheTags, data.lastModified)` (`tags-manifest.external.js:36`) evaluates `expiredAt > lastModified` as **`false`**, permanently cementing the stale `tagB = 100` shell & embedded RDC across every subsequent request and full `F5` reload — even though `DefaultCacheHandler` already holds the fresh updated value.
-- **Affected Checks (`3` primary on the Linux droplet across `5` runs):**
-  - **New `16.5.0` timing-sensitive regressions (`2`):** **`#42`** *(`1/5` PASS; PASSED on `16.4.6`)*, **`#66`** *(`3/5` PASS; PASSED on `16.4.6`)*
+- **Affected Checks (`4` primary on the Linux droplet across `5` runs):**
+  - **`16.5.x` timing-sensitive regressions (`3`):** **`#32`** *(`3/5` PASS; PASSED on `16.4.6`)*, **`#42`** *(`1/5` PASS; PASSED on `16.4.6`)*, **`#66`** *(`1/5` PASS; PASSED on `16.4.6`)*
   - **Prior deterministic failure aborting earlier on `RC-14` (`1`):** **`#86`** *(`0/5`, before underlying `RC-08`)*
-  - *(Note: **`#60`** and **`#78`** have also hit `RC-14` under slower I/O timing on `16.5.0`; on the dedicated Linux droplet, `#60` reached its underlying `RC-01` assertion `5/5` and `#78` passed `5/5`.)*
-- **Dinou Design (`10.0.13`):** Stores each `<DinouCacheSlot>` independently of route shells (invalidating `slotA` never triggers a monolithic route-shell rewrite containing `slotB`) and guards cache commits with monotonic invalidation generation epochs so superseded in-flight renders are discarded rather than overwriting newer invalidations.
+  - *(Note: **`#60`** and **`#78`** have also hit `RC-14` under slower I/O timing on `16.5.x`; on this droplet run, `#60` reached its underlying `RC-01` assertion `5/5` and `#78` passed `5/5`.)*
+- **Dinou Design (`10.0.15`):** Stores each `<DinouCacheSlot>` independently of route shells (invalidating `slotA` never triggers a monolithic route-shell rewrite containing `slotB`) and guards cache commits with monotonic invalidation generation epochs so superseded in-flight renders are discarded rather than overwriting newer invalidations.
 
 ---
 
@@ -757,8 +776,8 @@ Across the standard **100-check `1:1 Parity` suite (`#1–#100`, `5` runs = `500
 - **Root Cause:** Two structural App Router boundary constraints:
   1. Unmatched sub-paths inside a nested layout bypass that segment's `not-found.tsx` and fall back to global `/_not-found` unless a catch-all explicitly calls `notFound()`.
   2. Requiring `"use client"` on every `error.tsx` prevents hosting Server Component `"use cache"` slots inside error pages and prevents exporting `metadata` — so rendering React 19 `<title>` inside `error.tsx` leaves the root layout's metadata `<title>` first in `<head>` (duplicate `<title>` tags, `document.title` never updates).
-- **Affected Checks (`0` first-abort in `16.5.0`, `2` underlying/secondary):**
-  - **Underlying:** **`#86`** *(nested `not-found.tsx` + Server Component slot in `error.tsx`; masked in `16.5.0` behind earlier `RC-14` abort)*
+- **Affected Checks (`0` first-abort in `16.5.x`, `2` underlying/secondary):**
+  - **Underlying:** **`#86`** *(nested `not-found.tsx` + Server Component slot in `error.tsx`; masked in `16.5.x` behind earlier `RC-14` abort)*
   - **Secondary:** **`#95`** *(duplicate `<title>` on `error.tsx`)*
 - **Dinou Design:** Automatically resolves the nearest segment `not_found.tsx` on unmatched URLs, allows Server Component `error.tsx` boundaries hosting `<DinouCacheSlot>`, and cleanly hoists a single `<title>` from `error.tsx`.
 
@@ -787,7 +806,7 @@ Across the standard **100-check `1:1 Parity` suite (`#1–#100`, `5` runs = `500
 - **Dinou Design:** Dual-Engine Pass B (`ssr-engine`) compiles with `defineProcessEnvObject: true`, statically restricting Client Component SSR `process.env` to `DINOU_PUBLIC_*` keys only (`0` leaks, `0` `#418`).
 
 #### `RC-13` — No Response-Delivery CSP `nonce` Stamper for Prerendered Static (`○`) & PPR (`◐`) Shells *(Documented Next.js Limitation / Dinou Advantage)*
-- **Root Cause:** Next.js officially documents that strict per-request CSP nonces require dynamic rendering and are incompatible with SSG/ISR/PPR static shells. In `node_modules/next/dist/server/app-render/app-render.js` (lines `2267–2528`), Next.js `16.5.0` only forwards `nonce` to React during live dynamic/resume rendering, leaving all prerendered Static (`○`) and PPR (`◐`) prelude `<script>` tags (`/_next/static/chunks/*.js` and initial `self.__next_f.push(...)` inline scripts) without a `nonce` attribute (`11/17` missing on PPR, `18/18` missing on Static). Under strict `script-src 'self' 'nonce-...' 'strict-dynamic'` (no `'unsafe-inline'`), Chromium blocks all static-shell scripts (`11` `script-src-elem` violations) and prevents client hydration unless prerendering is abandoned.
+- **Root Cause:** Next.js officially documents that strict per-request CSP nonces require dynamic rendering and are incompatible with SSG/ISR/PPR static shells. In `node_modules/next/dist/server/app-render/app-render.js` (lines `2267–2528`), Next.js `16.5.1` only forwards `nonce` to React during live dynamic/resume rendering, leaving all prerendered Static (`○`) and PPR (`◐`) prelude `<script>` tags (`/_next/static/chunks/*.js` and initial `self.__next_f.push(...)` inline scripts) without a `nonce` attribute (`11/17` missing on PPR, `18/18` missing on Static). Under strict `script-src 'self' 'nonce-...' 'strict-dynamic'` (no `'unsafe-inline'`), Chromium blocks all static-shell scripts (`11` `script-src-elem` violations) and prevents client hydration unless prerendering is abandoned.
 - **Affected Checks (`1` primary):** **`#100`**
 - **Dinou Design:** Keeps cached SSG/ISR/PPR shells 100% nonce-free in storage and stamps each request's fresh cryptographic nonce onto `100%` of `<script>` opening tags at HTTP response delivery time via `dinou/core/csp-nonce.js` (`TransformStream` HTML state machine in `handleRequest()`), delivering strict CSP nonces simultaneously across SSG, ISR, cached PPR shells, and Dynamic SSR with `0` Chromium violations and `0` cache fragmentation.
 

@@ -1,12 +1,12 @@
 # `scripts/verify.mjs` — Complete 100-Check `1:1 Parity` + 5-Check `Dinou-Core` Verification Architecture (`#1–#105`)
 
-This document is the authoritative structural map of the **105 end-to-end verification checks** in [`scripts/verify.mjs`](./scripts/verify.mjs), comparing **Dinou (`10.0.13`)** and **Next.js (`16.5.0`, `cacheComponents: true`, `reactCompiler: true`, `compress: false`)** in production mode (`build` + `start` + Playwright Chromium + targeted subprocess contract harnesses).
+This document is the authoritative structural map of the **105 end-to-end verification checks** in [`scripts/verify.mjs`](./scripts/verify.mjs), comparing **Dinou (`10.0.15`)** and **Next.js (`16.5.1`, `cacheComponents: true`, `reactCompiler: true`, `compress: false`)** in production mode (`build` + `start` + Playwright Chromium + targeted subprocess contract harnesses).
 
 - **Standard Verify Suite (`#1–#100`, default):** **100 / 100 `1:1 Parity` checks** — runs by default when calling `node scripts/verify.mjs` (or `pnpm bench:verify`) with no `--dinou-core` flag, and persists results to `results/verify.json`.
 - **Optional `Dinou-Core` Suite (`#101–#105`, opt-in via `--dinou-core=only` or `--dinou-core=all`):** **5 `Dinou-Core` exclusive infrastructure checks** — skipped during standard verify, and **never overwrites `results/verify.json`**.
 - **Companion Documents:**
-  - Official benchmark & 5-pass verification results (`Dinou 10.0.13` vs. `Next.js 16.5.0`): [`results_dinou_10.0.13_nextjs_16.5.0/REPORT.md`](./results_dinou_10.0.13_nextjs_16.5.0/REPORT.md)
-  - Next.js `16.5.0` standard `1:1 Parity` (`#1–#100`) failure root-cause log: [`report-reasons-nextjs-fails.md`](./report-reasons-nextjs-fails.md)
+  - Official benchmark & 5-pass verification results (`Dinou 10.0.15` vs. `Next.js 16.5.1`): [`results_dinou_10.0.15_nextjs_16.5.1/REPORT.md`](./results_dinou_10.0.15_nextjs_16.5.1/REPORT.md)
+  - Next.js `16.5.1` standard `1:1 Parity` (`#1–#100`) failure root-cause log: [`report-reasons-nextjs-fails.md`](./report-reasons-nextjs-fails.md)
 
 ---
 
@@ -20,7 +20,7 @@ This document is the authoritative structural map of the **105 end-to-end verifi
 | **4. Series Y — Operational, Edge & Protocol Hardening** | `#63–#86` | 24 | `1:1 Parity` | Yes | Parallel `@slots`, `no_layout`/`reset_layout`, PPR 404 & cookies, route groups & `[[...slug]]`, Server Functions inside Cube, plugin/proxy context, query transitions, staggered PPR aborts, classic Node unbundled runtime, perimeter guards, `useId()`, error cube, exhaustive `revalidatePath`/`revalidateTag`/`revalidateLayout`/`revalidatePage`/`refreshSlot`/TTL/surface matrices, mid-ISR `404`/`410`/`302`, React 19 `<head>` hoisting & CSS Modules, client router coherence, Unicode/encoded params, RFC 9110 `HEAD` & headers, concurrent reval races & `React.cache()` |
 | **5. Series Z — Production Hardening & Pre-Release Extension** | `#87–#100` | 14 | `1:1 Parity` | Yes | HTTP security (CSRF, prod error redaction, Open Redirect, traversal, `Range`), React 19 Server Functions (no-JS, `useOptimistic`, binary `File`, rich types, concurrent cookies), multi-user `AsyncLocalStorage` concurrency, env/secret isolation, advanced client router UX, React Compiler interop, memory/LRU soak, graceful `SIGTERM` + streaming `gzip`/`br`, `ETag`/`304` + `OPTIONS` + `error.tsx` `<title>`, React 19 `use(promise)` streaming, `React.lazy()` code-splitting, middleware Auth Gate, Deployment Skew / Flight+multipart fuzzing / SSE abort hygiene, and strict per-request CSP `nonce` over cached PPR & streaming SSR |
 | **Standard Total** | **`#1–#100`** | **100** | **`100` `1:1 Parity`** | **Yes (writes `results/verify.json`)** | Complete 100-check `1:1 Parity` end-to-end verification |
-| **6. Dinou-Core Exclusive Infrastructure** | `#101–#105` | 5 | `Dinou-Core` | Opt-in (`--dinou-core=only\|all`, never writes `verify.json`) | Built-in `CloudflareKVStorage`/`RedisStorage`, `DenoKVStorage` (`>16 KB` chunks), `dinou export-static`, standalone compiled `Node`/`Bun`/`Deno` binaries, and distributed storage timeout/outage fault tolerance |
+| **6. Dinou-Core Exclusive Infrastructure** | `#101–#105` | 5 | `Dinou-Core` | Opt-in (`--dinou-core=only\|all`, never writes `verify.json`) | Built-in `CloudflareKVStorage`/`RedisStorage`, `DenoKVStorage` (`>16 KB` chunks), `dinou export-static`, standalone compiled `Node`/`Bun`/`Deno` executables, and distributed storage timeout/outage fault tolerance |
 | **Grand Total** | **`#1–#105`** | **105** | **100 `1:1 Parity` + 5 `Dinou-Core`** | — | Full benchmark + Dinou core infrastructure catalog |
 
 ### Running Checks via CLI
