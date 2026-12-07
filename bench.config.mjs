@@ -13,8 +13,8 @@
  *   pnpm shared && pnpm install
  */
 export const versions = {
-  dinou: "10.0.14",
-  next: "16.5.0",
+  dinou: "10.0.15",
+  next: "16.5.1",
 };
 
 export const routes = [
