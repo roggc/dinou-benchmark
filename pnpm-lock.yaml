@@ -24,8 +24,8 @@ importers:
   apps/dinou:
     dependencies:
       dinou:
-        specifier: 10.0.14
-        version: 10.0.14(@swc/helpers@0.5.24)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
+        specifier: file:../../dinou.tgz
+        version: file:dinou.tgz(@swc/helpers@0.5.24)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
       react:
         specifier: 19.3.1
         version: 19.3.1
@@ -1826,8 +1826,9 @@ packages:
   detect-node@2.1.0:
     resolution: {integrity: sha512-T0NIuQpnTvFDATNuHN5roPwSBG83rFsuO+MXXH9/3N1eFbn4wcPjttvjMLEPWJ0RGUYgQE7cGgS3tNxbqCGM7g==}
 
-  dinou@10.0.14:
-    resolution: {integrity: sha512-NBz4V3czL0iZ1la1U9+udFwo5wpxcT6G0kwvlSF4tXU277xIMXAIOYzKySDOlLIHwqc3Z31GjmZWC1gn1yJP0w==}
+  dinou@file:dinou.tgz:
+    resolution: {integrity: sha512-L8MzkxBzzfJLIUCN+1zM2IkNXQtyzL3S70WrfSlv6JofuMjsZrZXHlExEXuK94XQapzBBw8uLImlikZDwml+TA==, tarball: file:dinou.tgz}
+    version: 10.0.14
     hasBin: true
     peerDependencies:
       react: ~19.3.1
@@ -5218,7 +5219,7 @@ snapshots:
 
   detect-node@2.1.0: {}
 
-  dinou@10.0.14(@swc/helpers@0.5.24)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3):
+  dinou@file:dinou.tgz(@swc/helpers@0.5.24)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3):
     dependencies:
       '@babel/core': 7.29.7
       '@babel/generator': 7.29.8
