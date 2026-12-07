@@ -83,7 +83,7 @@ In Next.js 16, `"use cache"` + `cacheTag` / `cacheLife` + PPR operate primarily 
 
 ## 3. Separating Documented Limitations / Dinou Advantages from Genuine Next.js Bugs (`#1–#100`)
 
-Across the standard **`100`-check `1:1 Parity` suite (`5` runs = `500` executions/framework)** executed directly on the dedicated 4-vCPU Linux droplet (`results_dinou_10.0.15_nextjs_16.5.1/verify.json`), Dinou `10.0.15` passes **`100 / 100` (`500 / 500`, `100.0%`, `0` flaky)** while Next.js `16.5.1` passes **`65 / 100` (`5/5`)**, flakes on **`4 / 100`** (`#32` `3/5`, `#42` `1/5`, and `#66` `1/5` — all driven by the `RC-14` route-cache race condition — plus `#70` `4/5`, a transient Playwright/event-loop scheduling flake rather than a Next.js defect), and fails **`31 / 100` (`0/5`)** (`334 / 500`, `66.8%`).
+Across the standard **`100`-check `1:1 Parity` suite (`5` runs = `500` executions/framework)** executed directly on the dedicated 4-vCPU Linux droplet (`results_dinou_10.0.15_nextjs_16.5.1/verify.json`), Dinou `10.0.15` passes **`100 / 100` (`500 / 500`, `100.0%`, `0` flaky)** while Next.js `16.5.1` passes **`65 / 100` (`5/5`)**, flakes on **`4 / 100`** (`#32` `3/5`, `#42` `1/5`, and `#66` `1/5` — all driven by the `RC-14` route-cache race condition — plus `#70` `4/5`, which missed the `800 ms` streaming window once on Run 5, likely a transient timing/GC flake rather than a Next.js defect), and fails **`31 / 100` (`0/5`)** (`334 / 500`, `66.8%`).
 
 For an honest engineering comparison, it is essential **not to label documented Next.js design boundaries or stronger Dinou defense-in-depth defaults as "bugs"**. Applying a strict triage test (*"would Next.js triage this as an objective bug/regression, or as documented by-design behavior / deployment assumption?"*) across [`report-reasons-nextjs-fails.md`](./report-reasons-nextjs-fails.md) cleanly splits the `34` framework-attributed non-passing checks (`14` root causes) into **`26` deterministic checks driven by `11` documented Next.js limitations / Dinou advantages** and **`8` checks (`5` deterministic `0/5` + `3` `RC-14` race-flaky) driven by `3` genuine Next.js bugs/regressions** (plus `1` unrelated Playwright timing flake on `#70`):
 
@@ -117,7 +117,7 @@ Unlike Category A, these `8` checks (`5` deterministic `0/5` + `3` `RC-14` race-
 | **`RC-10`** | **3** (`#85`, `#95`, `#99`; `+1` sec. `#87`) | **HTTP protocol bugs:** `handleAction()` returns `HTTP 500` on `4/4` malformed Server Action payloads (`#99`) and `>1 MB` bodies (`#87`, instead of `413`); static handler crashes with `HTTP 500` on `OPTIONS` (`#95`) and unsatisfiable `Range` (`#87`, instead of `416`); custom `Vary` headers from `proxy.ts` are overwritten (`#85`). |
 | **`RC-07`** | **1** (`#84`) | **Runtime `params` encoding inconsistency:** `generateStaticParams()` expects decoded UTF-8 (`"café"`), while runtime `await params` delivers raw percent-encoded strings (`"caf%C3%A9"`), causing rendered content and cache-tag drift. |
 
-*(The remaining non-passing check in the 5-run telemetry — `#70` `4/5` — is a transient Playwright/event-loop scheduling flake rather than a Next.js defect; see [`report-reasons-nextjs-fails.md`](./report-reasons-nextjs-fails.md).)*
+*(The remaining non-passing check in the 5-run telemetry — `#70` `4/5` — missed the `800 ms` streaming window once on Run 5, likely a transient timing/GC flake rather than a Next.js defect; see [`report-reasons-nextjs-fails.md`](./report-reasons-nextjs-fails.md).)*
 
 ---
 

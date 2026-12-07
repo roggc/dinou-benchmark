@@ -17,7 +17,7 @@ Reproducible benchmark and E2E verification suite comparing **Dinou** (`dinou@10
 | **Dinou** | `10.0.15` | **100 / 100** | **0** | **0** | **`500 / 500` (`100.0%`)** | ✅ |
 | **Next.js** | `16.5.1` | **65 / 100** | **4** (`#32` `3/5`, `#42` `1/5`, `#66` `1/5` — `RC-14`; `#70` `4/5` timing) | **31** | **`334 / 500` (`66.8%`)** | ⚠️ |
 
-- Every single non-passing check in Next.js `16.5.1` (`31` deterministic + `3` timing-sensitive `RC-14` route-cache races on `#32`, `#42`, `#66`; plus `1` transient Playwright scheduling flake on `#70`, not a Next.js bug) is traced to its exact source file and line in [`report-reasons-nextjs-fails.md`](./report-reasons-nextjs-fails.md) (`14` unique root causes: `RC-01` – `RC-14`).
+- Every single non-passing check in Next.js `16.5.1` (`31` deterministic + `3` timing-sensitive `RC-14` route-cache races on `#32`, `#42`, `#66`; plus `#70` `4/5`, which missed the `800 ms` streaming window once on Run 5 — likely a transient timing/GC flake rather than a Next.js defect) is traced to its exact source file and line in [`report-reasons-nextjs-fails.md`](./report-reasons-nextjs-fails.md) (`14` unique root causes: `RC-01` – `RC-14`).
 
 ### 1.2 Production Throughput, TTFB & Tail Latency — Node.js 1:1 (`12 / 12` Routes, `200` Conn × `30s` × `5` Rounds, `0` Errors)
 
