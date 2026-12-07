@@ -45,7 +45,7 @@ Reproducible benchmark and E2E verification suite comparing **Dinou** (`dinou@10
 | **Production build — cold (s, median)** | **15.74 s** | 25.71 s | Dinou **1.63× faster** *(clean build wiping `.dinou`/`.next`)* |
 | **Warm cached no-op rebuild (`verify.log`)** | 15.9 s | **10.1 s** | Next.js **1.57× faster** *(reuses `92.0 MB` `.next/cache`; Dinou has no incremental build cache)* |
 | **Output size — total build dir (MB)** | **28.9 MB** | 172.9 MB | Dinou **5.98× smaller** *(full `.dinou` vs `.next`)* |
-| **Output size — runtime artifacts only (MB)** | **8.2 MB** | 80.4 MB | Dinou **9.84× smaller** *(excl. `.next/cache` `92.0 MB`, `.dinou/dist1` `16.0 MB`, `netlify`, `routes`, `types`)* |
+| **Output size — runtime artifacts only (MB)** | **8.17 MB** | 80.40 MB | Dinou **9.84× smaller** *(excl. `.next/cache` `92.0 MB`, `.dinou/dist1` `16.0 MB`, `netlify`, `routes`, `types`)* |
 | **Client JS — Gzip (`42` vs `42` files)** | **123.0 KiB** | 238.2 KiB | Dinou **48.4% less (`1.94×`)** |
 | **Client JS — Brotli (`42` vs `42` files)** | **107.4 KiB** | 205.6 KiB | Dinou **1.91× smaller** |
 | **Idle RSS (MB, median)** | **180.2 MB** | 224.2 MB | Dinou **19.6% less RAM** |
@@ -76,7 +76,7 @@ Reproducible benchmark and E2E verification suite comparing **Dinou** (`dinou@10
 | `/rigorous/hs-ppr` | `hs+ppr` | **`405.5 req/s`** · `2.36 ms` · `460` / `688 ms` | **1.35×** | **1.98×** |
 | `/rigorous/triple` | `triple` | **`298.9 req/s`** · `2.67 ms` · `602` / `1,284 ms` | **1.33×** | **1.86×** |
 
-> Every single route stays under **`1.28 s` `p99`** at `200` concurrent connections (`0` errors, `100% OK`). Full auto-generated Node.js report & SVG charts: **[`results_dinou_10.0.15_nextjs_16.5.1/REPORT.md`](./results_dinou_10.0.15_nextjs_16.5.1/REPORT.md)**
+> Every single route stays under **`1.29 s` `p99`** (max `1,284 ms` on `/rigorous/triple`) at `200` concurrent connections (`0` errors, `100% OK`). Full auto-generated Node.js report & SVG charts: **[`results_dinou_10.0.15_nextjs_16.5.1/REPORT.md`](./results_dinou_10.0.15_nextjs_16.5.1/REPORT.md)**
 
 ---
 
