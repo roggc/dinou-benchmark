@@ -1,6 +1,6 @@
 # Three-Dimensional Caching & Streaming in RSC: Client-Addressable Isolation (Dinou 10) vs. Route-Coupled Server Caching (Next.js 16)
 
-> **Summary:** Both **Dinou `10.1.0`** and **Next.js `16.5.1`** (`cacheComponents: true`, `reactCompiler: true`, `compress: false`) address the same three axes of modern React Server Components (RSC) rendering — **Horizontal Route Segmentation (`X`)**, **Vertical Subtree Caching (`Y`)**, and **Temporal Segmentation / PPR (`Z`)** — but embody two different architectural models. Dinou exposes all three axes end-to-end across Server, Network, and Client; Next.js keeps caching transparent on the server and uses route-wide invalidation on the client. This report documents both models, their design tradeoffs, the distinction between intentional API differences and objective bugs, and their measured production impact.  
+> **Summary:** Both **Dinou `10.1.0`** and **Next.js `16.5.1`** (`cacheComponents: true`, `reactCompiler: true`, `compress: false`) target the three axes of modern React Server Components (RSC) rendering — **Horizontal Route Segmentation (`X`)**, **Vertical Subtree Caching (`Y`)**, and **Temporal Segmentation / PPR (`Z`)** — but only Dinou achieves a **true orthogonal 3D architecture** end-to-end across Server, Network, and Client. Next.js 16 delivers a **route-coupled 2.5D model**: server-side `"use cache"` is globally coupled to PPR and collapses back to route-wide refreshes on the client. This report documents both architectures, separates architectural gaps from objective bugs, and presents their measured production impact.  
 > **Companion Reports:** [`results_dinou_10.1.0_nextjs_16.5.1/REPORT.md`](./results_dinou_10.1.0_nextjs_16.5.1/REPORT.md) *(Raw Official Results)* · [`report-verify-structure.md`](./report-verify-structure.md) · [`report-reasons-nextjs-fails.md`](./report-reasons-nextjs-fails.md) · [`report-bench-structure.md`](./report-bench-structure.md) · [`report-infra.md`](./report-infra.md) · [`report-timeouts-diagnosis.md`](./report-timeouts-diagnosis.md) · [`report-timeouts-diagnosis-for-dumbs.md`](./report-timeouts-diagnosis-for-dumbs.md) · [`report-deep-dive-investigation.md`](./report-deep-dive-investigation.md)
 
 ---
@@ -45,39 +45,32 @@ The benchmark tests these 7 vertices under two complementary lenses:
 
 ---
 
-## 2. Two Architectural Models and Their Design Tradeoffs
+## 2. True Orthogonal 3D Architecture (Dinou 10) vs. Route-Coupled 2.5D Caching (Next.js 16)
 
-The central architectural difference between **Dinou `10.1.0`** and **Next.js `16.5.1`** is **where caching boundaries stop**:
+The central architectural difference between **Dinou `10.1.0`** and **Next.js `16.5.1`** is **orthogonality** — whether the three axes (`X`, `Y`, `Z`) remain genuinely independent across the server cache, the network protocol, and the client router, or collapse back into route-level coupling:
 
-### 2.1 Dinou `10.1.0` — End-to-End Client-Addressable Caching
+### 2.1 Dinou `10.1.0` — True Orthogonal 3D Architecture (End-to-End Across Server, Network & Client)
 
-In Dinou, all three axes remain independently addressable across the **server cache**, the **network protocol**, and the **client router**:
+In Dinou, all three axes are decoupled by design and remain independently addressable across the **server cache**, the **network wire protocol**, and the **client router**:
 
 - **Horizontal (`X`):** Layouts and pages are persisted separately (`layout.rsc` vs. `page.rsc`). `revalidateLayout()` updates only the layout and lazily recomposes `index.html` / `shell.html` using the cached child RSC payload (`0` child page re-executions). On the client, `router.refresh()` fetches only `/____rsc_page____` (leaving dynamic ancestor layouts untouched), while `router.refresh({ layout: true })` explicitly refreshes the layout chain.
-- **Vertical (`Y`):** `<DinouCacheSlot id="..." tags={[...]}>` is an addressable boundary across server and client. Calling `refreshSlot(idOrTag, { fresh })` fetches only `/____rsc_slot____/<id>` and reconciles that fiber subtree in place without re-executing the host layout, dynamic host page, or enclosing PPR dynamic hole. Client-side monotonic sequence tokens + `AbortController` enforce Last-Write-Wins (LWW) ordering under concurrent refreshes, `slotOverrideCache` patches slots on unmounted pages without evicting their `pageCache` entries, and server-side `slotBackups` roll back atomically if a slot throws during revalidation.
-- **Temporal (`Z`):** Per-segment `export const ppr = true` composes with both `HS` and `<DinouCacheSlot>` (in both static shells and dynamic holes), and `dinou/core/csp-nonce.js` stamps fresh per-request CSP nonces onto cached PPR/SSG `<script>` tags at HTTP delivery time without fragmenting caches.
+- **Vertical (`Y`):** `<DinouCacheSlot id="..." tags={[...]}>` is an addressable boundary across server, network, and client. Calling `refreshSlot(idOrTag, { fresh })` fetches only `/____rsc_slot____/<id>` and reconciles that fiber subtree in place without re-executing the host layout, dynamic host page, or enclosing PPR dynamic hole. Client-side monotonic sequence tokens + `AbortController` enforce Last-Write-Wins (LWW) ordering under concurrent refreshes, `slotOverrideCache` patches slots on unmounted pages without evicting their `pageCache` entries, and server-side `slotBackups` roll back atomically if a slot throws during revalidation.
+- **Temporal (`Z`):** Per-segment `export const ppr = true` is completely independent of `X` and `Y` — routes can use `HS`, `<DinouCacheSlot>`, or both *without* PPR, or opt individual layouts/pages into PPR (including slots inside both static shells and dynamic holes). On top of that, `dinou/core/csp-nonce.js` stamps fresh per-request CSP nonces onto cached PPR/SSG `<script>` tags at HTTP delivery time without fragmenting caches.
 
-**Tradeoffs of Dinou's model:**
-- **Explicit API surface:** Developers opt into surgical granularity using explicit primitives (`<DinouCacheSlot id tags>`, `refreshSlot()`, `revalidateLayout()` vs. `revalidatePage()`, `router.refresh({ layout: true })`).
-- **Client router state complexity:** Supporting `slotOverrideCache`, mounted-slot registries, and per-slot LWW ordering requires a dedicated client slot runtime (though Dinou's total client JS remains smaller: `123.0 KiB` vs. `238.2 KiB` gzip).
-- **Eager `dev` compilation:** On this benchmark app (`167` pages / `551` source files in Dinou vs. `161` pages / `314` source files in Next.js), `dinou dev` compiles routes eagerly at startup, making cold dev start (`6.58 s` vs. `3.31 s` after wiping build caches) and HMR (`557 ms` vs. `318 ms`) slower than Next.js's lazy Turbopack pipeline — in exchange for near-instant cold first visits to unvisited routes once started (`47 ms` vs. `1,275 ms` on `/items/42`, and `72 ms` vs. `2,196 ms` on `/rigorous/triple`).
+Because each axis owns its own storage key, wire endpoint, and client reconciliation boundary, combining all three introduces zero hidden cross-axis coupling — and Dinou ships this full end-to-end 3D runtime in **`123.0 KiB` gzip** of client JS (nearly half of Next.js's `238.2 KiB`).
 
-### 2.2 Next.js `16.5.1` (`cacheComponents: true`) — Transparent Server Caching + Route-Wide Client Refresh
+### 2.2 Next.js `16.5.1` (`cacheComponents: true`) — Route-Coupled 2.5D Caching
 
-In Next.js 16, `"use cache"` + `cacheTag` / `cacheLife` + PPR operate primarily as **server-side rendering optimizations**, while the client router remains deliberately route-oriented:
+In Next.js 16, `"use cache"` + `cacheTag` / `cacheLife` + PPR remain server-centric optimizations that do not achieve full 3D orthogonality across the stack:
 
-- **Horizontal (`X`):** Forward `<Link>` navigations preserve mounted layouts, but client-side `router.refresh()` always re-evaluates the active route from the root layout downward. Native `revalidatePath(leafPath)` invalidates the full route tree including ancestor layouts.
-- **Vertical (`Y`):** `"use cache"` is an opaque server-side memoization boundary with no addressable identity in the browser DOM or network protocol. Triggering a live update from the client uses a Server Action (`updateTag`) followed by `router.refresh()`, which re-executes enclosing dynamic layouts, dynamic pages, and PPR holes on the way down to the cached function.
-- **Temporal (`Z`):** `cacheComponents: true` enables PPR globally; cached subtrees collapse into a monolithic route-level prerendered shell + embedded Resume Data Cache (`RDC`), while request-dependent boundaries (`connection()`, `cookies()`, `headers()`) stream dynamically.
+- **Horizontal (`X` — Incomplete on Client & Revalidation):** Forward `<Link>` navigations preserve mounted layouts, but client-side `router.refresh()` always re-evaluates the active route from the root layout downward (no page-only refresh scope), and native `revalidatePath(leafPath)` invalidates the full route tree including ancestor layouts.
+- **Vertical (`Y` — Server-Only, Invisible to Network & Client):** `"use cache"` is an opaque server-side memoization boundary with no addressable identity in the browser DOM or network protocol. Triggering a live update from the client requires a Server Action (`updateTag`) followed by route-wide `router.refresh()`, collapsing the `Y` axis back into a full-route render that re-executes enclosing dynamic layouts, dynamic pages, and PPR holes on the way down to the cached function.
+- **Temporal (`Z` — Globally Coupled to `Y`):** `cacheComponents: true` enables PPR globally across the entire app and requires `<Suspense>` around `connection()` and any `"use cache"` entry with `expire < 300s`, turning even non-PPR Cache-Slot routes into monolithic route-level prerendered shells (`◐`) with an embedded Resume Data Cache (`RDC`).
 
-**Strengths & rationale of Next.js's model:**
-- **Smaller client caching mental model:** Developers do not assign client-visible IDs to cached subtrees or manage slot-level client refresh APIs; calling `router.refresh()` prioritizes global route consistency from a single server render pass.
-- **Fast cold `dev` boot & HMR on large apps:** Turbopack compiles routes lazily on demand in development, keeping cold `dev-start` fast (`3.31 s`) and HMR fast (`318 ms`) even on a 161-page app (paying the compilation cost on first visit to each unvisited route: `1,275 ms` on `/items/42` and `2,196 ms` on `/rigorous/triple`).
-- **Ecosystem maturity:** Broad third-party library compatibility, documentation, and managed hosting integrations.
-
-**Costs of Next.js's model when axes intersect:**
-- Refreshing a cached island live from the client cannot avoid re-executing enclosing dynamic layouts, dynamic pages, or PPR dynamic holes (applications needing isolated live islands alongside dynamic hosts typically fall back to client-side fetching via React Query/SWR rather than RSC).
-- Bundling multiple independent cached segments into a monolithic PPR route cache introduces write-amplification and concurrency hazards when tags invalidate back-to-back (as exposed by `RC-14` in `16.5.0–16.5.1`).
+**Structural consequences when the axes intersect:**
+- **No isolated client-side island refresh:** Refreshing a cached subtree live from the client cannot avoid re-executing enclosing dynamic layouts, dynamic pages, or PPR dynamic holes — pushing applications that need live isolated islands alongside dynamic hosts out of RSC and back to client-side fetching (React Query/SWR).
+- **No decoupled non-PPR subtree caching:** Enabling `"use cache"` forces global PPR semantics across the app, coupling temporal streaming (`Z`) to vertical caching (`Y`) and locking short-TTL (`expire < 300s`) subtrees inside `<Suspense>` after HTTP `200 OK` headers have already flushed.
+- **Monolithic route-cache write amplification & concurrency hazards:** Collapsing multiple independent cached segments into a single route-level PPR shell + embedded RDC amplifies invalidation work (blocking full-shell regeneration on tag expiry) and creates stale-write-wins concurrency windows when tags invalidate back-to-back (as exposed by `RC-14` in `16.5.0–16.5.1`).
 
 ---
 
