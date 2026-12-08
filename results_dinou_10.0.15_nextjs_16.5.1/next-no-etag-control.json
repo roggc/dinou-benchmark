@@ -1,0 +1,94 @@
+[
+  {
+    "framework": "next",
+    "version": "16.5.1",
+    "connections": 200,
+    "durationSeconds": 30,
+    "runs": 5,
+    "routes": [
+      {
+        "route": "home",
+        "path": "/",
+        "kind": "ssg",
+        "ttfbMs": {
+          "median": 1.82,
+          "p95": 11.84
+        },
+        "rps": {
+          "median": 939.9,
+          "min": 880.1,
+          "max": 959.2
+        },
+        "latencyMs": {
+          "p50": 175,
+          "p95": 244,
+          "p97_5": 244,
+          "p99": 249
+        },
+        "runs": 5,
+        "totalRequests": 139151,
+        "errors": 0,
+        "timeouts": 0,
+        "socketErrors": 0,
+        "non2xx": 0,
+        "errorRatePct": 0
+      },
+      {
+        "route": "item",
+        "path": "/items/42",
+        "kind": "isr",
+        "ttfbMs": {
+          "median": 1.41,
+          "p95": 77.06
+        },
+        "rps": {
+          "median": 1403.8,
+          "min": 1344.8,
+          "max": 1457.3
+        },
+        "latencyMs": {
+          "p50": 130,
+          "p95": 171,
+          "p97_5": 171,
+          "p99": 176
+        },
+        "runs": 5,
+        "totalRequests": 210532,
+        "errors": 0,
+        "timeouts": 0,
+        "socketErrors": 0,
+        "non2xx": 0,
+        "errorRatePct": 0
+      },
+      {
+        "route": "rigorous-hs",
+        "path": "/rigorous/hs",
+        "kind": "hs",
+        "ttfbMs": {
+          "median": 1.26,
+          "p95": 6.41
+        },
+        "rps": {
+          "median": 1524.3,
+          "min": 1508.1,
+          "max": 1551.7
+        },
+        "latencyMs": {
+          "p50": 121,
+          "p95": 162,
+          "p97_5": 162,
+          "p99": 164
+        },
+        "runs": 5,
+        "totalRequests": 229503,
+        "errors": 0,
+        "timeouts": 0,
+        "socketErrors": 0,
+        "non2xx": 0,
+        "errorRatePct": 0
+      }
+    ],
+    "at": "2026-12-08T00:54:53.593Z",
+    "note": "TTFB probes send Accept-Encoding: identity (uncompressed parity with autocannon). autocannon does not expose exact p95; p97.5 is used as an upper bound. Percentiles reported are the median of that percentile across runs."
+  }
+]
