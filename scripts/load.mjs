@@ -11,6 +11,18 @@ import { ROOT, routes, setup, frameworks as allConfiguredFrameworks, selectedFra
 import { startServer, timedFetch, writeJson, readJson, round, median, percentile } from "./lib.mjs";
 
 const frameworks = selectedFrameworks();
+const routesArg = process.argv.find((a) => a.startsWith("--routes="));
+const outArg = process.argv.find((a) => a.startsWith("--out="));
+const requestedRouteKeys = routesArg
+  ? routesArg.slice("--routes=".length).split(",").map((s) => s.trim()).filter(Boolean)
+  : null;
+const activeRoutes = requestedRouteKeys
+  ? routes.filter((r) => requestedRouteKeys.includes(r.path) || requestedRouteKeys.includes(r.id))
+  : routes;
+if (requestedRouteKeys && activeRoutes.length === 0) {
+  throw new Error(`No matching routes for ${routesArg}. Available: ${routes.map((r) => r.path).join(", ")}`);
+}
+const outPath = outArg ? path.resolve(ROOT, outArg.slice("--out=".length)) : null;
 const results = [];
 
 function runAutocannon(opts) {
@@ -44,8 +56,16 @@ for (const fw of frameworks) {
   const perRoute = [];
 
   try {
-    for (const route of routes) {
+    for (const route of activeRoutes) {
       const url = `${server.url}${route.path}`;
+
+      if (fw.id === "next" && process.env.NEXT_DISABLE_ETAGS === "1") {
+        const probe = await fetch(url, { headers: { "accept-encoding": "identity" } });
+        const etag = probe.headers.get("etag");
+        if (etag !== null) {
+          throw new Error(`NEXT_DISABLE_ETAGS=1 is set, but ${route.path} still returned ETag: ${etag} (rebuild Next.js with NEXT_DISABLE_ETAGS=1 first)`);
+        }
+      }
 
       // warmup
       if (setup.load.warmupSeconds > 0) {
@@ -147,11 +167,18 @@ for (const fw of frameworks) {
   });
 }
 
-// Preserve results from frameworks not executed in this run.
-const validIds = new Set(allConfiguredFrameworks.map((f) => f.id));
-const previous = (await readJson(path.join(ROOT, "results", "load.json"), [])) ?? [];
-const merged = [
-  ...previous.filter((p) => validIds.has(p.framework) && !results.some((r) => r.framework === p.framework)),
-  ...results,
-];
-await writeJson(path.join(ROOT, "results", "load.json"), merged.sort((a, b) => a.framework.localeCompare(b.framework)));
+// Write results: custom --out file, skip overwrite on partial --routes, or merge into results/load.json.
+if (outPath) {
+  await writeJson(outPath, results);
+  console.log(`\nSaved filtered load results to ${path.relative(ROOT, outPath)}`);
+} else if (requestedRouteKeys) {
+  console.log("\n(Filtered --routes run without --out; skipping results/load.json overwrite.)");
+} else {
+  const validIds = new Set(allConfiguredFrameworks.map((f) => f.id));
+  const previous = (await readJson(path.join(ROOT, "results", "load.json"), [])) ?? [];
+  const merged = [
+    ...previous.filter((p) => validIds.has(p.framework) && !results.some((r) => r.framework === p.framework)),
+    ...results,
+  ];
+  await writeJson(path.join(ROOT, "results", "load.json"), merged.sort((a, b) => a.framework.localeCompare(b.framework)));
+}
