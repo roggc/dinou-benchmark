@@ -1,8 +1,8 @@
-# I benchmarked Dinou 10.0.15 vs. Next.js 16.5.1 on a 160+-page React 19.3.1 app — raw data, methodology, and limitations
+# I benchmarked Dinou 10.0.15 vs. Next.js 16.5.1 on equivalent 160+-page React 19 apps — raw data, methodology, and limitations
 
 Hi everyone!
 
-Full disclosure up front: I'm the creator of **Dinou**, a full-stack React 19 framework ([dinou.dev](https://dinou.dev) · [GitHub](https://github.com/roggc/dinou)). I benchmarked **Dinou `10.0.15`** (official npm package) against **Next.js `16.5.1`** (`cacheComponents: true`, `reactCompiler: true`, `compress: false`) on **React `19.3.1`** and **Node.js `24.23.0` LTS**, running the same **160+-page** application (`167` pages / `96` layouts / `551` source files in Dinou — which separates route configs into `238` `page_functions.ts`/`layout_functions.ts` files plus `5` opt-in `static-export` routes — vs. `161` pages / `90` layouts / `314` source files in Next.js; identical UI components, local JSON data, and CSS) on a dedicated **DigitalOcean CPU-Optimized droplet** (**4 Dedicated Intel Xeon Platinum 8168 vCPUs / 8 GB RAM**, Ubuntu 24.04 LTS, `n = 5` passes per metric).
+Full disclosure up front: I'm the creator of **Dinou**, a full-stack React 19 framework ([dinou.dev](https://dinou.dev) · [GitHub](https://github.com/roggc/dinou)). I benchmarked **Dinou `10.0.15`** (official npm package) against **Next.js `16.5.1`** (`cacheComponents: true`, `reactCompiler: true`, `compress: false`) on **React `19.3.1`** and **Node.js `24.23.0` LTS**, running equivalent **160+-page** applications (`167` pages / `96` layouts / `551` source files in Dinou — which separates route configs into `238` `page_functions.ts`/`layout_functions.ts` files plus `5` opt-in `static-export` routes — vs. `161` pages / `90` layouts / `314` source files in Next.js; identical UI components, local JSON data, and CSS) on a dedicated **DigitalOcean CPU-Optimized droplet** (**4 Dedicated Intel Xeon Platinum 8168 vCPUs / 8 GB RAM**, Ubuntu 24.04 LTS, `n = 5` passes per metric).
 
 ## TL;DR
 
@@ -40,22 +40,22 @@ This is a synthetic benchmark on a single application and machine, not a univers
 
 **Setup:** Single Node.js process per framework (`12` routes: `5` baseline + all `7` combinations of Horizontal Layout/Page Segmentation `hs`, Vertical Subtree Caching `cache-slot`/`"use cache"`, and Temporal Streaming `ppr`). Both frameworks embed the full RSC payload inline in the HTML on all `12 / 12` routes (`0` extra RSC fetches during browser hydration; e.g., `/` is `71.2 KB` in Dinou vs. `74.1 KB` in Next.js, `/items/42` is `7.8 KB` vs. `11.3 KB`, `/rigorous/hs` is `14.2 KB` vs. `18.2 KB`). Each route runs a `5s` warmup at `200` connections, **`30` sequential unloaded TTFB probes (`c = 1`, `Accept-Encoding: identity` + `compress: false` on Next.js for exact uncompressed parity)**, and **`5 × 30s` `autocannon` rounds** at `200` HTTP/1.1 Keep-Alive connections (`timeout = 60s = 2 × duration`, **`0` errors / `100% OK`** on all 12 routes; raw output in [`bench.log`](https://github.com/roggc/dinou-benchmark/blob/master/results_dinou_10.0.15_nextjs_16.5.1/bench.log)). Latency columns show the median across the 5 rounds of each percentile (`p97.5` is the highest percentile `autocannon` exposes below `p99`; `/dashboard` and `/ppr` include `200 ms` `sleep()`, and `/rigorous/*` PPR holes include `5–30 ms` `sleep()`).
 
-| Route | Dinou `10.0.15` (`req/s` · TTFB · `p97.5` · `p99`) | Next.js `16.5.1` (`req/s` · TTFB · `p97.5` · `p99`) | Throughput Ratio |
+| Route | Dinou `10.0.15` (`req/s` · TTFB · `p50 / p97.5 / p99`) | Next.js `16.5.1` (`req/s` · TTFB · `p50 / p97.5 / p99`) | Throughput Ratio |
 | --- | :---: | :---: | :---: |
-| `/` (SSG · 50 cards) | `1,678.4` · `1.42 ms` · `147 ms` · `155 ms` | `652.5` · `1.99 ms` · `337 ms` · `480 ms` | Dinou `2.57×` |
-| `/items/42` (ISR `60s`) | `2,851.5` · `0.80 ms` · `90 ms` · `99 ms` | `1,217.0` · `1.19 ms` · `201 ms` · `203 ms` | Dinou `2.34×` |
-| `/dashboard` (SSR) | `332.6` · `3.25 ms` · `728 ms` · `824 ms` | `256.5` · `6.14 ms` · `846 ms` · `3.29 s` | Dinou `1.30×` |
-| `/ppr` (PPR) | `577.2` · `2.39 ms` · `422 ms` · `452 ms` | `282.9` · `2.31 ms` · `824 ms` · `1.96 s` | Dinou `2.04×` |
-| `/messages` (SSR) | `473.5` · `2.70 ms` · `475 ms` · `1.09 s` | `275.3` · `4.88 ms` · `786 ms` · `3.31 s` | Dinou `1.72×` |
-| `/rigorous/hs` (HS · static) | `2,459.3` · `0.85 ms` · `104 ms` · `122 ms` | `1,218.0` · `1.32 ms` · `201 ms` · `203 ms` | Dinou `2.02×` |
-| `/rigorous/cache-slot` | `258.7` · `3.96 ms` · `484 ms` · `4.76 s` | `210.0` · `1.54 ms` · `1.74 s` · `12.11 s` | Dinou `1.23×` |
-| `/rigorous/ppr` | `248.2` · `2.41 ms` · `969 ms` · `9.17 s` | `218.3` · `2.21 ms` · `1.03 s` · `7.34 s` | Dinou `1.14×` |
-| `/rigorous/ppr-cache-slot` | `217.7` · `2.81 ms` · `967 ms` · `5.79 s` | `171.1` · `2.23 ms` · `2.96 s` · `10.34 s` | Dinou `1.27×` |
-| `/rigorous/hs-cache-slot` | `227.5` · `4.45 ms` · `512 ms` · `5.77 s` | `195.0` · `2.07 ms` · `2.42 s` · `13.48 s` | Dinou `1.17×` |
-| `/rigorous/hs-ppr` | `300.1` · `2.51 ms` · `885 ms` · `7.45 s` | `204.3` · `2.30 ms` · `1.20 s` · `8.07 s` | Dinou `1.47×` |
-| `/rigorous/triple` | `224.1` · `3.20 ms` · `1.02 s` · `5.77 s` | `160.3` · `2.18 ms` · `3.05 s` · `10.41 s` | Dinou `1.40×` |
+| `/` (SSG · 50 cards) | `1,678.4` · `1.42 ms` · `106 / 147 / 155 ms` | `652.5` · `1.99 ms` · `213 / 337 / 480 ms` | Dinou `2.57×` |
+| `/items/42` (ISR `60s`) | `2,851.5` · `0.80 ms` · `63 / 90 / 99 ms` | `1,217.0` · `1.19 ms` · `143 / 201 / 203 ms` | Dinou `2.34×` |
+| `/dashboard` (SSR) | `332.6` · `3.25 ms` · `550 / 728 / 824 ms` | `256.5` · `6.14 ms` · `714 / 846 / 3,289 ms` | Dinou `1.30×` |
+| `/ppr` (PPR) | `577.2` · `2.39 ms` · `330 / 422 / 452 ms` | `282.9` · `2.31 ms` · `685 / 824 / 1,963 ms` | Dinou `2.04×` |
+| `/messages` (SSR) | `473.5` · `2.70 ms` · `400 / 475 / 1,090 ms` | `275.3` · `4.88 ms` · `687 / 786 / 3,313 ms` | Dinou `1.72×` |
+| `/rigorous/hs` (HS · static) | `2,459.3` · `0.85 ms` · `71 / 104 / 122 ms` | `1,218.0` · `1.32 ms` · `139 / 201 / 203 ms` | Dinou `2.02×` |
+| `/rigorous/cache-slot` | `258.7` · `3.96 ms` · `327 / 484 / 4,761 ms` | `210.0` · `1.54 ms` · `772 / 1,737 / 12,106 ms` | Dinou `1.23×` |
+| `/rigorous/ppr` | `248.2` · `2.41 ms` · `636 / 969 / 9,169 ms` | `218.3` · `2.21 ms` · `832 / 1,029 / 7,341 ms` | Dinou `1.14×` |
+| `/rigorous/ppr-cache-slot` | `217.7` · `2.81 ms` · `408 / 967 / 5,789 ms` | `171.1` · `2.23 ms` · `1,050 / 2,959 / 10,344 ms` | Dinou `1.27×` |
+| `/rigorous/hs-cache-slot` | `227.5` · `4.45 ms` · `346 / 512 / 5,768 ms` | `195.0` · `2.07 ms` · `802 / 2,419 / 13,477 ms` | Dinou `1.17×` |
+| `/rigorous/hs-ppr` | `300.1` · `2.51 ms` · `508 / 885 / 7,449 ms` | `204.3` · `2.30 ms` · `922 / 1,198 / 8,067 ms` | Dinou `1.47×` |
+| `/rigorous/triple` | `224.1` · `3.20 ms` · `399 / 1,017 / 5,766 ms` | `160.3` · `2.18 ms` · `1,084 / 3,052 / 10,405 ms` | Dinou `1.40×` |
 
-*(Ratio column compares `req/s` only to avoid double-counting latency coupled via Little's Law `W ≈ C / λ`; full `p50`, `p97.5`, `p99`, and `min`/`max` are in [`load.json`](https://github.com/roggc/dinou-benchmark/blob/master/results_dinou_10.0.15_nextjs_16.5.1/load.json).)*
+*(Ratio column compares `req/s` only to avoid double-counting latency coupled via Little's Law `W ≈ C / λ`; per-run `min`/`max` ranges and raw samples are in [`load.json`](https://github.com/roggc/dinou-benchmark/blob/master/results_dinou_10.0.15_nextjs_16.5.1/load.json).)*
 
 **Notes on protocol nuances, observed ranges, TTFB, and `p99` tails:**
 - **Observed 5-run dispersion:** Across all `12 / 12` routes, the five observed runs showed non-overlapping `min–max` throughput ranges (closest margins: `/rigorous/ppr` `240.4–263.8` vs. `215.4–226.7` [`1.14×`]; `/rigorous/hs-cache-slot` `226.6–230.6` vs. `193.3–196.7` [`1.17×`]; `/rigorous/cache-slot` `256.3–263.5` vs. `203.3–213.3` [`1.23×`]). These ranges are descriptive, not confidence intervals or a formal statistical significance test.
@@ -75,20 +75,20 @@ Tested with the exact same `load` (`200` connections, `5 × 30s`, `0` errors) an
 
 - **Memory:** **`87.4 MB` idle RSS · `262.7 MB` peak RSS · `213.5 MB` post-load** (`2.06×` less idle / `2.04×` less peak than Dinou Node.js; `2.57×` less idle / `2.88×` less peak than Next.js Node.js).
 
-| Route | Dinou `10.0.15` Bun Executable (`req/s` · TTFB · `p50` / `p99`) | vs. Dinou Node.js | vs. Next.js Node.js |
+| Route | Dinou `10.0.15` Bun Executable (`req/s` · TTFB · `p50 / p97.5 / p99`) | vs. Dinou Node.js | vs. Next.js Node.js |
 | --- | :---: | :---: | :---: |
-| `/` (SSG · 50 cards) | **`3,477.0 req/s`** · `0.93 ms` · `55` / `103 ms` | `2.07×` | `5.33×` |
-| `/items/42` (ISR `60s`) | **`5,710.3 req/s`** · `0.61 ms` · `33` / `54 ms` | `2.00×` | `4.69×` |
-| `/dashboard` (SSR) | **`472.7 req/s`** · `3.07 ms` · `409` / `535 ms` | `1.42×` | `1.84×` |
-| `/ppr` (PPR) | **`730.2 req/s`** · `2.05 ms` · `279` / `333 ms` | `1.27×` | `2.58×` |
-| `/messages` (SSR) | **`627.0 req/s`** · `2.03 ms` · `310` / `366 ms` | `1.32×` | `2.28×` |
-| `/rigorous/hs` (HS · static) | **`4,161.8 req/s`** · `0.62 ms` · `45` / `74 ms` | `1.69×` | `3.42×` |
-| `/rigorous/cache-slot` | **`317.7 req/s`** · `3.35 ms` · `626` / `892 ms` | `1.23×` | `1.51×` |
-| `/rigorous/ppr` | **`340.4 req/s`** · `2.34 ms` · `548` / `821 ms` | `1.37×` | `1.56×` |
-| `/rigorous/ppr-cache-slot` | **`297.9 req/s`** · `2.53 ms` · `605` / `1,267 ms` | `1.37×` | `1.74×` |
-| `/rigorous/hs-cache-slot` | **`281.1 req/s`** · `3.67 ms` · `696` / `1,084 ms` | `1.24×` | `1.44×` |
-| `/rigorous/hs-ppr` | **`405.5 req/s`** · `2.36 ms` · `460` / `688 ms` | `1.35×` | `1.98×` |
-| `/rigorous/triple` | **`298.9 req/s`** · `2.67 ms` · `602` / `1,284 ms` | `1.33×` | `1.86×` |
+| `/` (SSG · 50 cards) | **`3,477.0 req/s`** · `0.93 ms` · `55 / 85 / 103 ms` | `2.07×` | `5.33×` |
+| `/items/42` (ISR `60s`) | **`5,710.3 req/s`** · `0.61 ms` · `33 / 53 / 54 ms` | `2.00×` | `4.69×` |
+| `/dashboard` (SSR) | **`472.7 req/s`** · `3.07 ms` · `409 / 515 / 535 ms` | `1.42×` | `1.84×` |
+| `/ppr` (PPR) | **`730.2 req/s`** · `2.05 ms` · `279 / 313 / 333 ms` | `1.27×` | `2.58×` |
+| `/messages` (SSR) | **`627.0 req/s`** · `2.03 ms` · `310 / 354 / 366 ms` | `1.32×` | `2.28×` |
+| `/rigorous/hs` (HS · static) | **`4,161.8 req/s`** · `0.62 ms` · `45 / 71 / 74 ms` | `1.69×` | `3.42×` |
+| `/rigorous/cache-slot` | **`317.7 req/s`** · `3.35 ms` · `626 / 667 / 892 ms` | `1.23×` | `1.51×` |
+| `/rigorous/ppr` | **`340.4 req/s`** · `2.34 ms` · `548 / 800 / 821 ms` | `1.37×` | `1.56×` |
+| `/rigorous/ppr-cache-slot` | **`297.9 req/s`** · `2.53 ms` · `605 / 1,223 / 1,267 ms` | `1.37×` | `1.74×` |
+| `/rigorous/hs-cache-slot` | **`281.1 req/s`** · `3.67 ms` · `696 / 750 / 1,084 ms` | `1.24×` | `1.44×` |
+| `/rigorous/hs-ppr` | **`405.5 req/s`** · `2.36 ms` · `460 / 675 / 688 ms` | `1.35×` | `1.98×` |
+| `/rigorous/triple` | **`298.9 req/s`** · `2.67 ms` · `602 / 1,250 / 1,284 ms` | `1.33×` | `1.86×` |
 
 Every single route stays under **`1.29 s` `p99`** (max `1,284 ms` on `/rigorous/triple`) at `200` connections (`0` errors) — consistent with the `5–13.5 s` `p99` tails on Node.js originating before Node's request-processing path rather than in framework rendering.
 
