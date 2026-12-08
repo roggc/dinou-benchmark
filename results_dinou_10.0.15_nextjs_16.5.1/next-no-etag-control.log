@@ -1,7 +1,0 @@
-
-=== load: Next.js 16.5.1 ===
-  /                          ttfb    1.82 ms ·   939.9 req/s · p50 175 / p99 249 ms · 0 errors (100% OK)
-  /items/42                  ttfb    1.41 ms ·  1403.8 req/s · p50 130 / p99 176 ms · 0 errors (100% OK)
-  /rigorous/hs               ttfb    1.26 ms ·  1524.3 req/s · p50 121 / p99 164 ms · 0 errors (100% OK)
-
-Saved filtered load results to results/next-no-etag-control.json
