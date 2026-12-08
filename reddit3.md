@@ -1,4 +1,6 @@
-Hi everyone! I ran a benchmark of **Dinou (10.1.0)** against **Next.js (16.5.1)**. Dinou shows a higher throughput ratio across all 12 tested routes. In addition, the functional verification suite shows that Dinou implements a pure 3D caching/streaming architecture while Next.js does not. What do I mean by pure 3D? **Horizontal segmentation** (page vs. layout) + **vertical segmentation** (cache slot) + **temporal segmentation** (PPR) — all decoupled and independently addressable.
+# Dinou (10.1.0) vs Nextjs (16.5.1)! A benchmark comparison!
+
+Hi everyone! I ran a benchmark of **Dinou (10.1.0)** against **Next.js (16.5.1)**. Dinou shows higher throughput (requests per second) across all 12 tested routes. In addition, the functional verification suite shows that Dinou correctly implements a 3D caching/streaming architecture, while Next.js does not handle it as cleanly. What do I mean by 3D? **Horizontal segmentation** (page vs. layout) + **vertical segmentation** (cache slot) + **temporal segmentation** (PPR) — all decoupled, independently addressable, and combinable in pairs or all three together (for a total of seven combinations).
 
 Here are some of the numbers/results:
 
@@ -29,7 +31,7 @@ Here are some of the numbers/results:
 | `/rigorous/hs-ppr` | **287** | 203 | **1.41×** | |
 | `/rigorous/triple` | **222** | 168 | **1.33×** | most complex route |
 
-The full, detailed technical [report](https://github.com/roggc/dinou-benchmark/blob/master/reddit.md) and all raw results are available in the [repo](https://github.com/roggc/dinou-benchmark).
+The full, detailed technical [report](https://github.com/roggc/dinou-benchmark/blob/master/report-post.md) and all raw results are available in the [repo](https://github.com/roggc/dinou-benchmark).
 
 As a bonus, I also ran the exact same load test against Dinou compiled into a standalone Bun executable, and the numbers are pretty wild:
 
@@ -55,3 +57,5 @@ There are still a few things on my roadmap to add, the main one being file-based
 A lot of effort has gone into making this release as stable and reliable as possible.
 
 A few other things that make Dinou different: it is completely ejectable/unejectable, you can develop and build apps with three different bundlers (`esbuild`, `Rollup`, and `Webpack`), and it aims to cover deployments across `Node.js`, `Bun`, `Deno`, `Cloudflare`, and `Netlify`, as well as pure static sites (no server required).
+
+Any feedback or comments are very welcome. Thanks!
