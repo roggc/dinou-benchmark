@@ -1,0 +1,95 @@
+[
+  {
+    "framework": "dinou",
+    "version": "10.1.0",
+    "runs": [
+      15.87,
+      15.95,
+      15.88,
+      15.79,
+      15.89
+    ],
+    "medianSeconds": 15.88,
+    "outputBytes": 28947951,
+    "runtimeOutputBytes": 8178513,
+    "outputBytesByDir": {
+      ".dinou": 28947951
+    },
+    "outputBreakdown": {
+      ".dinou": {
+        "dist1": 16068636,
+        "dist2": 4148343,
+        "node": 3648802,
+        "netlify": 3024434,
+        "routes": 1612069,
+        "dist3": 381368,
+        "types": 64233,
+        "deps-client-cache.json": 66
+      }
+    },
+    "runtimeExcludedEntries": {
+      ".dinou": [
+        "deps-client-cache.json",
+        "dist1",
+        "netlify",
+        "routes",
+        "types"
+      ]
+    },
+    "at": "2026-12-08T14:54:55.190Z"
+  },
+  {
+    "framework": "next",
+    "version": "16.5.1",
+    "runs": [
+      26.38,
+      25.68,
+      26.06,
+      25.88,
+      25.71
+    ],
+    "medianSeconds": 25.88,
+    "outputBytes": 173027924,
+    "runtimeOutputBytes": 80398550,
+    "outputBytesByDir": {
+      ".next": 173027924
+    },
+    "outputBreakdown": {
+      ".next": {
+        "cache": 92219118,
+        "server": 78731579,
+        "static": 739415,
+        "prerender-manifest.json": 367565,
+        "build": 330453,
+        "types": 264967,
+        "next-server.js.nft.json": 82892,
+        "diagnostics": 82468,
+        "trace": 60980,
+        "build-manifest.json": 56834,
+        "routes-manifest.json": 43516,
+        "app-path-routes-manifest.json": 12586,
+        "required-server-files.js": 10846,
+        "required-server-files.json": 10817,
+        "next-minimal-server.js.nft.json": 10336,
+        "trace-build": 1841,
+        "images-manifest.json": 1193,
+        "fallback-build-manifest.json": 366,
+        "export-marker.json": 111,
+        "BUILD_ID": 21,
+        "package.json": 20,
+        "turbopack": 0
+      }
+    },
+    "runtimeExcludedEntries": {
+      ".next": [
+        "cache",
+        "diagnostics",
+        "trace",
+        "trace-build",
+        "turbopack",
+        "types"
+      ]
+    },
+    "at": "2026-12-08T14:57:05.989Z"
+  }
+]

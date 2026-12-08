@@ -1,0 +1,91 @@
+Starting Timeout Origin Isolation Suite for route: /rigorous/ppr...
+
+
+============================================================
+SCENARIO: 1. CLEAN 200-CONN BURST (20 Sequential Warmup Reqs -> 200 Conn 30s Run)
+Route: /rigorous/ppr | Connections: 200 | Duration: 30s | Timeout: 30s
+============================================================
+→ Warming up V8 JIT & route caches with 20 sequential requests (0 backlog residue)...
+→ Launching 200 connections for 30s (timeout: 30s)...
+
+--- AUTOCANNON CLIENT RESULTS (1. CLEAN 200-CONN BURST (20 Sequential Warmup Reqs -> 200 Conn 30s Run)) ---
+Throughput (req/s)               : 247.34
+Latency p50 / p99                : 663 ms / 7995 ms
+Total completed requests         : 7420
+Timeouts reported by autocannon  : 0
+Errors reported by autocannon    : 0
+
+--- INTERNAL DINOU SERVER METRICS (/__stats) ---
+Server received HTTP requests    : 7620
+Server finished HTTP responses   : 7465
+Hanging/Unfinished in-flight     : 155
+Average duration inside Node     : 508.74 ms
+Max duration inside Node         : 891 ms
+Requests > 1s inside Node        : 0
+Total TCP sockets accepted       : 201 (out of 200)
+Distinct sockets serving >=1 req : 200 (out of 200)
+Latest socket accepted at        : +22.910s
+Max wait accept() -> 1st req     : 0.423s
+
+--- TIMEOUT TIMESTAMP ANALYSIS: 0 timeouts occurred! ---
+
+============================================================
+SCENARIO: 2. REPLICA OF LOAD.MJS (200-Conn 5s Warmup -> 200 Conn 30s Run)
+Route: /rigorous/ppr | Connections: 200 | Duration: 30s | Timeout: 30s
+============================================================
+→ Running 5s warmup at 200 connections (matching load.mjs)...
+→ Launching 200 connections for 30s (timeout: 30s)...
+
+--- AUTOCANNON CLIENT RESULTS (2. REPLICA OF LOAD.MJS (200-Conn 5s Warmup -> 200 Conn 30s Run)) ---
+Throughput (req/s)               : 258.64
+Latency p50 / p99                : 684 ms / 3120 ms
+Total completed requests         : 7759
+Timeouts reported by autocannon  : 0
+Errors reported by autocannon    : 0
+
+--- INTERNAL DINOU SERVER METRICS (/__stats) ---
+Server received HTTP requests    : 7959
+Server finished HTTP responses   : 7821
+Hanging/Unfinished in-flight     : 138
+Average duration inside Node     : 543.94 ms
+Max duration inside Node         : 964 ms
+Requests > 1s inside Node        : 0
+Total TCP sockets accepted       : 200 (out of 200)
+Distinct sockets serving >=1 req : 200 (out of 200)
+Latest socket accepted at        : +17.660s
+Max wait accept() -> 1st req     : 0.434s
+
+--- TIMEOUT TIMESTAMP ANALYSIS: 0 timeouts occurred! ---
+
+============================================================
+SCENARIO: 3. MODERATE CONCURRENCY (50 Conn, 30s Run, Keep-Alive)
+Route: /rigorous/ppr | Connections: 50 | Duration: 30s | Timeout: 30s
+============================================================
+→ Warming up V8 JIT & route caches with 20 sequential requests (0 backlog residue)...
+→ Launching 50 connections for 30s (timeout: 30s)...
+
+--- AUTOCANNON CLIENT RESULTS (3. MODERATE CONCURRENCY (50 Conn, 30s Run, Keep-Alive)) ---
+Throughput (req/s)               : 250.64
+Latency p50 / p99                : 195 ms / 295 ms
+Total completed requests         : 7519
+Timeouts reported by autocannon  : 0
+Errors reported by autocannon    : 0
+
+--- INTERNAL DINOU SERVER METRICS (/__stats) ---
+Server received HTTP requests    : 7569
+Server finished HTTP responses   : 7538
+Hanging/Unfinished in-flight     : 31
+Average duration inside Node     : 167.09 ms
+Max duration inside Node         : 311 ms
+Requests > 1s inside Node        : 0
+Total TCP sockets accepted       : 51 (out of 50)
+Distinct sockets serving >=1 req : 50 (out of 50)
+Latest socket accepted at        : +1.593s
+Max wait accept() -> 1st req     : 0.104s
+
+--- TIMEOUT TIMESTAMP ANALYSIS: 0 timeouts occurred! ---
+
+============================================================
+Isolation Suite Completed.
+============================================================
+

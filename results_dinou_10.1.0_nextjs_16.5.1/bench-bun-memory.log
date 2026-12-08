@@ -1,0 +1,2 @@
+$ node scripts/memory.mjs --only=dinou
+Dinou 10.1.0: RSS idle 87.5 MB · peak 257.4 MB · post-load 208.9 MB

@@ -1,0 +1,337 @@
+[
+  {
+    "framework": "dinou",
+    "version": "10.1.0",
+    "connections": 200,
+    "durationSeconds": 30,
+    "runs": 5,
+    "routes": [
+      {
+        "route": "home",
+        "path": "/",
+        "kind": "ssg",
+        "ttfbMs": {
+          "median": 0.91,
+          "p95": 2.92
+        },
+        "rps": {
+          "median": 3473.6,
+          "min": 3374.5,
+          "max": 3563.4
+        },
+        "latencyMs": {
+          "p50": 54,
+          "p95": 87,
+          "p97_5": 87,
+          "p99": 103
+        },
+        "runs": 5,
+        "totalRequests": 522621,
+        "errors": 0,
+        "timeouts": 0,
+        "socketErrors": 0,
+        "non2xx": 0,
+        "errorRatePct": 0
+      },
+      {
+        "route": "item",
+        "path": "/items/42",
+        "kind": "isr",
+        "ttfbMs": {
+          "median": 0.8,
+          "p95": 1.36
+        },
+        "rps": {
+          "median": 5611.1,
+          "min": 5440,
+          "max": 5672.4
+        },
+        "latencyMs": {
+          "p50": 33,
+          "p95": 54,
+          "p97_5": 54,
+          "p99": 55
+        },
+        "runs": 5,
+        "totalRequests": 839318,
+        "errors": 0,
+        "timeouts": 0,
+        "socketErrors": 0,
+        "non2xx": 0,
+        "errorRatePct": 0
+      },
+      {
+        "route": "dashboard",
+        "path": "/dashboard",
+        "kind": "ssr",
+        "ttfbMs": {
+          "median": 3.24,
+          "p95": 3.68
+        },
+        "rps": {
+          "median": 476.9,
+          "min": 464.5,
+          "max": 492.1
+        },
+        "latencyMs": {
+          "p50": 403,
+          "p95": 509,
+          "p97_5": 509,
+          "p99": 527
+        },
+        "runs": 5,
+        "totalRequests": 71730,
+        "errors": 0,
+        "timeouts": 0,
+        "socketErrors": 0,
+        "non2xx": 0,
+        "errorRatePct": 0
+      },
+      {
+        "route": "ppr",
+        "path": "/ppr",
+        "kind": "ppr",
+        "ttfbMs": {
+          "median": 2.01,
+          "p95": 2.6
+        },
+        "rps": {
+          "median": 760.6,
+          "min": 753.3,
+          "max": 764.9
+        },
+        "latencyMs": {
+          "p50": 255,
+          "p95": 305,
+          "p97_5": 305,
+          "p99": 327
+        },
+        "runs": 5,
+        "totalRequests": 114050,
+        "errors": 0,
+        "timeouts": 0,
+        "socketErrors": 0,
+        "non2xx": 0,
+        "errorRatePct": 0
+      },
+      {
+        "route": "messages",
+        "path": "/messages",
+        "kind": "ssr",
+        "ttfbMs": {
+          "median": 1.87,
+          "p95": 7.44
+        },
+        "rps": {
+          "median": 619.9,
+          "min": 597.9,
+          "max": 632.7
+        },
+        "latencyMs": {
+          "p50": 319,
+          "p95": 358,
+          "p97_5": 358,
+          "p99": 373
+        },
+        "runs": 5,
+        "totalRequests": 92355,
+        "errors": 0,
+        "timeouts": 0,
+        "socketErrors": 0,
+        "non2xx": 0,
+        "errorRatePct": 0
+      },
+      {
+        "route": "rigorous-hs",
+        "path": "/rigorous/hs",
+        "kind": "hs",
+        "ttfbMs": {
+          "median": 0.65,
+          "p95": 2.34
+        },
+        "rps": {
+          "median": 4468.2,
+          "min": 3875.1,
+          "max": 4628.3
+        },
+        "latencyMs": {
+          "p50": 42,
+          "p95": 65,
+          "p97_5": 65,
+          "p99": 66
+        },
+        "runs": 5,
+        "totalRequests": 657422,
+        "errors": 0,
+        "timeouts": 0,
+        "socketErrors": 0,
+        "non2xx": 0,
+        "errorRatePct": 0
+      },
+      {
+        "route": "rigorous-cache-slot",
+        "path": "/rigorous/cache-slot",
+        "kind": "cache-slot",
+        "ttfbMs": {
+          "median": 3.54,
+          "p95": 12.43
+        },
+        "rps": {
+          "median": 324.6,
+          "min": 323.6,
+          "max": 335.8
+        },
+        "latencyMs": {
+          "p50": 608,
+          "p95": 652,
+          "p97_5": 652,
+          "p99": 863
+        },
+        "runs": 5,
+        "totalRequests": 49068,
+        "errors": 0,
+        "timeouts": 0,
+        "socketErrors": 0,
+        "non2xx": 0,
+        "errorRatePct": 0
+      },
+      {
+        "route": "rigorous-ppr",
+        "path": "/rigorous/ppr",
+        "kind": "ppr-rigorous",
+        "ttfbMs": {
+          "median": 2.31,
+          "p95": 7.73
+        },
+        "rps": {
+          "median": 343,
+          "min": 340.7,
+          "max": 354
+        },
+        "latencyMs": {
+          "p50": 536,
+          "p95": 761,
+          "p97_5": 761,
+          "p99": 824
+        },
+        "runs": 5,
+        "totalRequests": 51684,
+        "errors": 0,
+        "timeouts": 0,
+        "socketErrors": 0,
+        "non2xx": 0,
+        "errorRatePct": 0
+      },
+      {
+        "route": "rigorous-ppr-cache-slot",
+        "path": "/rigorous/ppr-cache-slot",
+        "kind": "ppr+slot",
+        "ttfbMs": {
+          "median": 2.43,
+          "p95": 3.46
+        },
+        "rps": {
+          "median": 291.6,
+          "min": 290.4,
+          "max": 297.9
+        },
+        "latencyMs": {
+          "p50": 626,
+          "p95": 1267,
+          "p97_5": 1267,
+          "p99": 1292
+        },
+        "runs": 5,
+        "totalRequests": 44063,
+        "errors": 0,
+        "timeouts": 0,
+        "socketErrors": 0,
+        "non2xx": 0,
+        "errorRatePct": 0
+      },
+      {
+        "route": "rigorous-hs-cache-slot",
+        "path": "/rigorous/hs-cache-slot",
+        "kind": "hs+slot",
+        "ttfbMs": {
+          "median": 4.08,
+          "p95": 11.8
+        },
+        "rps": {
+          "median": 285.6,
+          "min": 271.7,
+          "max": 290.9
+        },
+        "latencyMs": {
+          "p50": 690,
+          "p95": 752,
+          "p97_5": 752,
+          "p99": 1069
+        },
+        "runs": 5,
+        "totalRequests": 42511,
+        "errors": 0,
+        "timeouts": 0,
+        "socketErrors": 0,
+        "non2xx": 0,
+        "errorRatePct": 0
+      },
+      {
+        "route": "rigorous-hs-ppr",
+        "path": "/rigorous/hs-ppr",
+        "kind": "hs+ppr",
+        "ttfbMs": {
+          "median": 2.61,
+          "p95": 3.24
+        },
+        "rps": {
+          "median": 407,
+          "min": 396.2,
+          "max": 417.3
+        },
+        "latencyMs": {
+          "p50": 479,
+          "p95": 664,
+          "p97_5": 664,
+          "p99": 671
+        },
+        "runs": 5,
+        "totalRequests": 61033,
+        "errors": 0,
+        "timeouts": 0,
+        "socketErrors": 0,
+        "non2xx": 0,
+        "errorRatePct": 0
+      },
+      {
+        "route": "rigorous-triple",
+        "path": "/rigorous/triple",
+        "kind": "triple",
+        "ttfbMs": {
+          "median": 2.65,
+          "p95": 5.32
+        },
+        "rps": {
+          "median": 301,
+          "min": 288,
+          "max": 310.2
+        },
+        "latencyMs": {
+          "p50": 597,
+          "p95": 1208,
+          "p97_5": 1208,
+          "p99": 1260
+        },
+        "runs": 5,
+        "totalRequests": 44930,
+        "errors": 0,
+        "timeouts": 0,
+        "socketErrors": 0,
+        "non2xx": 0,
+        "errorRatePct": 0
+      }
+    ],
+    "at": "2026-12-08T17:40:10.648Z",
+    "note": "TTFB probes send Accept-Encoding: identity (uncompressed parity with autocannon). autocannon does not expose exact p95; p97.5 is used as an upper bound. Percentiles reported are the median of that percentile across runs."
+  }
+]

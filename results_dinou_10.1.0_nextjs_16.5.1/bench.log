@@ -1,0 +1,56 @@
+
+▶ dev-start
+Dinou 10.1.0: dev cold start 6.56 / 6.65 / 6.38 / 6.58 / 6.64 s (median 6.58 s) · first visit: /items/42 47 ms, /rigorous/triple 72 ms
+Next.js 16.5.1: dev cold start 3.31 / 3.33 / 3.3 / 3.28 / 3.36 s (median 3.31 s) · first visit: /items/42 1275 ms, /rigorous/triple 2196 ms
+
+▶ hmr
+Dinou 10.1.0: HMR 521 / 557 / 573 / 597 / 522 ms (median 557 ms)
+Next.js 16.5.1: HMR 294 / 306 / 329 / 328 / 318 ms (median 318 ms)
+
+▶ build
+Dinou 10.1.0: build 15.9 / 16 / 15.9 / 15.8 / 15.9 s (median 15.88 s) · output 28.9 MB (runtime 8.2 MB)
+Next.js 16.5.1: build 26.4 / 25.7 / 26.1 / 25.9 / 25.7 s (median 25.88 s) · output 173 MB (runtime 80.4 MB)
+
+— verify (skipped)
+
+▶ bundle
+Dinou 10.1.0: 42 client JS files · 363.5 KiB raw · 123 KiB gzip · 107.4 KiB brotli
+Next.js 16.5.1: 42 client JS files · 721 KiB raw · 238.2 KiB gzip · 205.5 KiB brotli
+
+▶ load
+
+=== load: Dinou 10.1.0 ===
+  /                          ttfb    1.34 ms ·  1591.7 req/s · p50 111 / p99 160 ms · 0 errors (100% OK)
+  /items/42                  ttfb    0.94 ms ·  2566.9 req/s · p50 67 / p99 110 ms · 0 errors (100% OK)
+  /dashboard                 ttfb    3.61 ms ·   326.7 req/s · p50 578 / p99 814 ms · 0 errors (100% OK)
+  /ppr                       ttfb    2.37 ms ·     540 req/s · p50 354 / p99 489 ms · 0 errors (100% OK)
+  /messages                  ttfb    2.68 ms ·   464.4 req/s · p50 410 / p99 1186 ms · 0 errors (100% OK)
+  /rigorous/hs               ttfb    1.01 ms ·  2439.7 req/s · p50 73 / p99 113 ms · 0 errors (100% OK)
+  /rigorous/cache-slot       ttfb     4.5 ms ·   258.5 req/s · p50 331 / p99 4765 ms · 0 errors (100% OK)
+  /rigorous/ppr              ttfb    2.27 ms ·     257 req/s · p50 586 / p99 8660 ms · 0 errors (100% OK)
+  /rigorous/ppr-cache-slot   ttfb    2.65 ms ·   218.2 req/s · p50 403 / p99 5988 ms · 0 errors (100% OK)
+  /rigorous/hs-cache-slot    ttfb    4.41 ms ·   227.4 req/s · p50 361 / p99 5659 ms · 0 errors (100% OK)
+  /rigorous/hs-ppr           ttfb    2.51 ms ·   286.9 req/s · p50 509 / p99 8722 ms · 0 errors (100% OK)
+  /rigorous/triple           ttfb       3 ms ·   222.4 req/s · p50 380 / p99 5592 ms · 0 errors (100% OK)
+
+=== load: Next.js 16.5.1 ===
+  /                          ttfb    2.03 ms ·   697.1 req/s · p50 196 / p99 371 ms · 0 errors (100% OK)
+  /items/42                  ttfb    1.37 ms ·  1090.9 req/s · p50 152 / p99 211 ms · 0 errors (100% OK)
+  /dashboard                 ttfb     6.1 ms ·   257.6 req/s · p50 717 / p99 3505 ms · 0 errors (100% OK)
+  /ppr                       ttfb    2.15 ms ·   283.2 req/s · p50 651 / p99 2017 ms · 0 errors (100% OK)
+  /messages                  ttfb    4.76 ms ·   277.3 req/s · p50 681 / p99 3075 ms · 0 errors (100% OK)
+  /rigorous/hs               ttfb    1.25 ms ·  1218.3 req/s · p50 142 / p99 206 ms · 0 errors (100% OK)
+  /rigorous/cache-slot       ttfb    1.55 ms ·   206.7 req/s · p50 761 / p99 12203 ms · 0 errors (100% OK)
+  /rigorous/ppr              ttfb    2.31 ms ·   218.8 req/s · p50 843 / p99 7337 ms · 0 errors (100% OK)
+  /rigorous/ppr-cache-slot   ttfb    2.34 ms ·     168 req/s · p50 1074 / p99 10386 ms · 0 errors (100% OK)
+  /rigorous/hs-cache-slot    ttfb     1.9 ms ·     187 req/s · p50 810 / p99 14519 ms · 0 errors (100% OK)
+  /rigorous/hs-ppr           ttfb    2.53 ms ·   203.1 req/s · p50 899 / p99 8446 ms · 0 errors (100% OK)
+  /rigorous/triple           ttfb    2.21 ms ·   167.7 req/s · p50 1101 / p99 10521 ms · 0 errors (100% OK)
+
+▶ memory
+Dinou 10.1.0: RSS idle 180.3 MB · peak 539.5 MB · post-load 539.5 MB
+Next.js 16.5.1: RSS idle 224.6 MB · peak 694.6 MB · post-load 694.5 MB
+
+— report (skipped)
+
+Full pipeline completed in 4213 s. Report: results/REPORT.md
