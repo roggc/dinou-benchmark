@@ -13,7 +13,7 @@
  *   pnpm shared && pnpm install
  */
 export const versions = {
-  dinou: "10.0.15",
+  dinou: "10.1.0",
   next: "16.5.1",
 };
 
