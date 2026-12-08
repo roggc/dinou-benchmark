@@ -1,6 +1,6 @@
 # dinou-benchmark
 
-Reproducible benchmark and E2E verification suite comparing **Dinou** (`dinou@10.0.15`, official npm package) and **Next.js** (`next@16.5.1`, `cacheComponents: true`, `reactCompiler: true`, `compress: false`) — pinned versions managed centrally in [`bench.config.mjs`](./bench.config.mjs) — running **the same application** (identical local data, identical React 19 components, identical CSS; `167` pages / `96` layouts / `551` source files in Dinou — incl. `238` separate `page_functions.ts`/`layout_functions.ts` files and `5` opt-in `static-export` routes — vs. `161` pages / `90` layouts / `314` source files in Next.js) across **12 production load routes** (`5` baseline + `7` vertices of the **3D Caching & Streaming Cube**) and **100 standard `1:1 Parity` E2E verification checks (`#1–#100`)** (plus `5` opt-in `Dinou-Core` infrastructure checks `#101–#105`).
+Reproducible benchmark and E2E verification suite comparing **Dinou** (`dinou@10.0.15`, official npm package; `reactCompiler: true` by default, configurable to `false` in `dinou.config.js`) and **Next.js** (`next@16.5.1`, `cacheComponents: true`, `reactCompiler: true`, `compress: false`) — pinned versions managed centrally in [`bench.config.mjs`](./bench.config.mjs) — running **the same application** (identical local data, identical React 19 components, identical CSS; `167` pages / `96` layouts / `551` source files in Dinou — incl. `238` separate `page_functions.ts`/`layout_functions.ts` files and `5` opt-in `static-export` routes — vs. `161` pages / `90` layouts / `314` source files in Next.js) across **12 production load routes** (`5` baseline + `7` vertices of the **3D Caching & Streaming Cube**) and **100 standard `1:1 Parity` E2E verification checks (`#1–#100`)** (plus `5` opt-in `Dinou-Core` infrastructure checks `#101–#105`).
 
 ---
 
@@ -141,7 +141,7 @@ Framework versions are defined once in [`bench.config.mjs`](./bench.config.mjs) 
 | `next` | **16.5.1** (npm) |
 <!-- versions:frameworks:end -->
 | `react` / `react-dom` | **19.3.1** (identical across both apps) |
-| `babel-plugin-react-compiler` | **1.0.0** (Next.js `reactCompiler: true`) |
+| `babel-plugin-react-compiler` | **1.0.0** (active on both: Dinou `reactCompiler: true` by default, Next.js `reactCompiler: true`) |
 | `typescript` | 5.9.3 |
 | `@types/react` | 19.2.7 |
 | `@types/react-dom` | 19.2.3 |
