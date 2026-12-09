@@ -69,7 +69,7 @@ In Next.js 16, `"use cache"` + `cacheTag` / `cacheLife` + PPR remain server-cent
 
 **Structural consequences when the axes intersect:**
 - **No isolated client-side island refresh:** Refreshing a cached subtree live from the client cannot avoid re-executing enclosing dynamic layouts, dynamic pages, or PPR dynamic holes — pushing applications that need live isolated islands alongside dynamic hosts out of RSC and back to client-side fetching (React Query/SWR).
-- **No decoupled non-PPR subtree caching:** Enabling `"use cache"` forces global PPR semantics across the app, coupling temporal streaming (`Z`) to vertical caching (`Y`) and locking short-TTL (`expire < 300s`) subtrees inside `<Suspense>` after HTTP `200 OK` headers have already flushed.
+- **No decoupled non-PPR subtree caching:** Enabling `"use cache"` forces global PPR semantics across the app, coupling temporal segmentation (`Z`) to vertical caching (`Y`) and locking short-TTL (`expire < 300s`) subtrees inside `<Suspense>` after HTTP `200 OK` headers have already flushed.
 - **Monolithic route-cache write amplification & concurrency hazards:** Collapsing multiple independent cached segments into a single route-level PPR shell + embedded RDC amplifies invalidation work (blocking full-shell regeneration on tag expiry) and creates stale-write-wins concurrency windows when tags invalidate back-to-back (as exposed by `RC-14` in `16.5.0–16.5.1`).
 
 ---
